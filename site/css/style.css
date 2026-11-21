@@ -125,6 +125,7 @@
   --nav-line: #2b4a68;
   --nav-scrim: rgba(16, 40, 63, 0.5);
   --nav-bar: 4px;               /* شريط الصفحة النشطة */
+  --nav-scroll: 6px;            /* عرض شريط تمرير القائمة (نحيف، بلا إطار) */
   --nav-font: 0.9375rem;        /* 15px: خط الروابط */
 }
 
@@ -391,7 +392,18 @@ html[dir="rtl"].nav-min .sb-collapse .ico { transform: none; }
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-3) var(--space-3) var(--space-4);
+  /* شريط تمرير نحيف على نمط آبل: بلا أسهم ولا مسار، والمقبض يظهر عند المرور أو التمرير */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
 }
+.sb-scroll:hover { scrollbar-color: color-mix(in srgb, var(--nav-muted) 45%, transparent) transparent; }
+.sb-scroll::-webkit-scrollbar { width: var(--nav-scroll); height: var(--nav-scroll); background: transparent; }
+.sb-scroll::-webkit-scrollbar-track,
+.sb-scroll::-webkit-scrollbar-corner { background: transparent; }
+.sb-scroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.sb-scroll::-webkit-scrollbar-thumb { border-radius: var(--radius-pill); background: transparent; }
+.sb-scroll:hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--nav-muted) 45%, transparent); }
+.sb-scroll::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--nav-muted) 75%, transparent); }
 .sb-foot { padding: var(--space-2) var(--space-3) var(--space-3); border-top: 1px solid var(--nav-line); }
 .nav-list, .nav-sub { margin: 0; padding: 0; list-style: none; }
 .nav-list { display: flex; flex-direction: column; gap: var(--space-1); }
