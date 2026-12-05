@@ -1544,3 +1544,6 @@ html[lang="fa"] .cc-ar, html[lang="fa"] .w-ar, html[lang="fa"] .t-ar, html[lang=
 .ann-title { font-size: var(--text-md); font-weight: 700; }
 .ann-body { margin-top: var(--space-2); white-space: pre-line; overflow-wrap: anywhere; }
 .ann-meta { margin-top: var(--space-2); color: var(--color-muted); font-size: var(--text-xs); }
+
+/* ملاحظة صغيرة للمشرف داخل بطاقة أداة (مثل رابط خاص لم يُفتح للطلاب بعد) */
+.tool-note { display: block; margin-top: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); }

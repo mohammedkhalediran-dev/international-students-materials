@@ -6,6 +6,7 @@ import { handleAuth, uploadAccount, currentUser } from "../_lib/auth.js";
 import { handlePush, notify, lectureNotice } from "../_lib/push.js";
 import { handleTimetable } from "../_lib/timetable.js";
 import { handleExams } from "../_lib/exams.js";
+import { handleTools } from "../_lib/tools.js";
 import { handleGrades } from "../_lib/grades.js";
 import { handlePdfNotes } from "../_lib/pdfnotes.js";
 import { handleAi } from "../_lib/ai.js";
@@ -21,6 +22,8 @@ export async function onRequest({ request, env, waitUntil }) {
   if (ttRes) return ttRes;
   const exRes = await handleExams(request, env, { waitUntil }); // التقويم والامتحانات: الكورس الثالث والمشرف فقط
   if (exRes) return exRes;
+  const toolRes = await handleTools(request, env); // أدوات خارجية (التدريب على التشريح): الرابط من إعداد مستقل ويُفحص قبل إظهاره للطلاب
+  if (toolRes) return toolRes;
   const grRes = await handleGrades(request, env); // درجاتي الجامعية: كل طالب درجاته فقط، والرفع للمشرف (رقم الجواز لا يُخزَّن)
   if (grRes) return grRes;
   const pnRes = await handlePdfNotes(request, env); // كتابة الطالب وتظليله على ملفات PDF: صفوفه هو فقط (Step 63)
