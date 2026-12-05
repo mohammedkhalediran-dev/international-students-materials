@@ -53,6 +53,8 @@
     if (lastSaved && current !== lastSaved) {
       if (!local || (current === local && local === prev)) { // جهاز جديد أو لم يتغيّر هنا: نأخذ ما في الحساب
         ls.set(key, lastSaved); ls.set(syncedKey, lastSaved);
+        if (ls.get(key) !== lastSaved) return; // التخزين المحلي لا يقبل الكتابة: لا نعيد التحميل بلا فائدة
+        try { if (sessionStorage.getItem('anlab.reload')) return; sessionStorage.setItem('anlab.reload', '1'); } catch {}
         location.reload();
         return;
       }
@@ -64,5 +66,6 @@
     if (pending && JSON.stringify(pending) === lastSaved) pending = null;
     void flush();
   }
+  try { setTimeout(() => sessionStorage.removeItem('anlab.reload'), 10000); } catch {}
   connect().catch(() => {});
 })();

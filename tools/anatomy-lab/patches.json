@@ -1,0 +1,11 @@
+{
+  "_note": "تعديلات MEDIXA على ملفات اللعبة المستوردة. يطبّقها import.py بعد كل استيراد. required=true: يفشل الاستيراد إن لم يجد النص (تغيّر الكود في الإصدار الجديد ويحتاج مراجعة).",
+  "patches": [
+    { "file": "game.js", "find": "\"/game/data/\"", "replace": "\"/anatomy/game/data/\"", "required": true, "why": "ملفات النماذج من مسار المختبر" },
+    { "file": "game.js", "find": "https://speedanatomy.app/game/thumbs/", "replace": "/anatomy/game/thumbs/", "required": true, "why": "الصور المصغّرة محلية" },
+    { "file": "game.js", "find": "\"https://speedanatomy.app/game/data/brainsec/\"", "replace": "\"/anatomy/game/data/brainsec/\"", "required": true, "why": "شرائح الدماغ محلية" },
+    { "file": "game.js", "find": "location.origin + \"/play?daily\"", "replace": "location.origin + \"/anatomy/?daily\"", "required": false, "why": "رابط مشاركة تحدّي اليوم" },
+    { "file": "game.js", "find": "Speed Anatomy #${", "replace": "MEDIXA Anatomy Lab #${", "required": false, "why": "اسم المختبر في نص المشاركة" }
+  ],
+  "forbidden": ["speedanatomy.app", "\"/game/", "supabase.co", "signin-with-chatgpt"]
+}

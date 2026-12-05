@@ -280,3 +280,9 @@
 - اللعبة داخل الموقع: site/anatomy/ (index.html، game/game.js وgame.css وthree.min.js وfsrs.js، game/data/*.js نماذج 3D نحو 46 ميغا). بطاقة «التدريب على التشريح» تفتح anatomy/ في صفحة جديدة دائماً (SPEED_ANATOMY_URL اختياري الآن ويستبدلها برابط خارجي يُفحص).
 - game.js مولَّد في الأصل من web/game-src (غير موجود عندنا)؛ التطوير يكون بتعديل game.js مباشرة. المسارات عُدّلت إلى /anatomy/game/data/ ورابط المشاركة /anatomy/?daily. صور المصغّرات (game/thumbs/، 236) وشرائح الدماغ (game/data/brainsec/، 152) نُزّلت من speedanatomy.app وصارت محلية؛ لا طلب خارجي من game.js.
 - التقدّم: localStorage bonetype.v2 + site/anatomy/progress.js يزامنه مع الحساب عبر GET/PUT /api/anatomy/progress (functions/_lib/anatomy.js، جدول anatomy_progress في migrations/0016_anatomy.sql يُطبَّق تلقائياً). الزائر يلعب؛ بعد مستويين أو للعضلات تطلب اللعبة الدخول فيُحوَّل إلى login.html. زر «‹ Medixa» للرجوع.
+
+## مختبر التشريح (2026-12-05، بطلب محمد)
+- اسم البطاقة والصفحة «مختبر التشريح» (EN Anatomy Lab، FA آزمایشگاه آناتومی). المسار /anatomy/ وزر «‹ MEDIXA». التفاصيل في ANATOMY-LAB.md.
+- site/anatomy/game/ مستورد بالكامل بـ tools/anatomy-lab/import.py (من --url الموقع المنشور أو --dist ملفات الإصدار)، وتعديلات MEDIXA عليه في tools/anatomy-lab/patches.json فقط. index.html يقرأ game/manifest.json وgame/markup.html. طبقة MEDIXA (index.html وprogress.js وanatomy.css وfunctions/_lib/anatomy.js) لا يلمسها الاستيراد.
+- كل تحديث: tools/anatomy-lab/update.sh ينشئ فرع anatomy-import/<التاريخ> ويشغّل الفحوص (anatomy_api_check.mjs، tools_api_check.mjs، anatomy_lab_check.py) ثم commit؛ النشر بعد المراجعة فقط.
+- progress.js لا يعيد تحميل الصفحة أكثر من مرة كل 10 ثوانٍ (حماية من حلقة إعادة تحميل إن رفض التخزين المحلي الكتابة). الإصدار i18n.js ?v=al114 وV = "medixa-al114".

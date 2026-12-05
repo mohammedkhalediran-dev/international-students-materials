@@ -14283,7 +14283,7 @@ function shareText(td){
   const grid = [...res].map(c => c === "r" ? "🟥" : c === "y" ? "🟨" : "🟩").join("");
   const url = location.origin + "/anatomy/?daily" + (LANG !== "en" ? "&lang=" + LANG : "");
   const s = streakNow(td);
-  return `Speed Anatomy #${dailyNo(td)} · ${R.name}\n${grid} ${score}/${res.length}${s > 1 ? `\n${FLAME} ${s}` : ""}\n${url}`;
+  return `MEDIXA Anatomy Lab #${dailyNo(td)} · ${R.name}\n${grid} ${score}/${res.length}${s > 1 ? `\n${FLAME} ${s}` : ""}\n${url}`;
 }
 async function shareDaily(){
   const text = shareText(today());
