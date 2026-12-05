@@ -884,3 +884,83 @@ html.ph-sheet-open .bt-card{display:none}
 .app.ph.map.shelves .sh-main{padding-bottom:calc(24px + var(--phb))}
 .app.ph.map.shelves #modelsCredit{display:none}
 .sh-pic:has(img){background:none}
+/* ---------- organs and brain in teaching order: chapter layouts, preview only (?org=a|b|c, 89x-chapters.js) ---------- */
+.sh-group{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:30px 0 14px;padding-top:16px;border-top:1px solid var(--line2);font-family:var(--f-display);font-size:22px;font-weight:500;color:var(--ink)}
+.sh-main>.sh-group:first-child{margin-top:4px;padding-top:0;border-top:0}
+.sh-group span{font-family:var(--f-body);font-size:14px;font-weight:400;color:var(--mute)}
+.sh-intro{margin:2px 0 20px;max-width:60ch;font-family:var(--f-body);font-size:15px;line-height:1.45;color:var(--mute)}
+.sh-ch h3{margin-bottom:2px}
+.sh-sub{margin:0 0 10px 38px;max-width:70ch;font-family:var(--f-body);font-size:13px;line-height:1.4;color:var(--mute)}
+.sh-rail button.sh-neuro:not([aria-pressed="true"]){color:var(--ink)}
+/* layout c: guided path */
+.sh-path{max-width:980px}
+.sh-next{display:grid;grid-template-columns:150px minmax(0,1fr) auto;align-items:center;gap:18px;padding:12px 18px 12px 12px;margin:0 0 22px;border:1px solid var(--accent);border-radius:16px;background:var(--bg2)}
+.sh-next .sh-pic{height:96px;border-radius:10px;overflow:hidden;border:0}
+.sh-next-t{min-width:0;font-family:var(--f-body)}
+.sh-next-t small{display:block;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.sh-next-t b{display:block;margin:3px 0 1px;font-family:var(--f-display);font-size:22px;font-weight:500;color:var(--ink)}
+.sh-next-t span{display:block;font-size:14px;color:var(--mute)}
+.sh-next-t em{display:block;margin-top:4px;font-style:normal;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.sh-bar{height:4px;margin-top:9px;border-radius:4px;background:var(--line2);overflow:hidden}
+.sh-bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.sh-go{border:0;border-radius:999px;padding:12px 20px;background:var(--ink);color:var(--bg);font:inherit;font-family:var(--f-body);font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap}
+.sh-go:hover{opacity:.88}
+.sh-steps{list-style:none;margin:0;padding:0;position:relative}
+.sh-steps li{position:relative;display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding:0 0 22px}
+.sh-steps li:not(:last-child)::before{content:"";position:absolute;left:16px;top:34px;bottom:0;width:2px;background:var(--line2)}
+.sh-steps li.done:not(:last-child)::before{background:var(--accent)}
+.sh-num{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--line2);background:var(--bg);font-family:var(--f-body);font-size:14px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.sh-steps li.now .sh-num{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.sh-steps li.done .sh-num{border-color:var(--accent);background:var(--accent);color:var(--bg)}
+.sh-stage{min-width:0;padding-top:5px}
+.sh-stage h4{display:flex;align-items:baseline;gap:8px;margin:0;font-family:var(--f-body);font-size:16px;font-weight:600;color:var(--ink)}
+.sh-stage h4 span{font-size:12.5px;font-weight:400;color:var(--mute);font-variant-numeric:tabular-nums}
+.sh-stage p{margin:2px 0 10px;font-family:var(--f-body);font-size:13px;line-height:1.4;color:var(--mute)}
+.sh-lessons{display:flex;flex-wrap:wrap;gap:8px}
+.sh-step{display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;align-items:center;width:212px;padding:6px 10px 6px 6px;border:1px solid var(--line2);border-radius:11px;background:var(--bg2);color:var(--ink);font:inherit;font-family:var(--f-body);text-align:left;cursor:pointer;transition:border-color .15s}
+.sh-step:hover{border-color:var(--mute)}
+.sh-step:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.sh-step.next{border-color:var(--accent)}
+.sh-step .sh-pic{grid-row:1/3;width:52px;height:40px;border-radius:7px;overflow:hidden;border:0}
+.sh-step b{font-size:12.5px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;line-height:1.2;overflow-wrap:anywhere}
+.sh-step small{font-size:12px}
+@media (max-width:999px){
+  .sh-sub{margin-left:0}
+  .sh-group{font-size:19px}
+  .sh-next{grid-template-columns:96px minmax(0,1fr);gap:12px;padding:10px}
+  .sh-next .sh-pic{height:72px}
+  .sh-next-t b{font-size:18px}
+  .sh-go{grid-column:1/-1;width:100%}
+  .sh-step{width:calc(50% - 4px);min-width:0;grid-template-columns:minmax(0,1fr);row-gap:6px;padding:6px 6px 8px}
+  .sh-step .sh-pic{grid-row:auto;width:100%;height:70px}
+  .sh-step b{overflow-wrap:normal;hyphens:auto}
+}
+@media (prefers-reduced-motion:reduce){.sh-step{transition:none}}
+/* origins & insertions for those who want them (89w-oi-offer.js, preview only): the bonus offer, the "always include" switch, the switch under a muscle section */
+.oi-bonus{display:grid;grid-template-columns:132px 1fr;gap:16px;align-items:center;border:1px solid var(--line2);border-radius:14px;padding:14px;background:var(--bg2)}
+.oi-bonus img{width:132px;height:96px;object-fit:cover;border-radius:10px;background:#000}
+.oi-bonus .eyebrow{margin:0 0 4px}
+.oi-bonus h3{margin:0 0 4px;font-size:18px;font-weight:600;color:var(--ink)}
+.oi-bonus p{margin:0 0 10px;color:var(--mute);font-size:13.5px;line-height:1.45}
+.oi-bonus .row{display:flex;gap:8px;flex-wrap:wrap}
+.oi-bonus .btn.go{border-color:var(--accent);color:var(--ink)}
+.oi-always{display:flex;align-items:center;gap:14px;justify-content:space-between;border:1px solid var(--line2);border-radius:14px;padding:12px 14px;background:var(--bg2)}
+.oi-always b{display:block;color:var(--ink);font-size:15px;font-weight:600;margin-bottom:3px}
+.oi-always small{color:var(--mute);font-size:13px;line-height:1.4}
+.oi-cw{display:flex;flex-direction:column;gap:6px}
+.oi-tog{display:flex;align-items:center;justify-content:space-between;gap:6px;width:196px;box-sizing:border-box;padding:0 4px 0 10px;border:1px solid var(--line2);border-radius:10px;background:var(--bg2);color:var(--mute);font-size:12px;cursor:pointer}
+.oi-tog .ps-switch{transform:scale(.8);transform-origin:right center}
+.oi-tog.on{color:var(--ink);border-color:var(--accent)}
+.sh-card .oi-tag{color:var(--accent)}
+@media (max-width:700px){.oi-tog{width:156px}.oi-bonus{grid-template-columns:84px 1fr;gap:12px}.oi-bonus img{width:84px;height:64px}}
+
+/* zoom (88b-zoom.js): a small magnifier at the end of the prompt line; gold when the structure is small */
+.zm{position:fixed;transform:translateY(-50%);z-index:5}
+.zm-ic{width:26px;height:26px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--soft);display:grid;place-items:center;cursor:pointer;padding:0;transition:color .2s,border-color .2s,background .2s}
+.zm-ic svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
+.zm-ic:hover{color:var(--ink);border-color:#3c4856}
+.zm-ic.act{color:var(--ink);border-color:var(--line2)}
+.zm-ic.hint{color:var(--accent);border-color:rgba(240,180,76,.55);animation:zmRing 1.4s ease-out 2}
+@keyframes zmRing{0%{box-shadow:0 0 0 0 rgba(240,180,76,.45)}100%{box-shadow:0 0 0 10px rgba(240,180,76,0)}}
+@media (prefers-reduced-motion:reduce){.zm-ic.hint{animation:none}}
+.app.mode-light .zm-ic.hint{color:#b07a1c;border-color:rgba(176,122,28,.5)}
