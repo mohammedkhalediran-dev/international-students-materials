@@ -1,15 +1,15 @@
 {
  "_note": "مولَّد بواسطة tools/anatomy-lab/import.py — لا تعدّله يدوياً.",
  "source": "dist:Speed-Anatomy,Speed-Anatomy",
- "imported_at": "2026-12-05T22:21:23Z",
+ "imported_at": "2026-12-05T22:29:04Z",
  "game_version": "acd1e6f948",
- "css": "game.css?v=954d232964-m1d3697",
+ "css": "game.css?v=954d232964-m3808ff",
  "scripts": [
-  "three.min.js?v=7a7802bf4f-m1d3697",
-  "data/hand.js?v=7823bea8a0-m1d3697",
-  "data/body.js?v=6bffbece4e-m1d3697",
-  "fsrs.js?v=155e1542a4-m1d3697",
-  "game.js?v=acd1e6f948-m1d3697"
+  "three.min.js?v=7a7802bf4f-m3808ff",
+  "data/hand.js?v=7823bea8a0-m3808ff",
+  "data/body.js?v=6bffbece4e-m3808ff",
+  "fsrs.js?v=155e1542a4-m3808ff",
+  "game.js?v=acd1e6f948-m3808ff"
  ],
  "versions": {
   "three.min.js": "7a7802bf4f",
@@ -59,16 +59,24 @@
  },
  "patches": [
   {
-   "find": "\"/game/data/\"",
-   "count": 2
-  },
-  {
    "find": "https://speedanatomy.app/game/thumbs/",
    "count": 1
   },
   {
    "find": "\"https://speedanatomy.app/game/data/brainsec/\"",
    "count": 1
+  },
+  {
+   "find": "\"/game/",
+   "count": 2
+  },
+  {
+   "find": "`/game/",
+   "count": 0
+  },
+  {
+   "find": "'/game/",
+   "count": 0
   },
   {
    "find": "location.origin + \"/play?daily\"",
@@ -82,9 +90,11 @@
  "assets": {
   "thumbs": 236,
   "brainsec": 152,
+  "brain2d": 0,
   "from": {
    "assets-url": 388
   },
-  "missing": []
+  "missing": [],
+  "excluded": "game/sci/tex/*.bin: قوام نموذج ثلاثي الأبعاد مشترى، تقول اللعبة نفسها إنه خارج git والنشر (معاينة فقط). لا يُستورد."
  }
 }

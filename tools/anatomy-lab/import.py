@@ -98,7 +98,7 @@ def enumerate_assets(stage, info):
     end = src.rstrip().rfind("})();")
     if end < 0:
         raise RuntimeError("بنية game.js تغيّرت (لا يوجد غلاف })();)")
-    hook = 'window.__SA={R:(typeof REGIONS!=="undefined"?REGIONS:null),B:(typeof BRAINSEC!=="undefined"?BRAINSEC:null)};\n'
+    hook = 'window.__SA={R:(typeof REGIONS!=="undefined"?REGIONS:null),B:(typeof BRAINSEC!=="undefined"?BRAINSEC:null),C:(typeof B2D_CARD!=="undefined"?B2D_CARD:null)};\n'
     open(os.path.join(tmp, "anatomy", "enum-game.js"), "w", encoding="utf-8").write(src[:end] + hook + src[end:])
     scripts = ["game/" + s.split("?")[0] if s != "game.js" else "enum-game.js" for s in info["scripts"]]
     page = "<!doctype html><meta charset=utf-8><link rel=stylesheet href='game/game.css'><body>" + info["dom"] + "".join(
@@ -113,10 +113,15 @@ def enumerate_assets(stage, info):
             pg.goto("http://127.0.0.1:%d/anatomy/enum.html" % srv.server_port)
             pg.wait_for_function("window.__SA && window.__SA.R", timeout=60000)
             res = pg.evaluate("""() => {
-              const th = [], bs = [];
-              for (const g of Object.keys(__SA.R)) (__SA.R[g].levels || []).forEach((_, i) => th.push(g + "-" + i + ".webp", g + "-" + i + "l.webp"));
+              const th = new Set(), opt = new Set(), bs = [], b2 = new Set();
+              for (const g of Object.keys(__SA.R)) {
+                const r = __SA.R[g];
+                (r.levels || []).forEach((_, i) => { th.add(g + "-" + i + ".webp"); th.add(g + "-" + i + "l.webp"); });
+                if (r.dataFile) (r.levels || []).slice(0, 4).forEach((_, i) => { opt.add(r.dataFile + "-" + i + ".webp"); opt.add(r.dataFile + "-" + i + "l.webp"); });
+              }
               if (__SA.B) ["x", "y", "z"].forEach(a => (__SA.B.pos[a] || []).forEach((_, i) => bs.push(a + "_" + i + ".webp")));
-              return { thumbs: th, brainsec: bs };
+              if (__SA.C) Object.values(__SA.C).forEach(m => Object.values(m).forEach(f => b2.add(f + ".webp")));
+              return { thumbs: [...th], optional: [...opt].filter(f => !th.has(f)), brainsec: bs, brain2d: [...b2] };
             }""")
             b.close()
     finally:
@@ -193,7 +198,10 @@ def main():
     except Exception as e:  # noqa: BLE001
         die("تعذّر تعداد الصور بتشغيل اللعبة: %s" % e)
     jobs = [("thumbs/" + n, "/game/thumbs/" + n) for n in lists["thumbs"]] + \
-           [("data/brainsec/" + n, "/game/data/brainsec/" + n) for n in lists["brainsec"]]
+           [("data/brainsec/" + n, "/game/data/brainsec/" + n) for n in lists["brainsec"]] + \
+           [("brain2d/" + n, "/game/brain2d/" + n) for n in lists.get("brain2d", [])]
+    optional = set("thumbs/" + n for n in lists.get("optional", []))  # أسماء محتملة (صور «المكافأة» في الإصدارات الأحدث): غيابها ليس نقصاً
+    jobs += [("thumbs/" + n, "/game/thumbs/" + n) for n in lists.get("optional", [])]
 
     def fetch_asset(job):
         rel, web = job
@@ -215,7 +223,7 @@ def main():
         for rel, how in ex.map(fetch_asset, jobs):
             if how:
                 got[how] = got.get(how, 0) + 1
-            else:
+            elif rel not in optional:
                 missing.append(rel)
 
     # 5) العلامات والبيان
@@ -229,7 +237,8 @@ def main():
         "scripts": ["%s?v=%s-%s" % (s.split("?")[0], info["versions"].get(s.split("?")[0], ""), mtag) for s in info["scripts"]],
         "versions": info["versions"],
         "patches": applied,
-        "assets": {"thumbs": len(lists["thumbs"]), "brainsec": len(lists["brainsec"]), "from": got, "missing": missing},
+        "assets": {"thumbs": len(lists["thumbs"]) + sum(1 for r in optional if os.path.isfile(os.path.join(stage, r))), "brainsec": len(lists["brainsec"]), "brain2d": len(lists.get("brain2d", [])), "from": got, "missing": missing,
+                   "excluded": patches.get("_excluded_assets")},
     }
     json.dump(manifest, open(os.path.join(stage, "manifest.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
@@ -244,7 +253,7 @@ def main():
         for nm in names:
             os.chmod(os.path.join(root, nm), 0o644)
     print("✓ استيراد %s — game.js %s" % (src.label, manifest["game_version"]))
-    print("  الصور: %d مصغّرة، %d شريحة دماغ؛ المصدر: %s" % (len(lists["thumbs"]), len(lists["brainsec"]), got))
+    print("  الصور: %d مصغّرة، %d شريحة دماغ، %d صورة دماغ ثنائية؛ المصدر: %s" % (len(lists["thumbs"]), len(lists["brainsec"]), len(lists.get("brain2d", [])), got))
     if missing:
         print("  ! تعذّر جلب %d ملف: %s" % (len(missing), ", ".join(missing[:20])))
     print("  التالي: python3 -I tests/anatomy_lab_check.py")

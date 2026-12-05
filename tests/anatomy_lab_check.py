@@ -141,10 +141,14 @@ def run(p):
         pg.wait_for_timeout(250)
     shelf = pg.evaluate("() => { const im=[...document.querySelectorAll('.sh-pic img')]; return {n: im.length, ok: im.filter(i=>i.complete && i.naturalWidth>0).length, local: im.every(i=>i.getAttribute('src').startsWith('/anatomy/game/thumbs/'))}; }")
     ok(shelf["n"] > 0 and shelf["ok"] == shelf["n"] and shelf["local"], "shelf thumbnails load from MEDIXA: %s" % shelf)
-    files = ["/anatomy/game/thumbs/" + f for f in sorted(os.listdir(os.path.join(GAME, "thumbs")))] + \
-            ["/anatomy/game/data/brainsec/" + f for f in sorted(os.listdir(os.path.join(GAME, "data", "brainsec")))]
+    files = []
+    for d in ("thumbs", "data/brainsec", "brain2d"):
+        full = os.path.join(GAME, d)
+        if os.path.isdir(full):
+            files += ["/anatomy/game/%s/%s" % (d, f) for f in sorted(os.listdir(full))]
     man = json.load(open(os.path.join(GAME, "manifest.json"), encoding="utf-8"))
-    ok(len(files) == man["assets"]["thumbs"] + man["assets"]["brainsec"] - len(man["assets"]["missing"]), "every listed image is present (missing: %s)" % man["assets"]["missing"])
+    a = man["assets"]
+    ok(len(files) == a["thumbs"] + a["brainsec"] + a.get("brain2d", 0) - len(a["missing"]), "every listed image is present (missing: %d)" % len(a["missing"]))
     res = pg.evaluate("""async (urls) => { const bad=[]; await Promise.all(urls.map(u=>new Promise(r=>{const i=new Image(); i.onload=()=>{ if(!i.naturalWidth) bad.push(u); r(); }; i.onerror=()=>{bad.push(u); r();}; i.src=u;}))); return bad; }""", files)
     ok(not res, "all %d thumbnails and brain slices decode (bad: %s)" % (len(files), res[:5]))
     ok(not st["speedanatomy"], "no request to speedanatomy.app: %s" % st["speedanatomy"][:3])
