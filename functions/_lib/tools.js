@@ -2,14 +2,14 @@
 // Speed Anatomy (التدريب على التشريح): ملفات اللعبة وقاعدة بياناتها في مشروع مستقل، وMEDIXA يعرف رابطها فقط.
 //
 // الإعداد المستقل (متغيرات بيئة Cloudflare لمشروع MEDIXA، لا شيء في الكود):
-//   SPEED_ANATOMY_URL      رابط اللعبة (https فقط). بدونه: موقع محمد الرسمي https://speedanatomy.app/ (هو صاحبه، 2026-12-05)
+//   SPEED_ANATOMY_URL      رابط اللعبة (https فقط). بدونه: نسخة المنصة الخاصة anatomy/ (محمد صاحب اللعبة، 2026-12-05)
 //   SPEED_ANATOMY_ENABLED  "0" يوقف البطاقة يدوياً (اختياري)
 //
 // GET /api/tools/config → { ok, speedAnatomy: { configured, available, status, url? } }
 //   available = الرابط مضبوط + غير موقوف + الخادم فتحه بلا تسجيل دخول (200 مباشرة، لا تحويل ولا 401/403).
 //   الطالب والزائر يرون url فقط إن كان available. المشرف يرى url وstatus دائماً ليجرّبه.
 import { currentUser } from "./auth.js";
-export const SPEED_ANATOMY_DEFAULT = "https://speedanatomy.app/";
+export const SPEED_ANATOMY_LOCAL = "anatomy/"; // نسخة المنصة الخاصة في site/anatomy/ (تُطوَّر من هذا المستودع)
 
 const CHECK_TTL = 10 * 60 * 1000;
 const cache = new Map(); // url → { at, status } لكل نسخة من العامل
@@ -41,12 +41,13 @@ export async function handleTools(req, env, opts = {}) {
   const p = new URL(req.url).pathname.replace(/\/+$/, "");
   if (p !== "/api/tools/config") return null;
   if (req.method !== "GET") return json({ ok: false, error: "not_found" }, 404);
-  const url = cleanToolUrl(env.SPEED_ANATOMY_URL || SPEED_ANATOMY_DEFAULT);
+  const ext = String(env.SPEED_ANATOMY_URL || "").trim();
+  const url = ext ? cleanToolUrl(ext) : SPEED_ANATOMY_LOCAL;
   const off = String(env.SPEED_ANATOMY_ENABLED || "") === "0";
   let me = null;
   try { me = env.DB ? await currentUser(req, env, Date.now()) : null; } catch { me = null; }
   const admin = !!me && me.role === "admin";
-  const status = !url ? "not_configured" : off ? "disabled" : await checkPublic(url, opts.fetch || fetch);
+  const status = !url ? "not_configured" : off ? "disabled" : !ext ? "public" : await checkPublic(url, opts.fetch || fetch);
   const available = status === "public";
   const sa = { configured: !!url, available, status };
   if (url && (available || admin)) sa.url = url;

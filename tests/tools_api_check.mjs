@@ -15,7 +15,7 @@ ok(await checkPublic("https://t/d", res(0, "opaqueredirect")) === "private", "op
 ok(await checkPublic("https://t/e", async () => { throw new Error("down"); }) === "unreachable", "network error → unreachable");
 
 let d = await get({}, res(200));
-ok(d.ok && d.speedAnatomy.available && d.speedAnatomy.url === "https://speedanatomy.app/", "no setting → official site when public");
+ok(d.ok && d.speedAnatomy.available && d.speedAnatomy.url === "anatomy/", "no setting → platform copy");
 d = await get({ SPEED_ANATOMY_URL: "https://pub.example/" }, res(200));
 ok(d.speedAnatomy.available && d.speedAnatomy.url === "https://pub.example/", "public link → available with url");
 d = await get({ SPEED_ANATOMY_URL: "https://priv.example/" }, res(302));
