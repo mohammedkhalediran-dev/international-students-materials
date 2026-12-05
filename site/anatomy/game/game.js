@@ -30013,7 +30013,7 @@ const shelfRegions = () => [...COURSEBODY, SHELF_BODY].map(c => ({id:c.id, name:
   .filter(e => REGIONS[e.g]).map(e => ({...e, lv:(e.lv || REGIONS[e.g].levels.map((_, i) => i)).filter(i => REGIONS[e.g].levels[i])}))})).filter(c => c.items.length);
 const shelfStore = g => ((store.regions || {})[g] || {}).levels || [];
 const shelfStars = (g, i) => { const l = shelfStore(g)[i]; return l && l.stars ? l.stars.map(Boolean) : [false, false, false]; };
-const shelfThumb = (g, i) => `<span class="sh-pic"><img src="https://speedanatomy.app/game/thumbs/${g}-${i}${LOOK.mode === "light" ? "l" : ""}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()"></span>`;
+const shelfThumb = (g, i) => `<span class="sh-pic"><img src="/anatomy/game/thumbs/${g}-${i}${LOOK.mode === "light" ? "l" : ""}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()"></span>`;
 const shelfCap = s => { s = String(s); return s.charAt(0).toUpperCase() + s.slice(1); };
 let shelfSel = null;
 // a level card (one level of a topic) or a topic card (all the levels of a topic)
@@ -30500,7 +30500,7 @@ const BSEC_ON = () => typeof BRAINSEC !== "undefined" && QS.get("bsec") !== "off
 function brainSection(){
   const c = BSEC.cur; if (!c) return false;
   const key = "xyz"[c.ax] + "_" + c.bi; let t = BSEC.tex[key];
-  if (!t){ t = BSEC.tex[key] = new THREE.TextureLoader().load("https://speedanatomy.app/game/data/brainsec/" + key + ".webp", x => { x.userData.ok = true; }); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.userData = {ok:false}; }
+  if (!t){ t = BSEC.tex[key] = new THREE.TextureLoader().load("/anatomy/game/data/brainsec/" + key + ".webp", x => { x.userData.ok = true; }); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.userData = {ok:false}; }
   if (!t.userData.ok) return false;
   if (!BSEC.mesh){ const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(12), 3));
     g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2)); g.setIndex([0, 1, 2, 0, 2, 3]);
