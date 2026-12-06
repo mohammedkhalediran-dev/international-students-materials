@@ -7,3 +7,36 @@ html, body, #mxRoot { height: 100%; margin: 0; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
 }
 .mx-back:hover { background: rgba(22, 140, 140, .95); }
+
+/* «مساعد التشريح» (assist.js) — زر بجانب زر الرجوع ولوحة صغيرة فوقه. */
+.mx-ai-btn {
+  position: fixed; z-index: 50; bottom: max(12px, env(safe-area-inset-bottom)); left: 108px;
+  padding: 6px 12px; border: 0; border-radius: 999px; font: 600 13px/1.2 system-ui, sans-serif;
+  color: #fff; background: rgba(22, 140, 140, .9); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+.mx-ai-btn:hover { background: rgba(22, 140, 140, 1); }
+.mx-ai {
+  position: fixed; z-index: 60; left: 12px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 44px);
+  width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; border-radius: 16px; background: #f7f6f2; color: #17324d; font: 14px/1.7 system-ui, sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+}
+.mx-ai[hidden] { display: none; }
+.mx-ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mx-ai-x { width: 32px; height: 32px; border: 0; border-radius: 999px; background: #e7e5de; color: #17324d; cursor: pointer; }
+.mx-ai-now { margin: 0; font-size: 13px; color: #4a5d70; }
+.mx-ai-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.mx-ai-acts button, .mx-ai-form button {
+  padding: 6px 12px; border: 1px solid #168c8c; border-radius: 999px; background: #fff; color: #116d6d; font: 600 13px system-ui, sans-serif; cursor: pointer;
+}
+.mx-ai-acts button:disabled, .mx-ai-form button:disabled { opacity: .5; cursor: not-allowed; }
+.mx-ai-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.mx-ai-log:empty { display: none; }
+.mx-ai-msg { padding: 8px 10px; border-radius: 12px; overflow-wrap: anywhere; }
+.mx-ai-msg p { margin: 0 0 4px; }
+.mx-ai-msg.me { align-self: flex-start; background: #dff1f0; }
+.mx-ai-msg.bot { align-self: flex-end; background: #fff; }
+.mx-ai-msg.err { align-self: flex-end; background: #fbe3e3; color: #9b1c1c; }
+.mx-ai-form { display: flex; gap: 8px; }
+.mx-ai-form input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #cfd6dc; border-radius: 10px; font: inherit; color: inherit; background: #fff; }
+.mx-ai-note { margin: 0; font-size: 12px; color: #6b7b8a; }

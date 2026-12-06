@@ -287,3 +287,9 @@
 - كل تحديث: tools/anatomy-lab/update.sh ينشئ فرع anatomy-import/<التاريخ> ويشغّل الفحوص (anatomy_api_check.mjs، tools_api_check.mjs، anatomy_lab_check.py) ثم commit؛ النشر بعد المراجعة فقط.
 - progress.js لا يعيد تحميل الصفحة أكثر من مرة كل 10 ثوانٍ (حماية من حلقة إعادة تحميل إن رفض التخزين المحلي الكتابة). الإصدار i18n.js ?v=al114 وV = "medixa-al114".
 - صورة العرض (2026-12-05، بطلب محمد): بطاقة «مختبر التشريح» صارت عريضة (.lab-card في workspace.css) بصورة مرسومة من نموذج اليد في المختبر (site/assets/anatomy-lab.webp)، وصفحة المختبر فيها og:image (site/anatomy/og.jpg) لمعاينة الرابط عند مشاركته. workspace.css ?v=lab1، i18n.js ?v=al115، V = "medixa-al115".
+
+## المساعد الذكي المطوَّر (2026-12-06، بطلب محمد: «مجاني»)
+- التفاصيل وخطوات المفاتيح في ASSISTANT.md. الخادم functions/_lib/assistant.js: سلسلة Gemini ← Groq ← OpenRouter (مفاتيح GEMINI_API_KEY/GROQ_API_KEY/OPENROUTER_API_KEY أسرار يضعها محمد، اختيارية) ← Workers AI. الأوضاع ask|quiz|cards|anatomy. سياق المنصة من D1 حسب الصلاحية (loadAll صار مُصدَّراً من timetable.js). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
+- العميل js/ai-chat.js (ai120): picker في الرئيسية، زر #aiAskFile في عارض course.html (النافذة داخل <dialog> عبر host)، الملف في study.html. pdf.js من cdnjs يستخرج النص في المتصفح (حد 13000 حرف). الحفظ في medixa.study.v1:<رابط الملف المطلق> (source: "ai"). الأنماط الجديدة في css/ai-modal.css (محمّلة الآن في course وstudy).
+- مختبر التشريح: site/anatomy/assist.js وanatomy.css (?v=ai1)، طبقة MEDIXA فقط.
+- الإصدار i18n.js ?v=ai120 وV = "medixa-ai120". فحوص: tests/assistant_v2_check.mjs (28)، tests/assistant_ui_browser.py (16، يحتاج PDFJS_DIR). baseline-preservation في npm test يفشل قبل هذا التغيير (بصمة functions/api/[[path]].js قديمة).

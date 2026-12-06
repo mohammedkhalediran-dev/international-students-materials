@@ -17,3 +17,21 @@ body.ai-modal-open { overflow: hidden; }
 @keyframes ai-pop { from { opacity: 0; transform: translateY(16px) scale(.97); } }
 @media (max-width: 640px) { .ai-modal { align-items: end; padding: 0; } .ai-dialog { width: 100%; max-height: 88vh; border-end-start-radius: 0; border-end-end-radius: 0; } }
 @media (prefers-reduced-motion: reduce) { .ai-modal, .ai-dialog { animation: none; } }
+/* المساعد المطوَّر (ai120): اختيار المحاضرة، أزرار الأسئلة، وعرض الأسئلة والبطاقات. */
+.ai-pick { width: 100%; }
+.ai-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ai-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
+.ai-items { display: grid; gap: var(--space-3); max-width: 100%; width: 100%; }
+.ai-q { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.ai-qh { margin: 0; font-weight: 600; }
+.ai-opts { display: grid; gap: var(--space-2); }
+.ai-opt { text-align: start; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-alt); color: var(--color-text); font: inherit; cursor: pointer; }
+.ai-opt:hover { border-color: var(--color-secondary); }
+.ai-opt.is-right { background: var(--color-success-soft); border-color: var(--color-success); color: var(--color-success); }
+.ai-opt.is-wrong { background: var(--color-danger-soft); border-color: var(--color-danger); color: var(--color-danger); }
+.ai-why { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.ai-why[hidden] { display: none; }
+.ai-ans summary { cursor: pointer; color: var(--color-secondary-ink); font-size: var(--text-sm); }
+.ai-page { color: var(--color-muted); font-size: var(--text-xs); }
+.ai-save { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.viewer .ai-modal { z-index: 10; }

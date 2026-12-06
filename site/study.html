@@ -15,6 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="Medixa">
   <link rel="stylesheet" href="css/style.css?v=sa113">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
+  <link rel="stylesheet" href="css/ai-modal.css?v=ai120">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
     try { var l = JSON.parse(localStorage.getItem("ms.lang")); if (l === "en" || l === "fa") { document.documentElement.lang = l; document.documentElement.dir = l === "en" ? "ltr" : "rtl"; } } catch (e) {}
@@ -94,10 +95,10 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="data/courses.js?v=step67"></script>
-  <script src="js/i18n.js?v=al115"></script>
+  <script src="js/i18n.js?v=ai120"></script>
   <script src="js/app.js?v=side66"></script><script src="js/auth.js?v=av110"></script>
   <script src="js/nav.js?v=off98"></script><script src="js/motion.js?v=mv82"></script><script src="js/my-course.js?v=step58"></script>
-  <script src="js/ai-chat.js?v=step58"></script>
+  <script src="js/ai-chat.js?v=ai120"></script>
   <script>
     (function () {
       var $ = MS.$, el = MS.el;
@@ -167,7 +168,8 @@
         start(data.topics);
         /* المساعد الذكي: سياق المحاضرة من محتوى الدراسة نفسه (الإنجليزي من الملف) */
         var ctx = data.topics.map(function (t) { return t.term + ": " + (t.facts || []).map(function (f) { return f.en; }).join(" "); }).join("\n").slice(0, 6000);
-        AIChat.mount($("aiPanel"), { courseName: course.name, lectureTitle: lecture.title, context: ctx });
+        var pdf = (lecture.files || []).filter(function (f) { return !f.external && !f.draft && (/\.pdf$/i.test(f.path || f.url || "") || /api\/file\//.test(f.url || "")); })[0];
+        AIChat.mount($("aiPanel"), { courseName: course.name, lectureTitle: lecture.title, context: ctx, file: pdf ? (pdf.url || SITE.filesBase + String(pdf.path).split("/").map(encodeURIComponent).join("/")) : null });
       };
       loader.onerror = function () { if (loading.parentNode) root.removeChild(loading); failLoad(); };
       document.head.appendChild(loader);

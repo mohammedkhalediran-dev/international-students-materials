@@ -15,6 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="Medixa">
   <link rel="stylesheet" href="css/style.css?v=sa113">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
+  <link rel="stylesheet" href="css/ai-modal.css?v=ai120">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
     try { var l = JSON.parse(localStorage.getItem("ms.lang")); if (l === "en" || l === "fa") { document.documentElement.lang = l; document.documentElement.dir = l === "en" ? "ltr" : "rtl"; } } catch (e) {}
@@ -94,6 +95,7 @@
       <a class="btn btn-secondary btn-sm" id="viewerOpen" target="_blank" rel="noopener">فتح في تبويب</a>
       <a class="btn btn-secondary btn-sm" id="viewerDl" download>تنزيل</a>
       <a class="btn btn-secondary btn-sm" id="annotateLink">✎ اكتب وظلّل على PDF</a>
+      <button class="btn btn-secondary btn-sm" id="aiAskFile" type="button">✦ اسأل المساعد عن الملف</button>
       <button class="icon-btn" id="viewerClose" type="button" aria-label="إغلاق"></button>
     </div>
     <div class="viewer-stage">
@@ -113,9 +115,9 @@
 
   <script src="data/courses.js?v=step67"></script>
   <script src="api/uploads.js"></script>
-  <script src="js/i18n.js?v=al115"></script>
+  <script src="js/i18n.js?v=ai120"></script>
   <script src="js/app.js?v=side66"></script><script src="js/study-summary.js?v=step58"></script><script src="js/auth.js?v=av110"></script>
-  <script src="js/nav.js?v=off98"></script><script src="js/motion.js?v=mv82"></script><script src="js/offline-auto.js?v=off97"></script><script src="js/my-course.js?v=step58"></script><script src="js/pdf-viewer.js?v=step68"></script>
+  <script src="js/nav.js?v=off98"></script><script src="js/motion.js?v=mv82"></script><script src="js/offline-auto.js?v=off97"></script><script src="js/my-course.js?v=step58"></script><script src="js/pdf-viewer.js?v=step68"></script><script src="js/ai-chat.js?v=ai120"></script>
   <script>
     (function () {
       var $ = MS.$, el = MS.el;
@@ -297,13 +299,20 @@
         MS.save("ms.notes", notes);
       });
       $("viewerClose").appendChild(MS.icon("close", 22));
-            function showViewer(url, title) {
+            var aiFile = null;
+      if (window.AIChat) AIChat.popup($("aiAskFile"), {
+        title: "اسأل المساعد عن هذا الملف", note: "يقرأ الملف ويجيب مع رقم الصفحة، وقد يخطئ. راجع الملف للتأكد.",
+        placeholder: "مثال: ما وظائف هذا الهرمون؟",
+        get: function () { return { file: aiFile && aiFile.file, lectureTitle: aiFile && aiFile.lectureTitle, courseName: course.name, host: $("viewer") }; }
+      });
+      function showViewer(url, title) {
         activeNoteKey = course.id + "|" + url;
         $("lectureNotes").value = MS.load("ms.notes", {})[activeNoteKey] || "";
         $("viewerTitle").textContent = title;
         $("viewerOpen").href = url;
         $("viewerDl").href = url;
         $("annotateLink").href = "pdf-notes.html?file=" + encodeURIComponent(url);
+        aiFile = { file: url, lectureTitle: title };
         if (dlg.showModal) {
           $("viewerLoading").hidden = false;
           frame.hidden = true;

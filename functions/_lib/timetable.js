@@ -149,7 +149,7 @@ async function semesterOf(env, userId) {
   const r = await env.DB.prepare("SELECT v FROM user_data WHERE user_id = ? AND k = 'ms.sem'").bind(userId).first();
   try { const v = r ? JSON.parse(r.v) : null; return [1, 2, 3].includes(v) ? v : null; } catch { return null; }
 }
-async function loadAll(env, sem, onlyPublished) {
+export async function loadAll(env, sem, onlyPublished) {
   const q = "SELECT * FROM timetable_lectures WHERE semester = ?" + (onlyPublished ? " AND status = 'published'" : "") + " ORDER BY COALESCE(date, ''), weekday, start_time, id";
   const lectures = ((await env.DB.prepare(q).bind(sem).all()).results || []).map(rowToLecture);
   const ids = new Set(lectures.map((l) => l.id));
