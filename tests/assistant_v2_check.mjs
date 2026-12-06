@@ -102,4 +102,6 @@ ok((await call(0, { question: "x" }, env)).s === 401, "بلا دخول 401");
 const me = await call(1, undefined, env, "/api/assistant/me");
 ok(me.j.smart === true, "/me يذكر وجود نموذج أذكى");
 
+const stt = await call(0, undefined, env, "/api/assistant/status");
+ok(stt.s === 200 && stt.j.providers.join() === "gemini,groq,workers" && !JSON.stringify(stt.j).includes("gk"), "/status عام ويذكر الأسماء فقط بلا مفاتيح");
 console.log("ASSISTANT V2 OK: " + n + " checks");

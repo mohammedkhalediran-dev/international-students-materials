@@ -248,6 +248,8 @@ export async function handleAssistant(req, env, opts = {}) {
   const url = new URL(req.url);
   const p = url.pathname.replace(/\/+$/, "");
   if (!p.startsWith("/api/assistant/")) return null;
+  // فحص عام: أسماء المزوّدين المضبوطين فقط (لا مفاتيح ولا استدعاء لأي نموذج)
+  if (p === "/api/assistant/status" && req.method === "GET") return json({ ok: true, providers: providerChain(env).map((x) => x.name) });
   if (!env.DB) return fail("not_configured", 503, "الخدمة غير مفعّلة.");
   const now = (opts.now || Date.now)();
   const user = await (opts.currentUser || currentUser)(req, env, now);
