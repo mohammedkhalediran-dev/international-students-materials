@@ -35,3 +35,5 @@ body.ai-modal-open { overflow: hidden; }
 .ai-page { color: var(--color-muted); font-size: var(--text-xs); }
 .ai-save { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .viewer .ai-modal { z-index: 10; }
+/* الوضع الليلي: أشرطة تمرير داكنة داخل النافذة */
+[data-theme="dark"] .ai-dialog, [data-theme="dark"] .ai-log, [data-theme="dark"] .ai-card { color-scheme: dark; }

@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-ai120";
+var V = "medixa-ai121";
 var SHELL = [
   "js/tools-links.js?v=sa1",
   "js/offline-auto.js?v=off97",
@@ -60,7 +60,7 @@ var SHELL = [
   "css/motion.css?v=side66c",
   "css/semester.css?v=step58",
   "css/style.css?v=sa113",
-  "css/ai-modal.css?v=ai120",
+  "css/ai-modal.css?v=ai121",
   "css/chat.css?v=chat110",
   "css/dm.css?v=dm111",
   "js/dm.js?v=dm112",
