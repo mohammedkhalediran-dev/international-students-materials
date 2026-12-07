@@ -1,5 +1,6 @@
 // node --no-warnings tests/timetable_api_check.mjs — Step 55: الجدول الجامعي على قاعدة D1 وهمية (لا حسابات حقيقية).
 import { handleAuth } from "../functions/_lib/auth.js";
+import { handleExams } from "../functions/_lib/exams.js";
 import { handleTimetable, expand, findConflicts, parseAiRows, normTime } from "../functions/_lib/timetable.js";
 import { createMockD1 } from "./mock_d1.mjs";
 import { mint, fakeFetch, CLIENT_ID } from "./google_token.mjs";
@@ -12,7 +13,7 @@ function setup(dbOpts, extraEnv = {}) {
   const call = async (method, path, body, cookie, extra = {}) => {
     const headers = { ...(body instanceof FormData ? {} : { "content-type": "application/json" }), ...(cookie ? { cookie } : {}), ...extra };
     const req = new Request("https://medixa.test" + path, { method, headers, body: body ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined });
-    const res = /^\/api\/(auth|sync)/.test(path) ? await handleAuth(req, env, { fetch: fakeFetch }) : await handleTimetable(req, env);
+    const res = /^\/api\/(auth|sync)/.test(path) ? await handleAuth(req, env, { fetch: fakeFetch }) : path.startsWith("/api/exams") ? await handleExams(req, env) : await handleTimetable(req, env);
     const sc = res.headers.get("set-cookie");
     return { status: res.status, body: await res.json().catch(() => ({})), cookie: sc ? sc.split(";")[0] : null };
   };
@@ -157,6 +158,50 @@ ok(parseAiRows("no json") .length === 0, "garbage AI output → no rows");
 ok(findConflicts([{ repeat: "weekly", weekday: 1, start: "09:00", end: "10:00", subject: "A" }, { repeat: "weekly", weekday: 2, start: "09:00", end: "10:00", subject: "B" }]).length === 0, "different days no conflict");
 ok(expand([{ id: 1, repeat: "once", date: "2026-10-20", start: "09:00", end: "10:00", subject: "X" }], [{ lecture_id: 1, date: "2026-10-20", action: "move", new_date: "2026-10-27" }], "2026-10-26", "2026-10-28")
   .some((o) => o.state === "rescheduled" && o.date === "2026-10-27"), "move into range from outside");
+
+// ممثل الكورس: يدير جدول وامتحانات كورسه فقط (عزل في الخادم)
+{
+  const { call, login } = setup();
+  const boss = await login({ sub: "b", email: "boss@x.com", name: "محمد" });
+  const rep2 = await login({ sub: "r2", email: "r2@x.com", name: "ممثل ثاني" });      // id 2
+  const s2 = await login({ sub: "s2", email: "s2@x.com", name: "طالب ثاني" });
+  const s3 = await login({ sub: "s3", email: "s3@x.com", name: "طالب ثالث" });
+  await call("PUT", "/api/sync", { items: { "ms.sem": { v: 2, t: 5 } } }, rep2);
+  await call("PUT", "/api/sync", { items: { "ms.sem": { v: 2, t: 5 } } }, s2);
+  await call("PUT", "/api/sync", { items: { "ms.sem": { v: 3, t: 5 } } }, s3);
+  const range = "/api/timetable?from=2026-10-18&to=2026-10-24";
+  await call("POST", "/api/auth/user", { id: 2, role: "rep" }, boss);
+  ok((await call("GET", "/api/timetable/admin/list", null, rep2)).status === 403, "rep without a course cannot manage");
+  await call("POST", "/api/auth/user", { id: 2, role: "rep", scope: 2 }, boss);
+  let r = await call("GET", "/api/timetable/admin/list", null, rep2);
+  ok(r.status === 200 && r.body.semester === 2, "rep manages course 2 by default");
+  ok((await call("GET", "/api/timetable/admin/list?sem=3", null, rep2)).status === 403, "rep cannot manage course 3");
+  ok((await call("POST", "/api/timetable/admin/save?sem=3", L({ publish: true }), rep2)).status === 403, "rep cannot add to course 3");
+  ok((await call("GET", range, null, s2)).status === 403, "course 2 hidden before anything is published");
+  r = await call("POST", "/api/timetable/admin/save", L({ subject: "Anatomy 2", publish: true }), rep2);
+  ok(r.status === 200, "rep adds a course 2 lecture");
+  r = await call("GET", range, null, s2);
+  ok(r.status === 200 && r.body.semester === 2 && r.body.items.some((x) => x.subject === "Anatomy 2"), "course 2 student sees course 2 timetable");
+  r = await call("GET", range, null, s3);
+  ok(r.status === 200 && r.body.semester === 3 && !r.body.items.some((x) => x.subject === "Anatomy 2"), "course 3 student does not see course 2");
+  r = await call("POST", "/api/timetable/admin/save?sem=3", L({ subject: "Boss 3", publish: true }), boss);
+  ok(r.status === 200, "admin adds to course 3");
+  const id3 = r.body.id;
+  ok((await call("POST", "/api/timetable/admin/delete", { id: id3 }, rep2)).status === 404, "rep cannot delete a course 3 lecture");
+  ok((await call("POST", "/api/timetable/admin/publish", { ids: [id3], unpublish: true }, rep2)).body.changed === 0, "rep cannot unpublish a course 3 lecture");
+  // الامتحانات
+  ok((await call("POST", "/api/exams/admin/save?sem=3", { subject: "X", date: "2026-12-20" }, rep2)).status === 403, "rep cannot add a course 3 exam");
+  r = await call("POST", "/api/exams/admin/save", { subject: "Anatomy exam", date: "2026-12-20" }, rep2);
+  ok(r.status === 200, "rep adds a course 2 exam");
+  r = await call("GET", "/api/exams", null, s2);
+  ok(r.status === 200 && r.body.items.length === 1 && r.body.items[0].subject === "Anatomy exam", "course 2 student sees course 2 exam");
+  r = await call("GET", "/api/exams", null, s3);
+  ok(r.status === 200 && r.body.items.length === 0, "course 3 student does not see course 2 exam");
+  r = await call("POST", "/api/exams/admin/save?sem=3", { subject: "C3 exam", date: "2026-12-21" }, boss);
+  ok((await call("POST", "/api/exams/admin/delete", { id: r.body.id }, rep2)).status === 404, "rep cannot delete a course 3 exam");
+  r = await call("GET", "/api/exams/access", null, rep2);
+  ok(r.body.allowed && JSON.stringify(r.body.manage) === "[2]", "access lists the rep's course");
+}
 
 console.log(fails ? `timetable_api_check: ${fails}/${n} FAILED` : `PASS timetable_api_check: ${n} checks`);
 process.exit(fails ? 1 : 0);

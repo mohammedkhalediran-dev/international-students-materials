@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" href="assets/icon-192.png">
   <meta name="theme-color" content="#0b1019">
-  <link rel="stylesheet" href="css/admin.css?v=adm100">
+  <link rel="stylesheet" href="css/admin.css?v=rep1">
   <script>
     /* تفضيل المظهر فقط (ليس صلاحيات ولا بيانات حسابات) */
     try { if (localStorage.getItem("ms.admin.theme") === "light") document.documentElement.setAttribute("data-admin-theme", "light"); } catch (e) {}
@@ -42,15 +42,18 @@
   <p class="navlabel">إدارة المنصة</p>
   <nav aria-label="أقسام الإدارة">
     <button class="navbtn active" type="button" data-view="accounts" aria-current="page"><svg aria-hidden="true"><use href="#i-users"/></svg>الحسابات<span class="count num" id="navCount">—</span></button>
-    <button class="navbtn" type="button" data-view="roles"><svg aria-hidden="true"><use href="#i-shield"/></svg>الأدوار والصلاحيات</button>
-    <button class="navbtn" type="button" data-view="notifications"><svg aria-hidden="true"><use href="#i-bell"/></svg>مركز الإشعارات</button>
-    <button class="navbtn" type="button" data-view="activity"><svg aria-hidden="true"><use href="#i-clock"/></svg>سجل التغييرات</button>
+    <button class="navbtn adm-only" type="button" data-view="roles"><svg aria-hidden="true"><use href="#i-shield"/></svg>الأدوار والصلاحيات</button>
+    <button class="navbtn adm-only" type="button" data-view="notifications"><svg aria-hidden="true"><use href="#i-bell"/></svg>مركز الإشعارات</button>
+    <button class="navbtn adm-only" type="button" data-view="activity"><svg aria-hidden="true"><use href="#i-clock"/></svg>سجل التغييرات</button>
     <a class="navbtn" href="timetable-admin.html"><svg aria-hidden="true"><use href="#i-clock"/></svg>الجدول الجامعي</a>
-    <a class="navbtn" href="grades-admin.html"><svg aria-hidden="true"><use href="#i-check"/></svg>إدارة الدرجات</a>
+    <a class="navbtn" href="exams.html"><svg aria-hidden="true"><use href="#i-clock"/></svg>الامتحانات</a>
+    <a class="navbtn" href="announce.html"><svg aria-hidden="true"><use href="#i-bell"/></svg>التبليغات</a>
+    <a class="navbtn" href="upload.html"><svg aria-hidden="true"><use href="#i-up"/></svg>رفع المحاضرات</a>
+    <a class="navbtn adm-only" href="grades-admin.html"><svg aria-hidden="true"><use href="#i-check"/></svg>إدارة الدرجات</a>
   </nav>
   <div class="sidebar-bottom">
     <div class="workspace"><strong>كل شيء في مكان واحد.</strong><p>حسابات الطلاب، وصول الفريق، وإشعارات Medixa.</p></div>
-    <div class="user"><div class="avatar purple" id="meAvatar">—</div><div><strong id="meName">…</strong><small>مشرف</small></div></div>
+    <div class="user"><div class="avatar purple" id="meAvatar">—</div><div><strong id="meName">…</strong><small id="meRole">مشرف</small></div></div>
     <a class="backlink" href="index.html"><svg aria-hidden="true"><use href="#i-home"/></svg>العودة إلى الموقع</a>
   </div>
 </aside>
@@ -65,7 +68,7 @@
     <div class="topactions">
       <span class="envtag" title="البيانات من قاعدة Medixa الحقيقية">بيانات حقيقية</span>
       <button class="iconbtn" id="themeToggle" type="button" aria-label="تبديل المظهر" aria-pressed="false"><svg aria-hidden="true"><use href="#i-sun"/></svg></button>
-      <button class="iconbtn" type="button" data-view="notifications" aria-label="مركز الإشعارات"><svg aria-hidden="true"><use href="#i-bell"/></svg></button>
+      <button class="iconbtn adm-only" type="button" data-view="notifications" aria-label="مركز الإشعارات"><svg aria-hidden="true"><use href="#i-bell"/></svg></button>
     </div>
   </header>
 
@@ -77,8 +80,8 @@
       <div class="heading">
         <div><div class="eyebrow">PEOPLE &amp; ACCESS</div><h1>إدارة الحسابات والصلاحيات</h1><p>نظرة أوضح على طلابك، وتحكّم أسهل بوصول فريقك.</p></div>
         <div class="buttons">
-          <button class="btn" type="button" id="export"><svg aria-hidden="true"><use href="#i-down"/></svg>تصدير CSV</button>
-          <button class="btn primary" type="button" id="add"><svg aria-hidden="true"><use href="#i-plus"/></svg>إضافة مستخدم</button>
+          <button class="btn adm-only" type="button" id="export"><svg aria-hidden="true"><use href="#i-down"/></svg>تصدير CSV</button>
+          <button class="btn primary adm-only" type="button" id="add"><svg aria-hidden="true"><use href="#i-plus"/></svg>إضافة مستخدم</button>
         </div>
       </div>
       <div class="stats" id="stats" aria-label="إحصاءات الحسابات"></div>
@@ -99,7 +102,7 @@
         <div id="listState" class="state" hidden></div>
         <div class="tablefooter"><span id="results" aria-live="polite"></span><nav class="pages" id="pages" aria-label="صفحات النتائج"></nav></div>
       </div>
-      <div class="lower">
+      <div class="lower adm-only">
         <article class="panel mini"><h3><svg aria-hidden="true"><use href="#i-shield"/></svg>وصول منظّم لكل دور</h3><p>طالب، رافع ملفات، ممثل الدفعة أو مشرف. اعرض نطاق كل دور قبل تعديل صلاحية الحساب.</p><button class="linkbtn" type="button" data-view="roles">استعراض الأدوار والصلاحيات ←</button></article>
         <article class="panel mini"><h3><svg aria-hidden="true"><use href="#i-clock"/></svg>آخر تغيير مسجّل</h3><div id="latestActivity" class="summaryline">…</div><button class="linkbtn" type="button" data-view="activity">عرض سجل التغييرات ←</button></article>
       </div>
@@ -180,6 +183,9 @@
         <div><label for="semInput">الكورس</label>
           <select class="field" id="semInput" aria-describedby="semErr semHint"><option value="" disabled>غير محدد</option><option value="1">الكورس الأول</option><option value="2">الكورس الثاني</option><option value="3">الكورس الثالث</option></select>
           <p class="hint" id="semHint">يصل للطالب في مزامنته التالية.</p><p class="fielderr" id="semErr" role="alert"></p></div>
+        <div id="scopeRow" hidden><label for="scopeInput">الكورس الذي يمثّله</label>
+          <select class="field" id="scopeInput" aria-describedby="scopeErr scopeHint"><option value="">اختر الكورس</option><option value="1">الكورس الأول</option><option value="2">الكورس الثاني</option><option value="3">الكورس الثالث</option></select>
+          <p class="hint" id="scopeHint">يدير جدول هذا الكورس وامتحاناته وتبليغاته وطلابه ومحاضراته فقط.</p><p class="fielderr" id="scopeErr" role="alert"></p></div>
       </div>
       <p id="formError" class="formerror" role="alert"></p>
     </div>
@@ -196,7 +202,7 @@
 <dialog id="detail" aria-labelledby="detailTitle">
   <div class="dialoghead"><h2 id="detailTitle">تفاصيل الحساب</h2><button type="button" class="iconbtn" data-close aria-label="إغلاق"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="dialogbody" id="detailBody"></div>
-  <div class="dialogfoot"><button type="button" class="btn" id="detailNotify">إشعار لهذا الطالب</button><button type="button" class="btn danger" id="detailSignout">إنهاء كل جلساته</button><button type="button" class="btn" id="detailEdit"><svg aria-hidden="true"><use href="#i-edit"/></svg>تعديل</button><button type="button" class="btn" data-close>إغلاق</button></div>
+  <div class="dialogfoot"><button type="button" class="btn" id="detailNotify">إشعار لهذا الطالب</button><button type="button" class="btn danger adm-only" id="detailSignout">إنهاء كل جلساته</button><button type="button" class="btn adm-only" id="detailEdit"><svg aria-hidden="true"><use href="#i-edit"/></svg>تعديل</button><button type="button" class="btn" data-close>إغلاق</button></div>
 </dialog>
 
 <dialog id="notifyDlg" aria-labelledby="notifyTitle">
@@ -226,6 +232,6 @@
 
 <script src="data/courses.js?v=step67"></script>
 <script src="js/auth.js?v=av110"></script>
-<script src="js/admin.js?v=adm100"></script>
+<script src="js/admin.js?v=rep1"></script>
 </body>
 </html>

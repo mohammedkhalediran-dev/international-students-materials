@@ -64,6 +64,11 @@
       return r.json().catch(function () { return {}; }).then(function (d) { d.__status = r.status; return d; });
     }, function () { return { __status: 0, error: "network" }; });
   }
+  // اسم الكورس المعروض (كل كورس له جدوله الآن)
+  function semLabel(a) {
+    var n = { 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" }[a && a.view];
+    if (n) document.querySelectorAll("[data-tt-sem]").forEach(function (s) { s.textContent = t(n); });
+  }
   function access() { return fetchJson("api/timetable/access"); }
   function range(from, to) { return fetchJson("api/timetable?from=" + from + "&to=" + to); }
 
@@ -128,7 +133,8 @@
     access().then(function (a) {
       if (!a.allowed) return; // الزائر وطلاب الكورسات الأخرى: لا يظهر القسم إطلاقاً
       paintHidden();
-      if (a.admin) { var m = box.querySelector("#ttManage"); if (m) m.hidden = false; }
+      if (a.admin || (a.manage && a.manage.length)) { var m = box.querySelector("#ttManage"); if (m) m.hidden = false; }
+      semLabel(a);
       load(true);
     });
     function load(first) {
@@ -252,7 +258,8 @@
     access().then(function (a) {
       if (!a.signedIn) return showGate("guest");
       if (!a.allowed) return showGate("denied");
-      if (a.admin) { var m = document.getElementById("ttManage"); if (m) m.hidden = false; }
+      if (a.admin || (a.manage && a.manage.length)) { var m = document.getElementById("ttManage"); if (m) m.hidden = false; }
+      semLabel(a);
       load();
     });
   }

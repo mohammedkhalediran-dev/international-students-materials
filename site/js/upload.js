@@ -19,6 +19,7 @@
   var LINK_LABEL = { quiz: "Interactive quiz", exam: "Past questions", lecture: "Online resource" };
 
   var ERR = {
+    forbidden_course: "هذه المادة ليست من الكورس الذي تمثّله.",
     bad_code: "الرمز غير صحيح.",
     unauthorized: "سجّل الدخول بحساب مصرّح له بالرفع، أو اكتب رمز الرفع.",
     locked: "محاولات خاطئة كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى.",
@@ -78,6 +79,12 @@
     if (r.status === 200 && r.data.ok) {
       store(KEY, candidate);
       $("who").textContent = "مرحباً " + r.data.name;
+      if (Array.isArray(r.data.courses)) {
+        // ممثل الكورس: مواد كورسه فقط (الخادم يرفض غيرها عند الرفع والتعديل والحذف)
+        for (var ci = COURSES.length - 1; ci >= 0; ci--) if (r.data.courses.indexOf(COURSES[ci].id) < 0) COURSES.splice(ci, 1);
+        $("course").textContent = ""; fillCourses();
+        $("who").textContent += " · ممثل " + ({ 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" }[r.data.semester] || "");
+      }
       $("loginCard").hidden = true;
       $("appArea").hidden = false;
       await refreshList();

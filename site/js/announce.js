@@ -5,6 +5,7 @@
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   function msg(text, ok) { var n = $("msg"); n.textContent = text || ""; n.hidden = !text; n.className = "up-msg" + (ok ? " is-ok" : ""); }
 
+  var me = null, SEMN = { 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" };
   function render(items) {
     var box = $("list");
     box.textContent = "";
@@ -14,7 +15,7 @@
       var main = el("div", "up-item-main");
       main.appendChild(el("div", "up-item-name", a.title));
       if (a.body) main.appendChild(el("div", "up-item-sub", a.body));
-      main.appendChild(el("div", "up-item-sub", a.by + " · " + new Date(a.at).toLocaleDateString("ar-u-nu-latn")));
+      main.appendChild(el("div", "up-item-sub", a.by + " · " + new Date(a.at).toLocaleDateString("ar-u-nu-latn") + " · " + (a.semester ? "لطلاب " + SEMN[a.semester] : "لكل الطلاب")));
       row.appendChild(main);
       var acts = el("div", "up-actions");
       var del = el("button", "btn btn-secondary btn-sm", "حذف");
@@ -24,14 +25,15 @@
           if (r.status === 200) { msg("تم الحذف.", true); load(); } else msg("تعذّر الحذف.");
         });
       });
-      acts.appendChild(del);
+      // الممثل يحذف تبليغات كورسه فقط (الخادم يرفض غيرها)
+      if (me.role === "admin" || (a.semester && a.semester === me.scope)) acts.appendChild(del);
       row.appendChild(acts);
       box.appendChild(row);
     });
   }
 
   function load() {
-    MSAuth.api("GET", "announcements").then(function (r) {
+    MSAuth.api("GET", "announcements" + (me.role === "rep" && me.scope ? "?sem=" + me.scope : "")).then(function (r) {
       if (r.status === 200) render(r.data.items || []); else msg("تعذّر تحميل التبليغات.");
     });
   }
@@ -41,7 +43,8 @@
     var title = $("title").value.trim();
     if (!title) { msg("اكتب عنواناً للتبليغ."); return; }
     $("send").disabled = true;
-    MSAuth.api("POST", "announcements", { title: title, body: $("body").value.trim() }).then(function (r) {
+    var target = $("target").value;
+    MSAuth.api("POST", "announcements", { title: title, body: $("body").value.trim(), semester: target ? Number(target) : null }).then(function (r) {
       $("send").disabled = false;
       if (r.status === 200) {
         $("title").value = ""; $("body").value = "";
@@ -58,6 +61,12 @@
   MSAuth.me().then(function (u) {
     if (!u) { location.href = "login.html?next=announce.html"; return; }
     if (u.role !== "rep" && u.role !== "admin") { msg("هذه الصفحة لممثل الدفعة والمشرفين فقط."); return; }
+    if (u.role === "rep" && !u.scope) { msg("لم يحدّد المشرف الكورس الذي تمثّله بعد."); return; }
+    me = u;
+    if (u.role === "rep") { // الممثل: لطلاب كورسه فقط (الخادم يفرضه)
+      $("target").value = String(u.scope); $("target").disabled = true;
+      $("targetHint").textContent = "تبليغاتك تصل إلى طلاب " + SEMN[u.scope] + " فقط."; $("targetHint").hidden = false;
+    }
     $("formCard").hidden = false;
     $("listCard").hidden = false;
     load();

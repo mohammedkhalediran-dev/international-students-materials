@@ -66,7 +66,7 @@
       an.addEventListener("click", function () { location.href = "announce.html"; });
       box.appendChild(an);
     }
-    if (u.role === "admin") {
+    if (u.role === "admin" || (u.role === "rep" && u.scope)) { // ممثل الكورس: طلاب كورسه فقط
       var adm = row("إدارة الحسابات", ICON.adm);
       adm.addEventListener("click", function () { location.href = "admin.html"; });
       box.appendChild(adm);

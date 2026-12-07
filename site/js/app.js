@@ -75,7 +75,7 @@
     MS.ALL_SEMESTERS = SEMESTERS.slice();
     MS.ALL_COURSES = COURSES.slice();
     var mine = load("ms.sem", null);
-    var staff = /\/(upload|admin|announce|login|privacy|terms)\.html$/.test(location.pathname);
+    var staff = /\/(upload|admin|announce|login|privacy|terms)(\.html)?$/.test(location.pathname);
     if (!staff && SEMESTERS.some(function (s) { return s.id === mine; })) {
       for (var si = SEMESTERS.length - 1; si >= 0; si--) if (SEMESTERS[si].id !== mine) SEMESTERS.splice(si, 1);
       for (var ci = COURSES.length - 1; ci >= 0; ci--) if (COURSES[ci].semester !== mine) COURSES.splice(ci, 1);

@@ -149,5 +149,37 @@ function setup(dbOpts) {
   ok(r.status === 200 && r.body.available === false, "audit reports unavailable instead of failing");
 }
 
+// 8. ممثل الكورس: عزل في الخادم (كورسه فقط، بلا بريد ولا درجات ولا أدوات المشرف)
+{
+  const { env, call, login } = setup();
+  const boss = (await login({ sub: "sub-boss", email: "boss@x.com", name: "B" })).cookie;
+  const repC = (await login({ sub: "r1", email: "rep@x.com", name: "ممثل" })).cookie;  // id 2
+  await login({ sub: "a3", email: "c3@x.com", name: "طالب ثالث" });                     // id 3
+  await login({ sub: "a2", email: "c2@x.com", name: "طالب ثاني" });                     // id 4
+  await call("POST", "/api/auth/user", { id: 3, semester: 3 }, boss);
+  await call("POST", "/api/auth/user", { id: 4, semester: 2 }, boss);
+  await call("POST", "/api/auth/user", { id: 2, semester: 3, role: "rep" }, boss);
+  let r = await call("GET", "/api/auth/admin/users", null, repC);
+  ok(r.status === 403, "rep without a course has no admin access");
+  r = await call("POST", "/api/auth/user", { id: 2, role: "rep", scope: 3 }, boss);
+  ok(r.status === 200 && r.body.user.scope === 3, "rep course saved");
+  r = await call("GET", "/api/auth/admin/users", null, repC);
+  ok(r.status === 200 && r.body.scope === 3 && r.body.users.every((u) => u.semester === 3) && r.body.users.some((u) => u.id === 3) && !r.body.users.some((u) => u.id === 4), "rep lists only course 3 students");
+  ok(r.body.users.every((u) => !("email" in u)), "rep sees no emails");
+  r = await call("GET", "/api/auth/admin/user?id=4", null, repC);
+  ok(r.status === 404, "rep cannot open a student of another course");
+  r = await call("GET", "/api/auth/admin/user?id=3", null, repC);
+  ok(r.status === 200 && r.body.user.limited && !("email" in r.body.user) && !("grades" in r.body.user) && !("log" in r.body.user) && !("sessionList" in r.body.user), "rep detail has no email, grades, sessions or log");
+  r = await call("GET", "/api/auth/admin/stats", null, repC);
+  ok(r.status === 200 && r.body.stats.total === 2, "rep stats count only course 3");
+  for (const [m, path, body] of [["POST", "/api/auth/user", { id: 3, role: "uploader" }], ["GET", "/api/auth/admin/export"], ["GET", "/api/auth/admin/audit"], ["GET", "/api/auth/admin/push"], ["POST", "/api/auth/admin/signout", { id: 3 }], ["GET", "/api/auth/users"]]) {
+    r = await call(m, path, body, repC);
+    ok(r.status === 403, "rep forbidden: " + path);
+  }
+  r = await call("POST", "/api/auth/user", { id: 2, role: "student" }, boss);
+  const row = await env.DB.prepare("SELECT COUNT(*) AS c FROM rep_scopes").first();
+  ok(row.c === 0, "removing the rep role removes its course");
+}
+
 console.log(fails ? `ADMIN API FAILED (${fails})` : `ADMIN API OK: ${n} checks`);
 process.exit(fails ? 1 : 0);

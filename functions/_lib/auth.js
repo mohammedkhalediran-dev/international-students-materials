@@ -9,6 +9,8 @@
 
 import { notify, announcementMessage, audience } from "./push.js";
 import { handleAdmin } from "./admin.js";
+import { scopeOf, repScope, canManage, SEMESTERS } from "./scope.js";
+import { COURSE_SEMESTERS } from "./course-semesters.js";
 
 export const SYNC_KEYS = ["ms.fav", "ms.read", "ms.last", "ms.exam", "ms.review", "ms.study", "ms.sem", "ms.planner", "ms.tasks", "ms.focus"];
 export const ROLES = ["student", "uploader", "rep"];          // يعيّنها المشرف؛ admin يأتي من ADMIN_EMAILS فقط
@@ -55,7 +57,9 @@ export async function currentUser(req, env, now = Date.now()) {
   const row = await env.DB.prepare(
     "SELECT u.id, u.email, u.name, u.role, u.active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?"
   ).bind(await sha(token), now).first();
-  return row && row.active ? row : null;
+  if (!row || !row.active) return null;
+  if (row.role === "rep") row.scope = await scopeOf(env, row.id); // كورس الممثل (null = بلا صلاحيات إدارة)
+  return row;
 }
 
 async function startSession(env, userId, req, now) {
@@ -66,7 +70,7 @@ async function startSession(env, userId, req, now) {
   return cookieHeader(token, req, SESSION_MS / 1000);
 }
 
-const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, scope: u.role === "rep" ? repScope(u) : u.role === "admin" ? "all" : null });
 const adminList = (env) => String(env.ADMIN_EMAILS || "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
 
 async function readJson(req) {
@@ -209,10 +213,33 @@ async function adminUsers(env) {
 /* تعديل الحسابات انتقل إلى functions/_lib/admin.js (Step 53) مع حماية المشرف الحالي وآخر مشرف وسجل التغييرات */
 
 /* ---------- التبليغات ---------- */
-async function announcementsList(env) {
+/* التبليغات: بلا صف في announcement_scope = للجميع؛ مع صف = لطلاب ذلك الكورس فقط.
+   المسجَّل يرى العامة وتبليغات كورسه (ms.sem في حسابه)؛ المشرف يرى الكل؛ الممثل يرى كورسه أيضاً؛ الزائر يرسل ?sem= من جهازه. */
+async function viewerSemesters(req, env, now) {
+  const user = await currentUser(req, env, now).catch(() => null);
+  if (user && user.role === "admin") return { all: true, user };
+  const out = new Set();
+  if (user) {
+    const r = await env.DB.prepare("SELECT v FROM user_data WHERE user_id = ? AND k = 'ms.sem'").bind(user.id).first().catch(() => null);
+    try { const v = r ? JSON.parse(r.v) : null; if (SEMESTERS.includes(v)) out.add(v); } catch { /* تالف */ }
+    if (repScope(user) !== null) out.add(repScope(user));
+  } else {
+    const q = Number(new URL(req.url).searchParams.get("sem"));
+    if (SEMESTERS.includes(q)) out.add(q);
+  }
+  return { all: false, sems: [...out], user };
+}
+async function announcementsList(req, env, now) {
   if (!env.DB) return json({ ok: true, items: [] });
-  const rows = await env.DB.prepare("SELECT id, title, body, author_name, created_at FROM announcements ORDER BY created_at DESC, id DESC LIMIT 30").all();
-  const items = (rows.results || []).map((r) => ({ id: r.id, title: r.title, body: r.body, by: r.author_name, at: r.created_at }));
+  const v = await viewerSemesters(req, env, now);
+  let rows;
+  try {
+    rows = (await env.DB.prepare("SELECT a.id, a.title, a.body, a.author_name, a.created_at, s.semester FROM announcements a LEFT JOIN announcement_scope s ON s.announcement_id = a.id ORDER BY a.created_at DESC, a.id DESC LIMIT 60").all()).results || [];
+  } catch {
+    rows = (await env.DB.prepare("SELECT id, title, body, author_name, created_at, NULL AS semester FROM announcements ORDER BY created_at DESC, id DESC LIMIT 30").all()).results || [];
+  }
+  const items = rows.filter((r) => r.semester == null || v.all || v.sems.includes(r.semester)).slice(0, 30)
+    .map((r) => ({ id: r.id, title: r.title, body: r.body, by: r.author_name, at: r.created_at, semester: r.semester == null ? null : r.semester }));
   return json({ ok: true, items });
 }
 
@@ -222,21 +249,38 @@ async function announcementAdd(req, user, env, now, opts = {}) {
   const title = String(b.title || "").trim();
   const body = String(b.body || "").trim();
   if (!title || title.length > MAX_TITLE || body.length > MAX_BODY) return fail("bad_request", 400);
+  // الممثل ينشر لكورسه فقط مهما أرسل؛ المشرف يختار كورساً أو الجميع (null)
+  let semester = null;
+  if (user.role === "rep") semester = repScope(user);
+  else if (b.semester !== undefined && b.semester !== null && b.semester !== "") {
+    if (!SEMESTERS.includes(Number(b.semester))) return fail("bad_semester", 400);
+    semester = Number(b.semester);
+  }
+  if (user.role === "rep" && semester === null) return fail("no_scope", 403);
   const r = await env.DB.prepare("INSERT INTO announcements (title, body, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?)")
     .bind(title, body, user.id, user.name, now).run();
   const id = r.meta && r.meta.last_row_id;
-  // إشعار لكل المشتركين (لا يؤخّر الرد؛ على Cloudflare عبر waitUntil)
-  const msg = announcementMessage({ id, title, body });
+  if (semester !== null) {
+    try { await env.DB.prepare("INSERT INTO announcement_scope (announcement_id, semester) VALUES (?, ?)").bind(id, semester).run(); }
+    catch { await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(id).run(); return fail("not_migrated", 503); } // لا يُنشر لكل الطلاب خطأً
+  }
+  // إشعار للمشتركين: كل الأجهزة أو أجهزة الكورس فقط (لا يؤخّر الرد؛ على Cloudflare عبر waitUntil)
+  const msg = { ...announcementMessage({ id, title, body }), semester };
   const reach = await audience(env, msg).catch(() => 0); // عدد الأجهزة المشتركة التي سيصلها (يظهر لمن نشر)
   const task = notify(env, msg, opts.pushFetch || fetch).catch(() => null);
   if (opts.waitUntil) opts.waitUntil(task); else await task;
-  return json({ ok: true, id, reach });
+  return json({ ok: true, id, reach, semester });
 }
 
-async function announcementDelete(req, env) {
+async function announcementDelete(req, user, env) {
   const b = await readJson(req);
   if (!b || !Number.isInteger(b.id)) return fail("bad_request", 400);
+  if (user.role === "rep") { // الممثل يحذف تبليغات كورسه فقط
+    const s = await env.DB.prepare("SELECT semester FROM announcement_scope WHERE announcement_id = ?").bind(b.id).first().catch(() => null);
+    if (!s || s.semester !== repScope(user)) return fail("forbidden", 403);
+  }
   await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(b.id).run();
+  await env.DB.prepare("DELETE FROM announcement_scope WHERE announcement_id = ?").bind(b.id).run().catch(() => null);
   return json({ ok: true });
 }
 
@@ -247,7 +291,12 @@ export function uploadAccount(env) {
     const o = req.headers.get("origin");
     if (req.method !== "GET" && o && o !== new URL(req.url).origin) return null;
     const u = await currentUser(req, env);
-    return u && UPLOAD_ROLES.includes(u.role) ? { name: u.name } : null;
+    if (!u || !UPLOAD_ROLES.includes(u.role)) return null;
+    if (u.role === "rep") { // ممثل الكورس: مواد كورسه فقط (يُفحص في core.mjs عند الرفع والتعديل والحذف)
+      const s = repScope(u);
+      return s !== null ? { name: u.name, semester: s, courses: Object.keys(COURSE_SEMESTERS).filter((id) => COURSE_SEMESTERS[id].semester === s) } : null;
+    }
+    return { name: u.name, courses: null };
   };
 }
 
@@ -258,7 +307,7 @@ export async function handleAuth(req, env, opts = {}) {
   const isAnn = p === "/api/announcements" || p === "/api/announcements/delete";
   if (!p.startsWith("/api/auth/") && p !== "/api/sync" && !isAnn) return null;
   const now = (opts.now || Date.now)();
-  if (p === "/api/announcements" && req.method === "GET") return announcementsList(env);
+  if (p === "/api/announcements" && req.method === "GET") return announcementsList(req, env, now);
   if (p === "/api/auth/config" && req.method === "GET") return json({ ok: true, googleClientId: env.GOOGLE_CLIENT_ID || "", ready: !!(env.DB && env.GOOGLE_CLIENT_ID) });
   if (!env.DB) return fail("not_configured", 503);
 
@@ -277,9 +326,14 @@ export async function handleAuth(req, env, opts = {}) {
 
   if (isAnn && req.method === "POST") {
     if (!ANNOUNCE_ROLES.includes(user.role)) return fail("forbidden", 403);
-    return p === "/api/announcements" ? announcementAdd(req, user, env, now, opts) : announcementDelete(req, env);
+    return p === "/api/announcements" ? announcementAdd(req, user, env, now, opts) : announcementDelete(req, user, env);
   }
 
+  // مركز الإدارة: المشرف لكل شيء، وممثل الكورس لنسخة محصورة بكورسه (admin.js يقرر ما يُسمح له)
+  if (user.role === "rep" && canManage(user) && p.startsWith("/api/auth/admin/")) {
+    const res = await handleAdmin(req, env, user, p, opts);
+    return res || fail("forbidden", 403);
+  }
   if (user.role !== "admin") return fail("forbidden", 403); // كل ما بعده للمشرف فقط (قراءة وتعديل)
   if (p === "/api/auth/users" && req.method === "GET") return adminUsers(env);
   const res = await handleAdmin(req, env, user, p, opts);

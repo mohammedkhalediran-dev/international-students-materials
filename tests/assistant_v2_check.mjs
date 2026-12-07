@@ -64,7 +64,7 @@ ok(/لا أعرف/.test(sys), "تعليمات «لا أعرف»");
 plan = [{ status: 200, text: "لا أعرف" }]; sent = [];
 r = await call(2, { question: "متى امتحاني؟" }, env);
 const sys2 = sent[0].body.messages[0].content;
-ok(r.s === 200 && !sys2.includes("Head & Neck") && !sys2.includes("Physiology") && sys2.includes("لطلاب الكورس الثالث فقط"), "الصلاحيات: لا جدول ولا امتحانات لغير الكورس الثالث");
+ok(r.s === 200 && !sys2.includes("Head & Neck") && !sys2.includes("Physiology") && sys2.includes("الجدول الجامعي الرسمي") === false && !sys2.includes("Old exam"), "الصلاحيات: طالب الكورس الثاني لا يرى جدول وامتحانات الكورس الثالث");
 
 // ---- كل المزوّدين الخارجيين يفشلون ← Workers AI
 plan = [{ status: 500 }, { status: 401 }]; aiCalls = 0;

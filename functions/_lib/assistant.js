@@ -181,10 +181,10 @@ export async function platformContext(env, user, now, fetchImpl) {
   const tasks = (Array.isArray(k["ms.tasks"]) ? k["ms.tasks"] : []).filter((x) => x && !x.done).slice(0, 6).map((x) => clip(x.title, 60));
   if (tasks.length) lines.push("مهام غير منجزة: " + tasks.join(" | "));
 
-  // الجدول والامتحانات: للكورس الثالث والمشرف فقط (نفس قاعدة صفحتيهما)
-  const allowed = isAdmin || TIMETABLE_SEMESTERS.includes(sem);
+  // الجدول والامتحانات: جدول كورس الطالب نفسه (المشرف: الكورس الثالث)
+  const SEM = TIMETABLE_SEMESTERS.includes(sem) ? sem : isAdmin ? 3 : null;
+  const allowed = SEM !== null;
   if (allowed) {
-    const SEM = TIMETABLE_SEMESTERS[0];
     try {
       const { lectures, exceptions } = await loadAll(env, SEM, true);
       const items = expand(lectures, exceptions, today, addDays(today, 6)).filter((x) => x.state !== "moved").slice(0, 30);
@@ -196,10 +196,13 @@ export async function platformContext(env, user, now, fetchImpl) {
       lines.push(ex.length ? "الامتحانات القادمة:\n" + ex.map((x) => "- " + x.date + (x.start_time ? " " + x.start_time : "") + " " + clip(x.subject, 60) + " " + (kinds[x.kind] || "") + (x.room ? " — " + clip(x.room, 30) : "")).join("\n") : "الامتحانات القادمة: لا يوجد امتحان مسجّل.");
     } catch { lines.push("الامتحانات: غير متاحة الآن."); }
   } else {
-    lines.push("الجدول الجامعي والامتحانات: متاحة في المنصة لطلاب الكورس الثالث فقط؛ لا تعرفها لهذا الطالب.");
+    lines.push("الجدول الجامعي والامتحانات: لم يختر هذا الطالب كورسه بعد؛ لا تعرفها له.");
   }
   try {
-    const an = (await env.DB.prepare("SELECT title, body, created_at FROM announcements ORDER BY created_at DESC LIMIT 3").all()).results || [];
+    // التبليغات العامة وتبليغات كورس الطالب فقط (announcement_scope)
+    let an;
+    try { an = (await env.DB.prepare("SELECT a.title, a.body, a.created_at FROM announcements a LEFT JOIN announcement_scope s ON s.announcement_id = a.id WHERE s.semester IS NULL OR s.semester = ? OR ? = 1 ORDER BY a.created_at DESC LIMIT 3").bind(sem || 0, isAdmin ? 1 : 0).all()).results || []; }
+    catch { an = (await env.DB.prepare("SELECT title, body, created_at FROM announcements ORDER BY created_at DESC LIMIT 3").all()).results || []; }
     if (an.length) lines.push("آخر التبليغات:\n" + an.map((x) => "- " + dayKeyOf(x.created_at) + ": " + clip(x.title, 100) + (x.body ? " — " + clip(x.body, 200) : "")).join("\n"));
   } catch { /* بلا تبليغات */ }
   lines.push("صفحات الموقع: الرئيسية، صفحة كل مادة (ملفات المحاضرات وعارض PDF)، قارئ الكتابة والتظليل، وضع الدراسة، بنك الأسئلة، مخطط الدراسة، الجدول، التقويم والامتحانات، درجاتي، الدردشة، مختبر التشريح.");

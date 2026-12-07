@@ -73,7 +73,7 @@ async function authenticate(req, deps) {
   // حساب مسجَّل بدور رافع أو ممثل أو مشرف (يوفّره deps.account على Cloudflare)؛ يُهمل إن أُرسل رمز رفع
   if (deps.account && !req.headers.get("x-upload-code")) {
     const a = await deps.account(req);
-    if (a && a.name) return { name: a.name };
+    if (a && a.name) return { name: a.name, courses: Array.isArray(a.courses) ? a.courses : null, semester: a.semester || null };
   }
   const users = await parseCodes(deps.env("UPLOAD_CODES"));
   if (!users.length) return { res: deps.account ? fail("unauthorized", 401) : fail("not_configured", 503) };
@@ -215,7 +215,10 @@ async function receiveChunk(req, url, deps) {
   return json({ ok: true });
 }
 
-async function finish(req, deps, who) {
+// ممثل الكورس يرى ويعدّل مواد كورسه فقط؛ الرموز والرافع والمشرف بلا قيد (courses = null)
+const mayTouch = (auth, courseId) => !auth.courses || auth.courses.includes(courseId);
+
+async function finish(req, deps, who, auth = {}) {
   const b = await readJson(req);
   if (!b) return fail("bad_request", 400);
   const id = String(b.id || "");
@@ -230,6 +233,7 @@ async function finish(req, deps, who) {
     return fail("bad_request", 400);
   }
   if (!shapeOk(type, number, cleanText(b.title, 200))) return fail("bad_request", 400);
+  if (!mayTouch(auth, courseId)) return fail("forbidden_course", 403); // لا نحذف أجزاء: قد يكون المعرّف لملف آخر
   const title = number > 0 ? cleanText(b.title, 200) : "";
   const showInLatest = number > 0 ? flag(b.showInLatest) : undefined;
 
@@ -259,7 +263,7 @@ function shapeOk(type, number, title) {
 }
 
 /* رابط بلا ملف: اختبار تفاعلي أو أسئلة سنوات سابقة أو رابط محاضرة */
-async function addLink(req, deps, who) {
+async function addLink(req, deps, who, auth = {}) {
   const b = await readJson(req);
   if (!b) return fail("bad_request", 400);
   const courseId = String(b.courseId || "");
@@ -273,6 +277,7 @@ async function addLink(req, deps, who) {
   }
   if (!url) return fail("bad_url", 400);
   if (!shapeOk(type, number, title)) return fail("bad_request", 400);
+  if (!mayTouch(auth, courseId)) return fail("forbidden_course", 403);
   const id = crypto.randomUUID();
   const entry = { id, kind: "link", type, courseId, number, title: number > 0 ? title : "", label, url, size: 0, chunks: 0, added: today(deps.now()), at: new Date(deps.now()).toISOString(), by: who };
   const showInLatest = number > 0 ? flag(b.showInLatest) : undefined;
@@ -282,12 +287,12 @@ async function addLink(req, deps, who) {
 }
 
 /* تعديل بيانات عنصر مرفوع. عنوان المحاضرة يُطبَّق على كل المرفوعات التي لها المادة والرقم نفسه */
-async function edit(req, deps) {
+async function edit(req, deps, auth = {}) {
   const b = await readJson(req);
   const id = b && String(b.id || "");
   if (!id || !ID_RE.test(id)) return fail("bad_request", 400);
   const cur = (await readManifest(deps)).find((e) => e.id === id);
-  if (!cur) return fail("not_found", 404);
+  if (!cur || !mayTouch(auth, cur.courseId)) return fail("not_found", 404);
 
   const next = { ...cur };
   if (b.number !== undefined) {
@@ -325,12 +330,12 @@ async function edit(req, deps) {
   return json({ ok: true, entry: adminEntry(next) });
 }
 
-async function remove(req, deps) {
+async function remove(req, deps, auth = {}) {
   const b = await readJson(req);
   const id = b && String(b.id || "");
   if (!id || !ID_RE.test(id)) return fail("bad_request", 400);
   const entry = (await readManifest(deps)).find((e) => e.id === id);
-  if (!entry) return fail("not_found", 404);
+  if (!entry || !mayTouch(auth, entry.courseId)) return fail("not_found", 404);
   await updateManifest(deps, (list) => list.filter((e) => e.id !== id));
   if (entry.kind !== "link") await dropChunks(deps, id, entry.chunks);
   return json({ ok: true });
@@ -359,14 +364,14 @@ export async function handle(req, deps) {
     if (method === "POST" && ["check", "admin", "chunk", "finish", "link", "edit", "abort", "delete"].includes(path)) {
       const auth = await authenticate(req, deps);
       if (auth.res) return auth.res;
-      if (path === "check") return json({ ok: true, name: auth.name });
-      if (path === "admin") return json({ ok: true, items: (await readManifest(deps)).map(adminEntry) });
+      if (path === "check") return json({ ok: true, name: auth.name, courses: auth.courses || null, semester: auth.semester || null });
+      if (path === "admin") return json({ ok: true, items: (await readManifest(deps)).filter((e) => mayTouch(auth, e.courseId)).map(adminEntry) });
       if (path === "chunk") return await receiveChunk(req, url, deps);
-      if (path === "finish") return await finish(req, deps, auth.name);
-      if (path === "link") return await addLink(req, deps, auth.name);
-      if (path === "edit") return await edit(req, deps);
+      if (path === "finish") return await finish(req, deps, auth.name, auth);
+      if (path === "link") return await addLink(req, deps, auth.name, auth);
+      if (path === "edit") return await edit(req, deps, auth);
       if (path === "abort") return await abort(req, deps);
-      return await remove(req, deps);
+      return await remove(req, deps, auth);
     }
     return fail("not_found", 404);
   } catch (e) {

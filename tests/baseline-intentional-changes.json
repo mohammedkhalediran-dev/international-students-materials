@@ -1,13 +1,13 @@
 {
   "netlify/lib/core.mjs": {
-    "step": 39,
-    "sha256": "e89e2072a813a2d0188cfe7e373264164bc14eb08bcaeca8fea9f1591ec1ae0f",
-    "reason": "Login integration: uploads by signed-in account (roles uploader/rep/admin) via deps.account; returns 401 instead of 503 when only accounts are configured. Already deployed and tested on the main test site."
+    "step": "rep-scope",
+    "sha256": "3c4e18d84a9f2b31a0c8a31f206759a3b908846dec1334a44cb41019b591be42",
+    "reason": "Course reps (2026-12-07): a rep account may upload, edit, delete and list only its own course's subjects (auth.courses from uploadAccount)."
   },
   "functions/api/[[path]].js": {
     "step": 63,
-    "sha256": "7d3bc10c60949ab294421b7fc50af6081c788b68071dd45d757bf298cccc1376",
-    "reason": "Login integration (Step 39), Web Push (Step 49), and Step 52: after a successful upload the notice goes through lectureNotice (no duplicate for a second file of the same lecture, lectures of one subject within 30 minutes grouped into one notice, quizzes/past questions notify too) before notify(); still waitUntil, does not delay the response. Step 55: the official timetable routes (/api/timetable*) are handled by handleTimetable right after auth; access is checked on the server (course 03 or admin). Step 57: university grades routes (/api/grades*) are handled by handleGrades right after the timetable; each student reads only their own grades, upload/unlink is admin-only, passport numbers are never stored (keyed HMAC fingerprint). Study Studio (2026-10-19): /api/ai/* (translate/explain of text the student selected and pressed, Workers AI binding AI, signed-in + same-origin + rate limit) is handled by handleAi right after the grades routes. Step 63: the PDF notes sync route (/api/pdfnotes) is handled by handlePdfNotes after the grades routes; each student reads and writes only their own rows (quota 5 MB, optimistic concurrency)."
+    "sha256": "fc5ce2c9348862cdb6906657c2e08565a66fda2bff0988a1f501d0d2974b443c",
+    "reason": "Login integration (Step 39), Web Push (Step 49), and Step 52: after a successful upload the notice goes through lectureNotice (no duplicate for a second file of the same lecture, lectures of one subject within 30 minutes grouped into one notice, quizzes/past questions notify too) before notify(); still waitUntil, does not delay the response. Step 55: the official timetable routes (/api/timetable*) are handled by handleTimetable right after auth; access is checked on the server (course 03 or admin). Step 57: university grades routes (/api/grades*) are handled by handleGrades right after the timetable; each student reads only their own grades, upload/unlink is admin-only, passport numbers are never stored (keyed HMAC fingerprint). Study Studio (2026-10-19): /api/ai/* (translate/explain of text the student selected and pressed, Workers AI binding AI, signed-in + same-origin + rate limit) is handled by handleAi right after the grades routes. Step 63: the PDF notes sync route (/api/pdfnotes) is handled by handlePdfNotes after the grades routes; each student reads and writes only their own rows (quota 5 MB, optimistic concurrency). Re-pinned 2026-12-07 (router already changed for the assistant)."
   },
   "site/data/courses.js": {
     "step": 68,

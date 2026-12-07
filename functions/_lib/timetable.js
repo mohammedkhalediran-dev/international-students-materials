@@ -1,6 +1,6 @@
 // functions/_lib/timetable.js — الجدول الجامعي الرسمي (Step 55، بطلب محمد 2026-10-19).
-// القراءة: لصاحب حساب كورسه الثالث (ms.sem = 3 في حسابه) أو للمشرف. الزائر 401، وطالب كورس آخر 403 — من الخادم نفسه.
-// الإدارة (admin فقط): إنشاء/تعديل/حذف/نشر، إلغاء أو نقل محاضرة في تاريخ واحد، فحص التعارض، استيراد مع معاينة وموافقة،
+// القراءة: كل طالب جدول كورسه (ms.sem)؛ الكورس الثالث دائماً والبقية متى نُشر فيها شيء. الزائر 401 — من الخادم نفسه.
+// الإدارة (المشرف لكل الكورسات بـ?sem=، وممثل الكورس لكورسه فقط): إنشاء/تعديل/حذف/نشر، إلغاء أو نقل محاضرة في تاريخ واحد، فحص التعارض، استيراد مع معاينة وموافقة،
 // واستخراج الجدول من صورة أو PDF ممسوح على الخادم (Workers AI مربوط باسم AI؛ اختياري — بدونه يعمل الإدخال اليدوي واستخراج PDF النصي في المتصفح).
 //
 // المسارات:
@@ -16,8 +16,11 @@
 //   POST /api/timetable/admin/extract              multipart: file (صورة أو PDF) → صفوف مقترحة للمعاينة
 import { currentUser } from "./auth.js";
 import { audit } from "./admin.js";
+import { manageSemester, managedSemesters, viewSemester, repScope, DEFAULT_SEMESTER } from "./scope.js";
 
-export const TIMETABLE_SEMESTERS = [3];
+// كل كورس له جدوله (2026-12-07): المشرف يدير الكل، وممثل الكورس كورسه فقط (scope.js).
+// الكورس الثالث مفتوح لطلابه دائماً؛ الكورسان 1 و2 يظهران لطلابهما متى نُشر فيهما شيء.
+export const TIMETABLE_SEMESTERS = [1, 2, 3];
 const MAX_RANGE_DAYS = 62;
 const MAX_ROWS = 200;
 const MAX_FILE = 8 * 1024 * 1024;
@@ -221,30 +224,38 @@ export async function handleTimetable(req, env, opts = {}) {
   const me = await currentUser(req, env, now);
   const sem = me ? await semesterOf(env, me.id) : null;
   const isAdmin = !!me && me.role === "admin";
-  const allowed = isAdmin || TIMETABLE_SEMESTERS.includes(sem);
+  const manage = managedSemesters(me);
+  const view = viewSemester(me, sem, url.searchParams.get("sem"));
+  let allowed = isAdmin || manage.length > 0 || view === DEFAULT_SEMESTER;
+  if (!allowed && view) {
+    const r = await env.DB.prepare("SELECT 1 AS x FROM timetable_lectures WHERE semester = ? AND status = 'published' LIMIT 1").bind(view).first().catch(() => null);
+    allowed = !!r;
+  }
 
   if (p === "/api/timetable/access" && req.method === "GET") {
-    return json({ ok: true, signedIn: !!me, allowed, admin: isAdmin, semester: sem });
+    return json({ ok: true, signedIn: !!me, allowed, admin: isAdmin, semester: sem, view, manage, rep: repScope(me) });
   }
   if (!me) return fail("unauthorized", 401);
-  const SEM = TIMETABLE_SEMESTERS[0];
 
   try {
     if (p === "/api/timetable" && req.method === "GET") {
       if (!allowed) return fail("forbidden", 403);
       const from = url.searchParams.get("from"), to = url.searchParams.get("to");
       if (!validDate(from) || !validDate(to) || to < from || daysBetween(from, to) > MAX_RANGE_DAYS) return fail("bad_range", 400);
-      const { lectures, exceptions } = await loadAll(env, SEM, true);
-      return json({ ok: true, semester: SEM, from, to, items: expand(lectures, exceptions, from, to) });
+      if (!view) return fail("forbidden", 403);
+      const { lectures, exceptions } = await loadAll(env, view, true);
+      return json({ ok: true, semester: view, from, to, items: expand(lectures, exceptions, from, to) });
     }
 
     if (!p.startsWith("/api/timetable/admin/")) return fail("not_found", 404);
-    if (!isAdmin) return fail("forbidden", 403);
+    // الإدارة: المشرف لأي كورس (?sem)، والممثل لكورسه فقط؛ طلب كورس آخر يُرفض هنا
+    const SEM = manageSemester(me, url.searchParams.get("sem"));
+    if (SEM === null) return fail("forbidden", 403);
     const action = p.slice("/api/timetable/admin/".length);
 
     if (action === "list" && req.method === "GET") {
       const all = await loadAll(env, SEM, false);
-      return json({ ok: true, semester: SEM, ai: !!env.AI, ...all });
+      return json({ ok: true, semester: SEM, manage, ai: !!env.AI, ...all });
     }
     if (req.method !== "POST") return fail("not_found", 404);
     if (action === "extract") return extract(req, env);

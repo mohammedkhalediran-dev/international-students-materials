@@ -344,3 +344,6 @@ a.tt-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px var(--tt-
 
 /* رابط إعادة إظهار الجدول بعد إخفائه */
 .tt-restore { margin-block: var(--space-3); }
+/* اختيار الكورس في صفحة الإدارة (المشرف؛ الممثل مقفل على كورسه) */
+.tt-semsel select { font: inherit; color: var(--tt-btn-ink); background: var(--tt-pill-bg); border: 1px solid var(--tt-pill-line); border-radius: 999px; padding: 2px 10px; }
+.tt-semsel select:disabled { opacity: 1; appearance: none; -webkit-appearance: none; }

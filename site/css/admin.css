@@ -315,3 +315,6 @@ dialog form { display: contents; }
 .timeline li::before { content: ""; position: absolute; inset-inline-start: -6px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 .fieldlabel { display: grid; gap: 6px; margin-bottom: 12px; font-size: 13px; }
 textarea.field { resize: vertical; min-height: 84px; }
+
+/* ممثل الكورس: نسخة محصورة بكورسه (الخادم يفرض العزل؛ هذا إخفاء للواجهة فقط) */
+.rep-mode .adm-only, .rep-mode [data-action="edit"], .rep-mode [data-action="status"] { display: none !important; }

@@ -7,6 +7,9 @@
   var DOW = ["السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة"]; // الأسبوع الجامعي يبدأ السبت
   var KIND = { theory: "نظري", practical: "عملي", quiz: "اختبار قصير", other: "أخرى" };
   var items = [], admin = false, view = null;
+  // الكورس المعروض والمُدار: المشرف يختار، وممثل الكورس كورسه فقط (الخادم يفرض ذلك)
+  var SEMV = null, SEMN = { 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" };
+  var q = function () { return SEMV ? "?sem=" + SEMV : ""; };
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -61,7 +64,7 @@
     }, function () { return { __status: 0, error: "network" }; });
   }
   function post(path, body) {
-    return fetchJson("api/exams/admin/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return fetchJson("api/exams/admin/" + path + q(), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   }
 
   /* ---------- بطاقة امتحان ---------- */
@@ -180,7 +183,7 @@
   }
 
   function load() {
-    fetchJson("api/exams").then(function (d) {
+    fetchJson("api/exams" + q()).then(function (d) {
       if (d.__status === 401) return gate("guest");
       if (d.__status === 403) return gate("denied");
       if (d.__status !== 200 || !d.ok) return gate(d.error === "not_migrated" ? "not_migrated" : "error");
@@ -202,7 +205,18 @@
       if (a.__status !== 200) return gate("error");
       if (!a.signedIn) return gate("guest");
       if (!a.allowed) return gate("denied");
-      admin = !!a.admin; $("exAdd").hidden = !admin;
+      var manage = a.manage || (a.admin ? [1, 2, 3] : []);
+      admin = manage.length > 0; $("exAdd").hidden = !admin;
+      var sub = $("exSem");
+      if (admin) {
+        SEMV = manage.indexOf(a.view) >= 0 ? a.view : manage[manage.length - 1];
+        if (manage.length > 1) {
+          var sel = document.createElement("select"); sel.className = "ex-semsel"; sel.setAttribute("aria-label", t("الكورس"));
+          manage.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = t(SEMN[n]); if (n === SEMV) o.selected = true; sel.appendChild(o); });
+          sel.onchange = function () { SEMV = Number(sel.value); load(); };
+          sub.replaceChildren(sel);
+        } else sub.textContent = t(SEMN[SEMV]);
+      } else if (a.view) sub.textContent = t(SEMN[a.view]);
       load();
     });
   }

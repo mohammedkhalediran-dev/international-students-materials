@@ -179,5 +179,22 @@ chk((await viaAccount("check", { code: "wrong-code-1" })).status === 401, "رم�
   chk(r2.status === 200, "حساب مصرّح يعمل حتى بلا رموز مضبوطة");
 }
 
+// ممثل الكورس: مواد كورسه فقط (courses من uploadAccount)
+{
+  const rep = acct({ name: "ممثل", semester: 2, courses: ["other-course"] });
+  const c = await (await rep("check")).json();
+  chk(c.semester === 2 && JSON.stringify(c.courses) === '["other-course"]', "check يعيد مواد الممثل");
+  chk((await rep("link", { body: { courseId: "medical-immunology", type: "quiz", number: 0, label: "x", url: "https://e.test/q" } })).status === 403, "الممثل لا يضيف رابطاً لمادة كورس آخر");
+  chk((await rep("link", { body: { courseId: "other-course", type: "quiz", number: 0, label: "x", url: "https://e.test/q" } })).status === 200, "الممثل يضيف رابطاً لمادة كورسه");
+  const id = randomUUID();
+  await handle(new Request("https://site.test/api/chunk?id=" + id + "&index=0", { method: "POST", body: pdf(500) }), { ...deps("2.2.2.2"), account: async () => ({ name: "ممثل", courses: ["other-course"] }) });
+  chk((await rep("finish", { body: { id, chunks: 1, ...meta } })).status === 403, "الممثل لا يُنهي رفع ملف لمادة كورس آخر");
+  const items = (await (await rep("admin", { body: {} })).json()).items;
+  chk(items.length > 0 && items.every((e) => e.courseId === "other-course"), "قائمة الممثل فيها مواد كورسه فقط");
+  const foreign = (await adminList()).find((e) => e.courseId === "medical-immunology");
+  chk((await rep("edit", { body: { id: foreign.id, label: "y" } })).status === 404, "الممثل لا يعدّل ملف كورس آخر");
+  chk((await rep("delete", { body: { id: foreign.id } })).status === 404, "الممثل لا يحذف ملف كورس آخر");
+}
+
 console.log(fails.length ? `${passes} passed, ${fails.length} failed` : `upload api OK: ${passes} checks`);
 process.exit(fails.length ? 1 : 0);

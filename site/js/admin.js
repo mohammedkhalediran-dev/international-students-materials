@@ -19,7 +19,7 @@
     uploader: { name: "رافع ملفات", color: "green", icon: "up", desc: "تنظيم المحتوى التعليمي", from: "uploader",
       can: ["رفع المحاضرات والاختبارات وأسئلة السنوات من upload.html بلا رمز", "كل ما يستطيعه الطالب"], cannot: ["لا تبليغات", "لا إدارة حسابات"] },
     rep: { name: "ممثل الدفعة", color: "amber", icon: "bell", desc: "تنسيق مواد الدفعة وتبليغاتها", from: "rep",
-      can: ["رفع الملفات من upload.html بلا رمز", "نشر التبليغات وحذفها من announce.html (تصل كإشعار)", "كل ما يستطيعه الطالب"], cannot: ["لا إدارة حسابات"] }
+      can: ["كل ذلك لكورسه فقط (يختاره المشرف): الجدول والامتحانات، التبليغات والإشعارات لطلاب كورسه، قائمة طلاب كورسه (بلا بريد ولا درجات)، رفع محاضرات مواد كورسه", "كل ما يستطيعه الطالب"], cannot: ["لا تعديل أدوار ولا إيقاف حسابات", "لا درجات ولا تصدير ولا سجل", "لا شيء من الكورسات الأخرى"] }
   };
   var SEM = { 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" };
   var ACTION = { role: "تغيير الدور", status: "تغيير الحالة", semester: "تغيير الكورس", export: "تصدير CSV", push_test: "إشعار اختبار", timetable_add: "إضافة محاضرة للجدول", timetable_edit: "تعديل محاضرة في الجدول", timetable_delete: "حذف محاضرة من الجدول", timetable_publish: "نشر الجدول", timetable_unpublish: "إخفاء محاضرة من الجدول", timetable_cancel: "إلغاء محاضرة بتاريخ", timetable_move: "نقل محاضرة", timetable_restore: "إرجاع موعد محاضرة", timetable_import: "استيراد الجدول" };
@@ -74,7 +74,7 @@
 
   var TITLES = { accounts: "إدارة الحسابات", roles: "الأدوار والصلاحيات", notifications: "مركز الإشعارات", activity: "سجل التغييرات" };
   function view(id, push) {
-    if (!TITLES[id]) id = "accounts";
+    if (!TITLES[id] || (me && me.role === "rep" && id !== "accounts")) id = "accounts";
     document.querySelectorAll(".view").forEach(function (v) { v.hidden = v.id !== id; });
     document.querySelectorAll(".navbtn").forEach(function (b) { var on = b.getAttribute("data-view") === id; b.classList.toggle("active", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     $("crumbTitle").textContent = TITLES[id];
@@ -148,11 +148,11 @@
     $("rows").innerHTML = rows.map(function (u) {
       var self = u.id === list.me, r = ROLES[u.role] || ROLES.student;
       var lockStatus = self ? "حسابك أنت محمي من الإيقاف هنا" : (u.role === "admin" && u.active && list.activeAdmins <= 1 ? "آخر مشرف فعّال محمي" : "");
-      return '<tr><td class="c-person"><button type="button" class="person personbtn" data-action="detail" data-id="' + u.id + '"><span class="avatar ' + r.color + '">' + esc(initials(u.name)) + "</span><span><strong>" + esc(u.name) + (self ? ' <span class="you">(أنت)</span>' : "") + '</strong><span class="email">' + (u.fullName && u.fullName !== u.name ? esc(u.fullName) + " · " : "") + esc(u.email) + "</span></span></button></td>" +
+      return '<tr><td class="c-person"><button type="button" class="person personbtn" data-action="detail" data-id="' + u.id + '"><span class="avatar ' + r.color + '">' + esc(initials(u.name)) + "</span><span><strong>" + esc(u.name) + (self ? ' <span class="you">(أنت)</span>' : "") + '</strong><span class="email">' + (u.fullName && u.fullName !== u.name ? esc(u.fullName) + (u.email ? " · " : "") : "") + esc(u.email || "") + "</span></span></button></td>" +
         '<td class="c-last">' + ago(u.lastActive || u.lastLogin) + "</td>" +
         '<td class="hourscol"><span class="num">' + hrs(u.siteSec) + "</span>" + (u.studySec ? ' <small class="muted">· ' + hrs(u.studySec) + " دراسة</small>" : "") + "</td>" +
         '<td class="stagecol"><span class="muted">' + esc(u.semester ? SEM[u.semester] : "غير محدد") + "</span></td>" +
-        "<td>" + roleBadge(u.role) + "</td><td>" + statusBadge(u) + "</td>" +
+        "<td>" + roleBadge(u.role) + (u.role === "rep" && u.scope ? ' <small class="muted">' + esc(SEM[u.scope]) + "</small>" : "") + "</td><td>" + statusBadge(u) + "</td>" +
         '<td class="c-actions"><div class="rowactions">' +
         '<button type="button" class="iconbtn" data-action="detail" data-id="' + u.id + '" aria-label="تفاصيل ' + esc(u.name) + '" title="تفاصيل الحساب">' + icon("eye") + "</button>" +
         '<button type="button" class="iconbtn" data-action="edit" data-id="' + u.id + '" aria-label="تعديل ' + esc(u.name) + '" title="تعديل الحساب">' + icon("edit") + "</button>" +
@@ -247,6 +247,12 @@
       if (r.status !== 200) { $("detailBody").innerHTML = '<p class="state error">' + esc(errText(r)) + "</p>"; return; }
       var u = r.data.user, c = (ROLES[u.role] || ROLES.student).color;
       detailUser = u;
+      if (u.limited) { // ممثل الكورس: بلا بريد ولا درجات ولا جلسات ولا سجل
+        var o2 = kv([["رمز الطالب", '<bdi class="ltr num">' + esc(u.studentCode || "") + "</bdi>"], ["الاسم الكامل (الملف الشخصي)", u.fullName ? esc(u.fullName) : '<span class="muted">لم يكمله</span>'], ["الكورس", esc(u.semester ? SEM[u.semester] : "غير محدد")], ["آخر نشاط", u.lastActive ? '<span class="num">' + esc(DTT.format(u.lastActive)) + "</span>" : '<span class="muted">—</span>'], ["إجمالي الوقت على الموقع", '<span class="num">' + hrs(u.siteSec) + "</span>"], ["منه في القراءة والدراسة", '<span class="num">' + hrs(u.studySecTotal) + "</span>"]]);
+        var s2 = '<h4 class="subhead">الاستخدام آخر 30 يوماً</h4>' + chart(u.activityDays) + kv([["مهام المخطط (المنجزة / الكل)", '<span class="num">' + NUM.format(u.tasksDone || 0) + " / " + NUM.format(u.tasks || 0) + "</span>"], ["آخر مادة فتحها", u.lastCourse ? esc(courseName(u.lastCourse)) : '<span class="muted">—</span>']]) + '<h4 class="subhead">محاضرات قرأها</h4>' + listBy(u.readBy) + '<h4 class="subhead">في قائمة المراجعة</h4>' + listBy(u.reviewBy);
+        $("detailBody").innerHTML = '<div class="person headcard"><span class="avatar ' + c + '">' + esc(initials(u.name)) + "</span><div><strong>" + esc(u.name) + "</strong><small>" + esc(u.studentCode || "") + "</small></div></div>" + o2 + s2;
+        return;
+      }
       var over = kv([
         ["البريد الإلكتروني", '<bdi class="ltr num">' + esc(u.email) + "</bdi>"],
         ["رمز الطالب", '<bdi class="ltr num">' + esc(u.studentCode || "") + "</bdi>"],
@@ -301,6 +307,7 @@
   function notifyPayload(preview) {
     var b = { title: $("notifyTitleIn").value.trim(), body: $("notifyText").value.trim() };
     if (notifyIds) b.ids = notifyIds; else b.target = TARGETS[$("notifyTarget").value] || {};
+    if (me && me.role === "rep" && !notifyIds) b.target.semester = me.scope; // الخادم يفرضه أيضاً
     if (preview) b.preview = true;
     return b;
   }
@@ -349,11 +356,16 @@
     var admin = u.role === "admin";
     $("roleInput").value = u.role; $("roleInput").disabled = admin; $("roleHint").hidden = !admin;
     $("semInput").value = u.semester ? String(u.semester) : "";
-    ["roleErr", "semErr", "formError"].forEach(function (k) { $(k).textContent = ""; });
+    $("scopeInput").value = u.scope ? String(u.scope) : ""; $("scopeRow").hidden = u.role !== "rep";
+    ["roleErr", "semErr", "scopeErr", "formError"].forEach(function (k) { $(k).textContent = ""; });
     $("semInput").removeAttribute("aria-invalid");
     busy($("saveBtn"), false);
     openDialog("editor", from);
   }
+  $("roleInput").addEventListener("change", function () {
+    $("scopeRow").hidden = $("roleInput").value !== "rep";
+    if ($("roleInput").value === "rep" && !$("scopeInput").value && $("semInput").value) $("scopeInput").value = $("semInput").value;
+  });
   $("userForm").addEventListener("submit", function (e) {
     e.preventDefault();
     var u = editing; if (!u) return;
@@ -362,11 +374,17 @@
     if (u.role !== "admin" && role !== u.role) body.role = role;
     if (sem && Number(sem) !== u.semester) body.semester = Number(sem);
     if (!sem && u.semester) { $("semErr").textContent = "اختر كورساً."; $("semInput").setAttribute("aria-invalid", "true"); $("semInput").focus(); return; }
+    var scope = $("scopeInput").value;
+    $("scopeErr").textContent = "";
+    if (role === "rep") {
+      if (!scope) { $("scopeErr").textContent = "اختر الكورس الذي يمثّله."; $("scopeInput").focus(); return; }
+      if (Number(scope) !== u.scope) body.scope = Number(scope);
+    }
     if (Object.keys(body).length === 1) { $("formError").textContent = "لم تغيّر شيئاً."; return; }
     var send = function () { save(body, $("saveBtn"), $("formError"), function () { $("editor").close(); }); };
     if (body.role) {
       var from = ROLES[u.role].name, to = ROLES[body.role].name;
-      var note = body.role === "student" ? "سيفقد صلاحيات الرفع" + (u.role === "rep" ? " والتبليغات" : "") + "." : body.role === "rep" ? "سيستطيع رفع الملفات ونشر التبليغات لكل الطلاب." : "سيستطيع رفع الملفات من صفحة الرفع.";
+      var note = body.role === "student" ? "سيفقد صلاحيات الرفع" + (u.role === "rep" ? " والتبليغات" : "") + "." : body.role === "rep" ? "سيدير " + SEM[body.scope || u.scope] + " فقط: الجدول والامتحانات والتبليغات والطلاب ورفع المحاضرات." : "سيستطيع رفع الملفات من صفحة الرفع.";
       confirmBox("تغيير الدور", "تغيير دور " + u.name + " من «" + from + "» إلى «" + to + "». " + note, "نعم، غيّر الدور", "primary", function (btn, err, done) {
         save(body, btn, err, function () { done(); $("editor").close(); });
       });
@@ -542,9 +560,20 @@
   api("GET", "auth/me").then(function (r) {
     if (r.status === 401) return gate("سجّل الدخول أولاً", "مركز الإدارة للمشرفين فقط.", "تسجيل الدخول", "login.html?next=admin.html");
     if (r.status !== 200) return gate("تعذّر التحقق", errText(r), "إعادة المحاولة", "admin.html");
-    if (r.data.user.role !== "admin") return gate("هذه الصفحة للمشرفين فقط", "حسابك لا يملك صلاحية الإدارة.", "العودة إلى الموقع", "index.html");
-    me = r.data.user;
+    var u0 = r.data.user, isRep = u0.role === "rep" && [1, 2, 3].indexOf(u0.scope) >= 0;
+    if (u0.role !== "admin" && !isRep) return gate("هذه الصفحة للمشرفين فقط", "حسابك لا يملك صلاحية الإدارة.", "العودة إلى الموقع", "index.html");
+    me = u0;
     $("meName").textContent = me.name; $("meAvatar").textContent = initials(me.name);
+    if (isRep) {
+      // ممثل الكورس: طلاب كورسه فقط (الخادم يعزل البيانات؛ هنا نخفي ما ليس له)
+      document.body.classList.add("rep-mode");
+      $("meRole").textContent = "ممثل " + SEM[me.scope];
+      $("semFilter").value = String(me.scope); $("semFilter").disabled = true;
+      $("notifyTarget").innerHTML = '<option value="all">كل طلاب ' + esc(SEM[me.scope]) + '</option><option value="away7">من لم يدخل منذ 7 أيام</option><option value="away14">من لم يدخل منذ 14 يوماً</option>';
+      view("accounts", false);
+      loadStats(); loadList();
+      return;
+    }
     view(location.hash.slice(1) || "accounts", false);
     loadStats(); loadList(); loadLatest();
   });

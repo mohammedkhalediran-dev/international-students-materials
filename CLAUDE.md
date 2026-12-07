@@ -293,3 +293,14 @@
 - العميل js/ai-chat.js (ai120): picker في الرئيسية، زر #aiAskFile في عارض course.html (النافذة داخل <dialog> عبر host)، الملف في study.html. pdf.js من cdnjs يستخرج النص في المتصفح (حد 13000 حرف). الحفظ في medixa.study.v1:<رابط الملف المطلق> (source: "ai"). الأنماط الجديدة في css/ai-modal.css (محمّلة الآن في course وstudy).
 - مختبر التشريح: site/anatomy/assist.js وanatomy.css (?v=ai1)، طبقة MEDIXA فقط.
 - الإصدار i18n.js ?v=ai120 وV = "medixa-ai120". فحوص: tests/assistant_v2_check.mjs (28)، tests/assistant_ui_browser.py (16، يحتاج PDFJS_DIR). baseline-preservation في npm test يفشل قبل هذا التغيير (بصمة functions/api/[[path]].js قديمة).
+
+## ممثل الكورس وعزل الصلاحيات (2026-12-07، بطلب محمد)
+- الممثل (role rep) مسؤول عن كورس واحد يختاره المشرف من admin.html عند تعيين الدور (POST /api/auth/user {id, role:"rep", scope:1..3}). الجدول rep_scopes في migrations/0017_rep_scope.sql (يُطبَّق تلقائياً). ممثل بلا كورس لا يملك أي صلاحية إدارة. تغيير الدور يحذف الكورس.
+- العزل في الخادم (قاعدة D1 واحدة)، والمنطق في functions/_lib/scope.js (repScope، manageSemester، managedSemesters، viewSemester):
+  - الجدول والامتحانات: كل كورس له جدوله وامتحاناته. الإدارة بـ ?sem=N: المشرف لأي كورس، والممثل لكورسه فقط (غيره 403). الطالب يرى كورسه؛ الكورس الثالث مفتوح دائماً والآخران متى نُشر فيهما شيء.
+  - التبليغات: جدول announcement_scope (بلا صف = للجميع). الممثل ينشر ويحذف لكورسه فقط، والمشرف يختار «كل الطلاب» أو كورساً. القائمة العامة تُصفّى بكورس الحساب، والزائر يرسل ?sem= من ms.sem. الإشعار يصل لأجهزة ذلك الكورس فقط.
+  - مركز الإدارة: الممثل يرى طلاب كورسه فقط، بلا بريد ولا درجات ولا جلسات ولا سجل، ويرسل إشعارات لهم فقط. ممنوع عليه: تعديل الأدوار والإيقاف والتصدير والسجل وحالة الإشعارات وإنهاء الجلسات وإدارة الدرجات.
+  - الرفع: uploadAccount يعيد courses (مواد كورسه من course-semesters.js)، وcore.mjs يمنع الرفع والتعديل والحذف والقائمة لغيرها (forbidden_course). الرموز والرافع والمشرف بلا قيد.
+  - المساعد الذكي: جدول وامتحانات وتبليغات كورس الطالب نفسه.
+- الدردشة العامة: الممثل ما زال مشرفاً عليها (MOD) كما كانت.
+- الإصدار ?v=rep1 (i18n وapp وadmin وexams وtimetable وannounce وupload وlogin) وV = "medixa-rep122". فحوص: admin_api_check (74)، timetable_api_check (87، يشمل الامتحانات)، upload_api_check (80)، auth_api_check. أُصلح في الطريق: app.js يعامل /upload و/admin بلا .html كصفحات إدارة.

@@ -1,5 +1,5 @@
 /* js/timetable-admin.js — إدارة الجدول الجامعي للمشرف (Step 55).
-   كل عملية تُرسل إلى /api/timetable/admin/* والخادم يتحقق من أن الحساب مشرف؛ الواجهة هنا لا تمنح أي صلاحية. */
+   كل عملية تُرسل إلى /api/timetable/admin/*?sem=N والخادم يتحقق: المشرف لأي كورس، وممثل الكورس لكورسه فقط؛ الواجهة لا تمنح أي صلاحية. */
 (function () {
   "use strict";
   var M = window.MTT, P = window.TTParse;
@@ -18,8 +18,11 @@
   };
   var errText = function (d) { return t(ERR[d && d.error] || "حدث خطأ. حاول مرة أخرى."); };
 
+  // الكورس الذي يُدار الآن: المشرف يختار، والممثل كورسه فقط (الخادم يرفض غيره)
+  var SEMV = 3, SEMN = { 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" };
+  function aurl(path) { return "api/timetable/admin/" + path + "?sem=" + SEMV; }
   function post(path, body) {
-    return M.fetchJson("api/timetable/admin/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return M.fetchJson(aurl(path), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   }
   var toastTimer;
   function toast(msg) { var x = $("ttToast"); x.textContent = t(msg); x.classList.add("is-on"); clearTimeout(toastTimer); toastTimer = setTimeout(function () { x.classList.remove("is-on"); }, 2600); }
@@ -31,7 +34,7 @@
 
   /* ---------- القائمة ---------- */
   function load() {
-    return M.fetchJson("api/timetable/admin/list").then(function (d) {
+    return M.fetchJson(aurl("list")).then(function (d) {
       if (d.__status !== 200) { $("ttList").replaceChildren(el("div", "tt-err", errText(d))); return; }
       state = { lectures: d.lectures || [], exceptions: d.exceptions || [], ai: !!d.ai };
       render();
@@ -221,7 +224,7 @@
   }
   function serverExtract(blob, name) {
     var fd = new FormData(); fd.append("file", blob, name);
-    return fetch("api/timetable/admin/extract", { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) {
+    return fetch(aurl("extract"), { method: "POST", body: fd, credentials: "same-origin" }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) { d.__status = r.status; return d; });
     }, function () { return { error: "network" }; });
   }
@@ -341,9 +344,17 @@
 
   /* ---------- البوابة ---------- */
   M.fetchJson("api/timetable/access").then(function (a) {
-    if (a.admin) { $("ttApp").hidden = false; load(); return; }
+    var manage = a.manage || (a.admin ? [1, 2, 3] : []);
+    if (manage.length) {
+      SEMV = manage.indexOf(3) >= 0 ? 3 : manage[0];
+      var sel = $("ttSem");
+      sel.innerHTML = manage.map(function (n) { return '<option value="' + n + '"' + (n === SEMV ? " selected" : "") + ">" + t(SEMN[n]) + "</option>"; }).join("");
+      sel.disabled = manage.length < 2;
+      sel.onchange = function () { SEMV = Number(sel.value); load(); };
+      $("ttApp").hidden = false; load(); return;
+    }
     var g = $("ttGate"); g.hidden = false;
-    if (a.signedIn) { $("ttGateMsg").textContent = t("حسابك ليس حساب مشرف."); var l = $("ttGateLink"); l.textContent = t("العودة للرئيسية"); l.href = "index.html"; }
+    if (a.signedIn) { $("ttGateMsg").textContent = t("حسابك لا يملك صلاحية إدارة الجدول."); var l = $("ttGateLink"); l.textContent = t("العودة للرئيسية"); l.href = "index.html"; }
     if (window.I18N) I18N.apply();
   });
 })();

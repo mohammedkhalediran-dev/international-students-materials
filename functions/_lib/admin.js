@@ -13,6 +13,7 @@
 //
 // «نشط» = الحساب مفعّل (active = 1)، وليس متصلاً الآن. «دخل خلال 7 أيام» من آخر تسجيل دخول.
 // لا أرقام هوية في Medixa (نخزّن الاسم والبريد فقط بقرار المشروع)؛ الربط الوحيد هو حساب Google (google_sub لا يُعرض).
+import { repScope, SEMESTERS } from "./scope.js";
 import { vapidReady, notifyUser } from "./push.js";
 
 export const ROLES_ALL = ["student", "uploader", "rep", "admin"];
@@ -51,10 +52,24 @@ async function allUsers(env) {
     base + ", NULL AS last_login_at, (SELECT COUNT(*) FROM push_subs p WHERE p.user_id = u.id) AS push FROM users u ORDER BY u.id",
     base + ", NULL AS last_login_at, 0 AS push FROM users u ORDER BY u.id"
   ];
+  let list = [];
   for (const sql of tries) {
-    try { return ((await env.DB.prepare(sql).all()).results || []).map(shape); } catch { /* عمود أو جدول غير موجود بعد */ }
+    try { list = ((await env.DB.prepare(sql).all()).results || []).map(shape); break; } catch { /* عمود أو جدول غير موجود بعد */ }
   }
-  return [];
+  // كورس كل ممثل (جدول rep_scopes؛ غيابه لا يُفشل القائمة)
+  try {
+    const sc = new Map(((await env.DB.prepare("SELECT user_id, semester FROM rep_scopes").all()).results || []).map((r) => [r.user_id, r.semester]));
+    for (const u of list) u.scope = u.role === "rep" && SEMESTERS.includes(sc.get(u.id)) ? sc.get(u.id) : null;
+  } catch { for (const u of list) u.scope = null; }
+  return list;
+}
+
+/* ممثل الكورس يرى طلاب كورسه فقط، وبلا بريد (عزل في الخادم) */
+const repSafe = (u) => { const { email, ...rest } = u; return rest; };
+function scopedList(list, me) {
+  if (me.role === "admin") return list;
+  const s = repScope(me);
+  return s === null ? [] : list.filter((u) => u.semester === s).map(repSafe);
 }
 function shape(r) {
   let sem = null; try { const v = JSON.parse(r.sem_v); if ([1, 2, 3].includes(v)) sem = v; } catch { sem = null; }
@@ -116,6 +131,7 @@ async function update(req, env, me, now) {
   const t = list.find((u) => u.id === b.id);
   if (b.role !== undefined && !ASSIGNABLE.includes(b.role)) { await audit(env, me, t, "role", { to: b.role }, "refused", now); return fail("bad_role", 400); }
   if (b.semester !== undefined && ![1, 2, 3].includes(b.semester)) return fail("bad_semester", 400);
+  if (b.scope !== undefined && b.scope !== null && !SEMESTERS.includes(b.scope)) return fail("bad_scope", 400);
   if (!t) return fail("not_found", 404);
   if (b.role !== undefined && t.role === "admin") { await audit(env, me, t, "role", { to: b.role }, "refused", now); return fail("admin_locked", 409); }
   if (b.active === false && t.id === me.id) { await audit(env, me, t, "status", { to: "suspended" }, "refused", now); return fail("self_locked", 409); }
@@ -124,6 +140,18 @@ async function update(req, env, me, now) {
   if (b.role !== undefined && b.role !== t.role) {
     await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(b.role, t.id).run();
     await audit(env, me, t, "role", { from: t.role, to: b.role }, "ok", now);
+  }
+  // كورس ممثل الدفعة: يُحفظ مع دور rep ويُحذف عند تغيير الدور
+  const newRole = b.role !== undefined ? b.role : t.role;
+  if (newRole !== "rep" && t.scope != null) {
+    await env.DB.prepare("DELETE FROM rep_scopes WHERE user_id = ?").bind(t.id).run().catch(() => null);
+  } else if (newRole === "rep" && b.scope !== undefined && b.scope !== t.scope) {
+    try {
+      if (b.scope === null) await env.DB.prepare("DELETE FROM rep_scopes WHERE user_id = ?").bind(t.id).run();
+      else await env.DB.prepare("INSERT INTO rep_scopes (user_id, semester, set_by, set_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET semester = excluded.semester, set_by = excluded.set_by, set_at = excluded.set_at")
+        .bind(t.id, b.scope, me.id, now).run();
+    } catch { return fail("not_migrated", 503); }
+    await audit(env, me, t, "rep_scope", { from: t.scope, to: b.scope }, "ok", now);
   }
   if (typeof b.active === "boolean" && b.active !== t.active) {
     await env.DB.prepare("UPDATE users SET active = ? WHERE id = ?").bind(b.active ? 1 : 0, t.id).run();
@@ -144,9 +172,9 @@ async function update(req, env, me, now) {
 }
 
 /* ---------- تفاصيل حساب ---------- */
-async function detail(env, q) {
+async function detail(env, q, me) {
   const id = parseInt(q.get("id"), 10);
-  const u = (await allUsers(env)).find((x) => x.id === id);
+  const u = scopedList(await allUsers(env), me).find((x) => x.id === id);
   if (!u) return fail("not_found", 404);
   const sessions = (await env.DB.prepare("SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?").bind(id, Date.now()).first()).c;
   const rows = (await env.DB.prepare("SELECT k, v FROM user_data WHERE user_id = ? AND k IN ('ms.fav', 'ms.read')").bind(id).all()).results || [];
@@ -175,7 +203,18 @@ async function detail(env, q) {
   const log = await safe(async () => ((await env.DB.prepare("SELECT at, actor_id, actor_name, action, detail FROM audit_log WHERE target_id = ? OR actor_id = ? ORDER BY at DESC, id DESC LIMIT 40").bind(id, id).all()).results || []).map((r) => ({ at: r.at, by: r.actor_name, self: r.actor_id === id, action: r.action, detail: safeParse(r.detail) })), []);
   const names = (v) => (v && typeof v === "object" && !Array.isArray(v)) ? Object.entries(v).slice(0, 60).map(([k, x]) => ({ id: k, n: Array.isArray(x) ? x.length : (x && typeof x === "object" ? Object.keys(x).length : 1), items: Array.isArray(x) ? x.slice(0, 40) : null })) : [];
   const lastCourse = val("ms.last");
-  return json({ ok: true, user: {
+  const isRep = me.role !== "admin";
+  return json({ ok: true, user: isRep ? {
+    // ممثل الكورس: الدراسة والنشاط فقط؛ لا بريد ولا درجات ولا جلسات ولا سجل
+    ...u, linked: "google", studentCode: "M" + id,
+    favorites: count("ms.fav"), read: count("ms.read"),
+    review: size(val("ms.review")), studied: size(val("ms.study")),
+    tasks: taskList.length, tasksDone: taskList.filter((x) => x && (x.done || x.completed)).length,
+    lastCourse: typeof lastCourse === "string" ? lastCourse.slice(0, 80) : null,
+    fullName: profile && profile.full_name ? profile.full_name : null,
+    activityDays: days, readBy: names(val("ms.read")), reviewBy: names(val("ms.review")), studyBy: names(val("ms.study")),
+    siteSec: u.siteSec, studySecTotal: u.studySec, limited: true
+  } : {
     ...u, sessions, favorites: count("ms.fav"), read: count("ms.read"), linked: "google",
     studentCode: "M" + id,
     review: size(val("ms.review")), studied: size(val("ms.study")),
@@ -244,13 +283,14 @@ export function pickRecipients(all, b, now) {
     (!t.inactiveDays || !u.lastActive || now - u.lastActive > Number(t.inactiveDays) * 864e5) &&
     (!t.withDevicesOnly || u.devices > 0));
 }
-async function notifyGroup(req, env, me, now, opts) {
+async function notifyGroup(req, env, me, now, opts, list) {
   if (!vapidReady(env)) return fail("not_configured", 503);
   const b = await readBody(req);
   if (!b) return fail("bad_request", 400);
   const title = String(b.title || "").trim().slice(0, 100), body = String(b.body || "").trim().slice(0, 240);
   if (!title) return fail("title_required", 400);
-  const who = pickRecipients(await allUsers(env), b, now).slice(0, 500);
+  if (me.role !== "admin") b.target = { ...(b.target || {}), semester: repScope(me) }; // الممثل: كورسه فقط مهما أرسل
+  const who = pickRecipients(list, b, now).slice(0, 500);
   if (b.preview === true) return json({ ok: true, preview: true, users: who.length, devices: who.reduce((s, u) => s + u.devices, 0) });
   let sent = 0, failed = 0, devices = 0;
   for (const u of who) {
@@ -276,16 +316,27 @@ async function signoutUser(req, env, me, now) {
 export async function handleAdmin(req, env, me, p, opts = {}) {
   const now = (opts.now || Date.now)();
   const q = new URL(req.url).searchParams;
-  if (p === "/api/auth/user" && req.method === "POST") return update(req, env, me, now);
+  const isAdmin = me.role === "admin";
+  const scope = isAdmin ? null : repScope(me);
+  if (!isAdmin && scope === null) return null; // ممثل بلا كورس: لا شيء
+  if (p === "/api/auth/user" && req.method === "POST") return isAdmin ? update(req, env, me, now) : null;
   if (req.method === "GET") {
     if (p === "/api/auth/admin/stats") {
-      const st = stats(await allUsers(env), now);
+      const list = scopedList(await allUsers(env), me);
+      const st = stats(list, now);
       st.topCourses = [];
-      try { st.topCourses = ((await env.DB.prepare("SELECT v, COUNT(*) AS c FROM user_data WHERE k = 'ms.last' GROUP BY v ORDER BY c DESC LIMIT 5").all()).results || []).map((r) => ({ id: safeParse(r.v), n: r.c })).filter((x) => typeof x.id === "string"); } catch { /* لا شيء */ }
-      return json({ ok: true, me: me.id, stats: st });
+      try {
+        const ids = new Set(list.map((u) => u.id)), cnt = new Map();
+        for (const r of (await env.DB.prepare("SELECT user_id, v FROM user_data WHERE k = 'ms.last'").all()).results || []) {
+          if (!ids.has(r.user_id)) continue;
+          const id = safeParse(r.v); if (typeof id === "string") cnt.set(id, (cnt.get(id) || 0) + 1);
+        }
+        st.topCourses = [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => ({ id, n }));
+      } catch { /* لا شيء */ }
+      return json({ ok: true, me: me.id, role: me.role, scope, stats: st });
     }
     if (p === "/api/auth/admin/users") {
-      const all = await allUsers(env);
+      const all = scopedList(await allUsers(env), me);
       // المشرف الحالي أولاً، ثم المشرفون، ثم الأحدث تسجيلاً
       const sortKey = q.get("sort"), dir = q.get("dir") === "asc" ? 1 : -1;
       const SORTS = { name: (u) => String(u.fullName || u.name || "").toLowerCase(), created: (u) => u.created || 0, active: (u) => u.lastActive || 0, hours: (u) => u.siteSec, study: (u) => u.studySec, role: (u) => ROLES_ALL.indexOf(u.role) };
@@ -295,15 +346,17 @@ export async function handleAdmin(req, env, me, p, opts = {}) {
       const per = Math.min(MAX_PER, Math.max(1, parseInt(q.get("per"), 10) || 20));
       const pages = Math.max(1, Math.ceil(rows.length / per));
       const page = Math.min(pages, Math.max(1, parseInt(q.get("page"), 10) || 1));
-      return json({ ok: true, me: me.id, total: all.length, count: rows.length, page, per, pages, activeAdmins: activeAdmins(all), users: rows.slice((page - 1) * per, page * per) });
+      return json({ ok: true, me: me.id, role: me.role, scope, total: all.length, count: rows.length, page, per, pages, activeAdmins: activeAdmins(all), users: rows.slice((page - 1) * per, page * per) });
     }
-    if (p === "/api/auth/admin/user") return detail(env, q);
+    if (p === "/api/auth/admin/user") return detail(env, q, me);
+    if (!isAdmin) return null; // التصدير والسجل وحالة الإشعارات للمشرف فقط
     if (p === "/api/auth/admin/export") return exportCsv(env, q, me, now);
     if (p === "/api/auth/admin/audit") return auditList(env, q);
     if (p === "/api/auth/admin/push") return pushStatus(env, me);
   }
+  if (p === "/api/auth/admin/notify" && req.method === "POST") return notifyGroup(req, env, me, now, opts, scopedList(await allUsers(env), me));
+  if (!isAdmin) return null;
   if (p === "/api/auth/admin/push-test" && req.method === "POST") return pushTest(env, me, now, opts.pushFetch);
-  if (p === "/api/auth/admin/notify" && req.method === "POST") return notifyGroup(req, env, me, now, opts);
   if (p === "/api/auth/admin/signout" && req.method === "POST") return signoutUser(req, env, me, now);
   return null;
 }

@@ -38,6 +38,11 @@
           <label class="up-label" for="body">النص (اختياري)</label>
           <textarea class="field" id="body" rows="5" maxlength="2000"></textarea>
         </div>
+        <div>
+          <label class="up-label" for="target">إلى من؟</label>
+          <select class="field" id="target"><option value="">كل الطلاب</option><option value="1">طلاب الكورس الأول</option><option value="2">طلاب الكورس الثاني</option><option value="3">طلاب الكورس الثالث</option></select>
+          <p class="up-hint" id="targetHint" hidden></p>
+        </div>
         <div class="up-actions"><button class="btn btn-primary" type="submit" id="send">نشر التبليغ</button></div>
       </form>
     </section>
@@ -48,6 +53,6 @@
     </section>
   </main>
   <script src="js/auth.js?v=av110"></script>
-  <script src="js/announce.js?v=step58"></script>
+  <script src="js/announce.js?v=rep1"></script>
 </body>
 </html>
