@@ -178,9 +178,10 @@ async function adminUsers(env) {
   return json({ ok: true, users: rows.results || [] });
 }
 
-async function adminUpdate(req, env) {
+async function adminUpdate(req, user, env) {
   const b = await readJson(req);
   if (!b || !Number.isInteger(b.id)) return fail("bad_request", 400);
+  if (b.active === false && b.id === user.id) return fail("self_locked", 409); // المشرف لا يوقف حسابه بنفسه
   if (b.role !== undefined) {
     if (!ROLES.includes(b.role)) return fail("bad_role", 400);
     const t = await env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(b.id).first();
@@ -262,6 +263,6 @@ export async function handleAuth(req, env, opts = {}) {
 
   if (user.role !== "admin") return fail("forbidden", 403);
   if (p === "/api/auth/users" && req.method === "GET") return adminUsers(env);
-  if (p === "/api/auth/user" && req.method === "POST") return adminUpdate(req, env);
+  if (p === "/api/auth/user" && req.method === "POST") return adminUpdate(req, user, env);
   return fail("not_found", 404);
 }
