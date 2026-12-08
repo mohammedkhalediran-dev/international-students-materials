@@ -75,14 +75,21 @@
     dt.appendChild(el("span", "", fmt(d, { month: "short" })));
     c.appendChild(dt);
     var info = el("div", "ex-info");
-    info.appendChild(el("strong", "", x.subject)).setAttribute("dir", "auto");
-    var meta = el("div", "ex-meta");
-    meta.appendChild(el("span", "ex-kind", t(KIND[x.kind] || KIND.other)));
-    meta.appendChild(el("span", "", fmt(d, { weekday: "long", day: "numeric", month: "long" })));
-    if (x.start) meta.appendChild(el("span", "", x.start));
-    if (x.room) meta.appendChild(el("span", "", x.room));
-    info.appendChild(meta);
-    if (x.note) info.appendChild(el("p", "ex-note", x.note));
+    var ttl = el("strong", "ex-title"); var tb = document.createElement("bdi"); tb.textContent = x.subject; ttl.appendChild(tb);
+    info.appendChild(el("span", "ex-kind", t(KIND[x.kind] || KIND.other)));
+    info.appendChild(ttl);
+    var dl = el("dl", "ex-details");
+    function row(label, val, ltr) {
+      var r = el("div", "ex-row" + (val ? "" : " is-empty"));
+      r.appendChild(el("dt", "", t(label)));
+      var dd = el("dd", "", val || t("لم يُحدَّد بعد")); if (val && ltr) dd.setAttribute("dir", "auto");
+      r.appendChild(dd); dl.appendChild(r);
+    }
+    row("اليوم والتاريخ", fmt(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+    row("وقت البدء", x.start);
+    row("مكان الامتحان", x.room, true);
+    if (x.note) row("ملاحظات الامتحان", x.note, true);
+    info.appendChild(dl);
     var links = el("div", "ex-links");
     coursesFor(x.subject).forEach(function (co) {
       var a = el("a", "ex-link", t("محاضرات المادة") + ": " + co.name); a.href = "course.html?id=" + encodeURIComponent(co.id); a.setAttribute("dir", "auto"); links.appendChild(a);

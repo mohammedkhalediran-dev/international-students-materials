@@ -28,8 +28,9 @@
     var dt = el("div", "ex-date"); dt.appendChild(el("b", "", String(when.getDate()))); dt.appendChild(el("span", "", fmt(when, { month: "short" })));
     var main = el("div", "ex-home-main");
     main.appendChild(el("small", "", t("الامتحان القادم")));
-    main.appendChild(el("strong", "", next.subject)).setAttribute("dir", "auto");
+    main.appendChild(el("strong", "", next.subject));
     main.appendChild(el("span", "", t(KIND[next.kind] || KIND.other) + " · " + fmt(when, { weekday: "long", day: "numeric", month: "long" }) + (next.start ? " · " + next.start : "")));
+    if (next.room) { var pl = el("span", "ex-home-line", t("مكان الامتحان") + ": " + next.room); pl.setAttribute("dir", "auto"); main.appendChild(pl); }
     a.appendChild(dt); a.appendChild(main); a.appendChild(el("span", "ex-count" + (n <= 3 ? " is-soon" : ""), countdown(n)));
     sec.appendChild(a); anchor.before(sec);
     if (window.I18N && I18N.apply) I18N.apply();
