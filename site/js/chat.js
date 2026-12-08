@@ -4,6 +4,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) { return MS.el(tag, cls, text); };
   var room = null, last = 0, me = null, timer = null, seen = {};
+  var OWN_DELETE_MS = 15 * 60 * 1000; // مثل الخادم: غير المشرف يحذف رسالته خلال 15 دقيقة
   var ERR = { muted: "أنت مكتوم مؤقتاً.", slow_down: "تمهّل قليلاً قبل الرسالة التالية.", unauthorized: "سجّل الدخول للمشاركة في الدردشة.", not_found: "الدردشة غير مفعّلة بعد." };
 
   MS.initShared(); MS.initHeader();
@@ -47,10 +48,12 @@
       var why = window.prompt(I18N && I18N.t ? I18N.t("اكتب سبب البلاغ") : "اكتب سبب البلاغ");
       if (why) api("POST", "report", { message_id: m.id, reason: why }).then(function (r) { r.status === 200 ? note("تم إرسال البلاغ.") : fail(r); });
     }));
-    if (mine || (me && me.mod)) acts.appendChild(button("حذف", function () {
+    // نُظهر فقط ما سيقبله الخادم: رسالتي (لغير المشرف خلال 15 دقيقة)، أو رسالة من هو أدنى رتبة مني (can_mod)
+    var canMod = !mine && me && me.mod && m.can_mod === true;
+    if ((mine && (me.mod || Date.now() - m.created_at <= OWN_DELETE_MS)) || canMod) acts.appendChild(button("حذف", function () {
       api("POST", "delete", { message_id: m.id }).then(function (r) { r.status === 200 ? open(room) : fail(r); });
     }));
-    if (me && me.mod && !mine) acts.appendChild(button("كتم 10 دقائق", function () {
+    if (canMod) acts.appendChild(button("كتم 10 دقائق", function () {
       api("POST", "mute", { user_id: m.user_id, minutes: 10 }).then(function (r) { r.status === 200 ? note("تم الكتم.") : fail(r); });
     }));
     if (acts.children.length) box.appendChild(acts);

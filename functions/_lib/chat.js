@@ -41,9 +41,11 @@ export async function handleChat(req, env, opts = {}) {
     if (!room) return fail("bad_request", 400);
     const after = Number(url.searchParams.get("after")) || 0;
     const rows = (await env.DB.prepare(
-      "SELECT id, user_id, user_name, CASE WHEN deleted_at IS NULL THEN body ELSE '' END AS body, created_at, deleted_at FROM chat_messages WHERE room_id=? AND id>? ORDER BY id DESC LIMIT 60"
+      "SELECT m.id, m.user_id, m.user_name, CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body, m.created_at, m.deleted_at, u.role AS author_role FROM chat_messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.room_id=? AND m.id>? ORDER BY m.id DESC LIMIT 60"
     ).bind(room, after).all()).results || [];
-    return json({ ok: true, items: rows.reverse() });
+    // لا نرسل الدور نفسه؛ للمشرف على الدردشة فقط can_mod: هل يقبل الخادم كتم/حذف صاحب الرسالة (أدنى رتبة منه).
+    const items = rows.reverse().map(({ author_role, ...m }) => (isMod ? { ...m, can_mod: m.user_id !== user.id && rankOf(author_role) < rankOf(user.role) } : m));
+    return json({ ok: true, items });
   }
   if (req.method !== "POST") return fail("not_found", 404);
   const origin = req.headers.get("origin");
