@@ -15,7 +15,7 @@ self.addEventListener("fetch", function (e) {
   var url = new URL(req.url);
   if (url.origin !== location.origin) return;
   // واجهة الخادم: لا نخزّن منها إلا قائمة الملفات العامة والملفات المرفوعة؛ الحساب والدردشة والمساعد وغيرها دائماً من الشبكة
-  if (/^\/api\//.test(url.pathname) && !/^\/api\/(uploads(\.js)?|file\/)/.test(url.pathname)) return;
+  if (/^\/api\//.test(url.pathname) && !/^\/api\/(uploads(\.js)?$|file\/)/.test(url.pathname)) return;
   var isPdf = /\.pdf$/i.test(url.pathname);
   e.respondWith(
     (isPdf ? caches.match(req).then(function (hit) { return hit || fetchAndStore(req); })

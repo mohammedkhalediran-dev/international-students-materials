@@ -7,8 +7,9 @@
 
   var ROLE_NAME = { student: "طالب", uploader: "رافع ملفات", rep: "ممثل الدفعة", admin: "مشرف" };
 
+  var me = null;
   function load() {
-    MSAuth.api("GET", "auth/users").then(function (r) {
+    MSAuth.me().then(function (u) { me = u; return MSAuth.api("GET", "auth/users"); }).then(function (r) {
       if (r.status === 401) { location.href = "login.html?next=admin.html"; return; }
       if (r.status === 403) { msg("هذه الصفحة للمشرفين فقط."); return; }
       if (r.status !== 200) { msg("تعذّر تحميل الحسابات. حاول مرة أخرى."); return; }
@@ -41,14 +42,17 @@
         });
         acts.appendChild(pick);
       }
-      var toggle = el("button", "btn btn-secondary btn-sm", u.active ? "إيقاف" : "تفعيل");
-      toggle.type = "button";
-      toggle.addEventListener("click", function () {
-        MSAuth.api("POST", "auth/user", { id: u.id, active: !u.active }).then(function (r) {
-          if (r.status === 200) { msg("تم التحديث.", true); load(); } else msg("تعذّر التحديث.");
+      // الخادم يرفض أن يوقف المشرف حسابه (self_locked)، فلا زر إيقاف في صفّه
+      if (!(me && me.id === u.id && u.active)) {
+        var toggle = el("button", "btn btn-secondary btn-sm", u.active ? "إيقاف" : "تفعيل");
+        toggle.type = "button";
+        toggle.addEventListener("click", function () {
+          MSAuth.api("POST", "auth/user", { id: u.id, active: !u.active }).then(function (r) {
+            if (r.status === 200) { msg("تم التحديث.", true); load(); } else msg("تعذّر التحديث.");
+          });
         });
-      });
-      acts.appendChild(toggle);
+        acts.appendChild(toggle);
+      }
 
       row.appendChild(acts);
       box.appendChild(row);

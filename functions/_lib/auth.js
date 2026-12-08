@@ -51,7 +51,14 @@ export async function currentUser(req, env, now = Date.now()) {
   const row = await env.DB.prepare(
     "SELECT u.id, u.email, u.name, u.role, u.active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?"
   ).bind(await sha(token), now).first();
-  return row && row.active ? row : null;
+  return row && row.active ? effective(row, env) : null;
+}
+
+/* دور المشرف يأتي من ADMIN_EMAILS فقط: من بقي "admin" في القاعدة وأُزيل بريده من القائمة يُعامل طالباً فوراً،
+   دون انتظار دخوله التالي (الذي يخفّضه في القاعدة). إن كانت ADMIN_EMAILS فارغة فلا مشرف أبداً. */
+const isListedAdmin = (env, email) => adminList(env).includes(String(email || "").toLowerCase());
+function effective(u, env) {
+  return u.role === "admin" && !isListedAdmin(env, u.email) ? { ...u, role: "student" } : u;
 }
 
 async function startSession(env, userId, req, now) {
@@ -175,7 +182,7 @@ async function syncPut(req, user, env) {
 
 async function adminUsers(env) {
   const rows = await env.DB.prepare("SELECT id, email, name, role, active, created_at FROM users ORDER BY id").all();
-  return json({ ok: true, users: rows.results || [] });
+  return json({ ok: true, users: (rows.results || []).map((u) => effective(u, env)) });
 }
 
 async function adminUpdate(req, user, env) {
@@ -184,9 +191,10 @@ async function adminUpdate(req, user, env) {
   if (b.active === false && b.id === user.id) return fail("self_locked", 409); // المشرف لا يوقف حسابه بنفسه
   if (b.role !== undefined) {
     if (!ROLES.includes(b.role)) return fail("bad_role", 400);
-    const t = await env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(b.id).first();
+    const t = await env.DB.prepare("SELECT role, email FROM users WHERE id = ?").bind(b.id).first();
     if (!t) return fail("not_found", 404);
-    if (t.role === "admin") return fail("admin_locked", 409); // المشرف يُحدَّد من ADMIN_EMAILS لا من هنا
+    // المشرف يُحدَّد من ADMIN_EMAILS لا من هنا؛ ومن أُزيل بريده منها لم يعد مقفلاً
+    if (effective(t, env).role === "admin") return fail("admin_locked", 409);
     await env.DB.prepare("UPDATE users SET role = ? WHERE id = ?").bind(b.role, b.id).run();
   }
   if (typeof b.active === "boolean") {

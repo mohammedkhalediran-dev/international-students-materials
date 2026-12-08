@@ -149,6 +149,32 @@ ok(env.DB._db.prepare("select role from users where google_sub = 'sub-boss'").ge
 r = await call("GET", "/api/auth/users", null, r.cookie);
 ok(r.status === 403, "demoted admin cannot list users");
 
+// سحب صلاحية المشرف فوراً دون انتظار دخوله التالي (قاعدة جديدة منفصلة)
+{
+  const db = createMockD1();
+  const e1 = { DB: db, GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: "old@x.com,new@x.com" };
+  const lg = async (claims, e) => call("POST", "/api/auth/google", { credential: await mint(claims) }, null, {}, e);
+  const oldC = (await lg({ sub: "sub-old", email: "old@x.com", name: "Old" }, e1)).cookie;
+  const newC = (await lg({ sub: "sub-new", email: "new@x.com", name: "New" }, e1)).cookie;
+  const oldId = db._db.prepare("select id from users where google_sub='sub-old'").get().id;
+  ok((await call("GET", "/api/auth/users", null, oldC, {}, e1)).status === 200, "old admin works while listed");
+  const e2 = { ...e1, ADMIN_EMAILS: "new@x.com" }; // أُزيل old@x.com ولم يدخل من جديد
+  r = await call("GET", "/api/auth/users", null, oldC, {}, e2);
+  ok(r.status === 403, "removed admin loses admin power without re-login, got " + r.status);
+  r = await call("GET", "/api/auth/me", null, oldC, {}, e2);
+  ok(r.status === 200 && r.body.user.role === "student", "removed admin shows as student in /me, got " + (r.body.user && r.body.user.role));
+  r = await call("GET", "/api/auth/users", null, newC, {}, e2);
+  ok(((r.body.users || []).find((u) => u.id === oldId) || {}).role === "student", "users list shows the removed admin as student (so the panel can set a role)");
+  r = await call("POST", "/api/auth/user", { id: oldId, role: "uploader" }, newC, {}, e2);
+  ok(r.status === 200, "other admin can change a removed admin's role (no admin_locked), got " + r.status + " " + r.body.error);
+  ok(db._db.prepare("select role from users where id=?").get(oldId).role === "uploader", "removed admin's role stored as uploader");
+  r = await call("POST", "/api/auth/user", { id: db._db.prepare("select id from users where google_sub='sub-new'").get().id, role: "student" }, newC, {}, e2);
+  ok(r.status === 409 && r.body.error === "admin_locked", "listed admin stays locked");
+  const e3 = { ...e1, ADMIN_EMAILS: "" }; // بلا قائمة مشرفين: لا مشرف أبداً
+  r = await call("GET", "/api/auth/users", null, newC, {}, e3);
+  ok(r.status === 403, "empty ADMIN_EMAILS means no admin power, got " + r.status);
+}
+
 // خروج
 r = await call("POST", "/api/auth/logout", null, cookieB);
 r = await call("GET", "/api/auth/me", null, cookieB);
