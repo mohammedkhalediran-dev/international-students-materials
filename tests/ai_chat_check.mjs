@@ -8,10 +8,10 @@ import { ensureSchema, resetSchemaState } from "../functions/_lib/migrate.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const [id, role] of [[1, "student"], [2, "student"], [3, "rep"]]) {
+for (const [id, role] of [[1, "student"], [2, "student"], [3, "rep"], [4, "admin"], [5, "rep"]]) {
   DB._db.prepare("INSERT INTO users(id,google_sub,email,name,role,active,created_at) VALUES(?,?,?,?,?,1,1)").run(id, "g" + id, id + "@x.com", "طالب رقم " + id + " ثالث", role);
 }
-const users = { 1: { id: 1, name: "طالب رقم 1 ثالث", role: "student" }, 2: { id: 2, name: "طالب 2", role: "student" }, 3: { id: 3, name: "ممثل", role: "rep" } };
+const users = { 1: { id: 1, name: "طالب رقم 1 ثالث", role: "student" }, 2: { id: 2, name: "طالب 2", role: "student" }, 3: { id: 3, name: "ممثل", role: "rep" }, 4: { id: 4, name: "مشرف", role: "admin" }, 5: { id: 5, name: "ممثل 2", role: "rep" } };
 let t = 1_700_000_000_000;
 const call = async (fn, uid, path, body, env0) => {
   const req = new Request("https://m.test" + path, body === undefined ? { method: "GET" } : { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify(body) });
@@ -70,6 +70,26 @@ ok((await call(handleChat, 3, "/api/chat/mute", { user_id: 2, minutes: 5 }, env)
 t += 3000;
 ok((await call(handleChat, 2, "/api/chat/send", { room: 1, body: "x" }, env)).s === 403, "المكتوم لا يكتب");
 ok((await call(handleChat, 3, "/api/chat/mute", { user_id: 2, minutes: 0 }, env)).s === 200, "رفع الكتم");
+// ---- تسلسل الأدوار: الإشراف (كتم/حذف) على من هو أدنى رتبة فقط: student < uploader < rep < admin
+ok((await call(handleChat, 3, "/api/chat/mute", { user_id: 4, minutes: 5 }, env)).s === 403, "الممثل لا يكتم المشرف");
+ok((await call(handleChat, 3, "/api/chat/mute", { user_id: 4, minutes: 0 }, env)).s === 403, "الممثل لا يرفع كتم المشرف");
+ok((await call(handleChat, 3, "/api/chat/mute", { user_id: 5, minutes: 5 }, env)).s === 403, "الممثل لا يكتم ممثلاً آخر");
+ok(!(await DB.prepare("SELECT 1 AS x FROM chat_mutes WHERE user_id IN (4,5)").first()), "لم يُسجَّل كتم للمشرف أو الممثل");
+ok((await call(handleChat, 3, "/api/chat/mute", { user_id: 99, minutes: 5 }, env)).s === 404, "كتم مستخدم غير موجود 404");
+ok((await call(handleChat, 4, "/api/chat/mute", { user_id: 3, minutes: 5 }, env)).s === 200, "المشرف يكتم الممثل");
+ok((await call(handleChat, 4, "/api/chat/mute", { user_id: 3, minutes: 0 }, env)).s === 200, "المشرف يرفع كتم الممثل");
+t += 3000;
+const adm = await call(handleChat, 4, "/api/chat/send", { room: 1, body: "من المشرف" }, env);
+ok(adm.s === 201, "المشرف يرسل");
+ok((await call(handleChat, 3, "/api/chat/delete", { message_id: adm.j.item.id }, env)).s === 403, "الممثل لا يحذف رسالة المشرف");
+t += 3000;
+const rp5 = await call(handleChat, 5, "/api/chat/send", { room: 1, body: "من ممثل 2" }, env);
+ok((await call(handleChat, 3, "/api/chat/delete", { message_id: rp5.j.item.id }, env)).s === 403, "الممثل لا يحذف رسالة ممثل آخر");
+ok((await call(handleChat, 4, "/api/chat/delete", { message_id: rp5.j.item.id }, env)).s === 200, "المشرف يحذف رسالة الممثل");
+t += 3000;
+const own = await call(handleChat, 3, "/api/chat/send", { room: 1, body: "رسالتي" }, env);
+t += 60 * 60 * 1000;
+ok((await call(handleChat, 3, "/api/chat/delete", { message_id: own.j.item.id }, env)).s === 200, "الممثل يحذف رسالته دائماً");
 ok((await call(handleChat, 2, "/api/chat/report", { message_id: 2, reason: "سبب" }, env)).s === 200, "بلاغ");
 ok((await call(handleChat, 0, "/api/chat/messages?room=1", undefined, env)).s === 401, "بلا دخول 401");
 console.log("AI+CHAT OK: " + n + " checks");
