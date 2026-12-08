@@ -32,7 +32,8 @@
       { id: "results", label: "نتائج التدريب", icon: "chart", soon: true }
     ] },
     { title: "التواصل", items: [
-      { id: "chat", label: "الدردشة", icon: "users", href: "chat.html", enabled: true }
+      // server: تظهر فقط بعد أن يؤكد الخادم تفعيلها (chat في /api/auth/config، أي CHAT_ENABLED=1)؛ وإلا تبقى مخفية
+      { id: "chat", label: "الدردشة", icon: "users", href: "chat.html", enabled: true, server: "chat" }
     ] },
     { title: "حسابي", items: [
       { id: "grades", label: "درجاتي الجامعية", icon: "cap", soon: true },  // يحتاج تحقق هوية من الخادم قبل أي عرض
@@ -133,14 +134,46 @@
     return li;
   }
 
+  var FEATURES = {};             // ميزات يفعّلها الخادم (من /api/auth/config)؛ غير المؤكدة مخفية
   function listNode(items) {
     var ul = el("ul", "nav-list");
     items.forEach(function (it) {
       if (!it.enabled && !it.soon) return;
+      if (it.server && !FEATURES[it.server]) return;
       var n = itemNode(it);
       if (n) ul.appendChild(n);
     });
     return ul.childNodes.length ? ul : null;
+  }
+
+  var navEl, secNodes = [];
+  function sectionNode(sec) {
+    var ul = listNode(sec.items);
+    if (!ul) return null;                    // مجموعة بلا عناصر فعّالة لا تُعرض
+    var s = el("div", "nav-sec");
+    if (sec.title) { var h = el("p", "nav-title", sec.title); h.setAttribute("aria-hidden", "true"); s.appendChild(h); ul.setAttribute("aria-label", T(sec.title)); }
+    s.appendChild(ul);
+    return s;
+  }
+  /* يعيد رسم المجموعات التي فيها عناصر تنتظر الخادم، في مكانها نفسه */
+  function applyFeatures(f) {
+    if (!navEl || !f) return;
+    var changed = false;
+    NAV.forEach(function (sec, i) {
+      if (!sec.items.some(function (it) { return it.server && !!f[it.server] !== !!FEATURES[it.server]; })) return;
+      sec.items.forEach(function (it) { if (it.server) { FEATURES[it.server] = !!f[it.server]; if (!FEATURES[it.server]) delete links[it.id]; } });
+      var fresh = sectionNode(sec), old = secNodes[i];
+      if (old && fresh) navEl.replaceChild(fresh, old);
+      else if (old) navEl.removeChild(old);
+      else if (fresh) {
+        var next = null;
+        for (var j = i + 1; j < secNodes.length && !next; j++) if (secNodes[j]) next = secNodes[j];
+        navEl.insertBefore(fresh, next);
+      }
+      secNodes[i] = fresh;
+      changed = true;
+    });
+    if (changed) paint();
   }
 
   function build() {
@@ -175,16 +208,9 @@
     side.appendChild(user);
 
     scroll = el("div", "sb-scroll");
-    var nav = el("nav", "nav"); nav.id = "nav"; nav.setAttribute("aria-label", T("التنقل الرئيسي"));
-    NAV.forEach(function (sec, i) {
-      var ul = listNode(sec.items);
-      if (!ul) return;                       // مجموعة بلا عناصر فعّالة لا تُعرض
-      var s = el("div", "nav-sec");
-      if (sec.title) { var h = el("p", "nav-title", sec.title); h.setAttribute("aria-hidden", "true"); s.appendChild(h); ul.setAttribute("aria-label", T(sec.title)); }
-      s.appendChild(ul);
-      nav.appendChild(s);
-    });
-    scroll.appendChild(nav);
+    navEl = el("nav", "nav"); navEl.id = "nav"; navEl.setAttribute("aria-label", T("التنقل الرئيسي"));
+    NAV.forEach(function (sec, i) { secNodes[i] = sectionNode(sec); if (secNodes[i]) navEl.appendChild(secNodes[i]); });
+    scroll.appendChild(navEl);
     side.appendChild(scroll);
 
     var fl = listNode(FOOT);
@@ -361,6 +387,10 @@
       window.addEventListener("hashchange", paint);
       paint();
       startSpy();
+      // الميزات التي يفعّلها الخادم (الدردشة): بلا خادم أو بلا إنترنت تبقى مخفية
+      if (window.fetch) fetch("api/auth/config", { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (j) applyFeatures({ chat: j.chat === true }); }, function () { /* بلا خادم */ });
     }
   };
 
