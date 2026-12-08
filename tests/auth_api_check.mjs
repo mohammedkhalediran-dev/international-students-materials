@@ -83,6 +83,12 @@ ok(r.status === 401, "disabled user's session dies");
 r = await login();
 ok(r.status === 403 && r.body.error === "disabled", "disabled user cannot login");
 await call("POST", "/api/auth/user", { id: 1, active: true }, cookieB);
+r = await call("POST", "/api/auth/user", { id: 2, active: false }, cookieB);
+ok(r.status === 409 && r.body.error === "self_locked", "admin cannot disable own account");
+r = await call("GET", "/api/auth/me", null, cookieB);
+ok(r.status === 200, "admin session survives refused self-disable");
+r = await call("GET", "/api/auth/users", null, cookieB);
+ok(((r.body.users || []).find((u) => u.id === 2) || {}).active === 1, "admin stays active after refused self-disable");
 r = await login();
 ok(r.status === 200, "re-enabled user logs in");
 
