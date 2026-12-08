@@ -305,6 +305,25 @@ try:
         chk(ratio(rgb(cols['act']), rgb(cols['actbg'])) >= 4.5 and ratio(rgb(cols['mut']), rgb(cols['surf'])) >= 4.5, 'تباين نهاري كافٍ')
         c.close()
 
+        # ---------- 7ب) الدردشة: تظهر فقط حين يؤكد الخادم تفعيلها (CHAT_ENABLED=1 عبر /api/auth/config) ----------
+        import json as _json
+        for flag in (True, False):
+            c = ctx_for(b, 'ar', 1440, 900)
+            cfg = _json.dumps({'ok': True, 'googleClientId': '', 'ready': False, 'chat': flag})
+            c.route('**/api/auth/config', (lambda body: (lambda r: r.fulfill(status=200, content_type='application/json', body=body)))(cfg))
+            pg = c.new_page()
+            pg.goto(BASE + 'index.html')
+            pg.wait_for_timeout(900)
+            labels = pg.eval_on_selector_all('#sidebar a .nav-label', 'els=>els.map(e=>e.textContent.trim())')
+            if flag:
+                chk(labels == ['الرئيسية', 'الكورسات والمواد', 'الكورس الأول', 'الكورس الثاني', 'الكورس الثالث', 'أحدث المحاضرات', 'المفضلة', 'الأساتذة', 'أدوات الطالب', 'الدردشة', 'المساعدة'], f'الدردشة تظهر في مكانها حين تُفعَّل: {labels}')
+                chk(pg.get_attribute('#sidebar a[data-nav="chat"]', 'href') == 'chat.html', 'رابط الدردشة إلى chat.html')
+                chk('التواصل' in pg.inner_text('#sidebar'), 'عنوان «التواصل» يظهر مع الدردشة')
+                chk(active_count(pg) == 1, 'ما زالت حالة نشطة واحدة بعد إضافة الدردشة')
+            else:
+                chk('الدردشة' not in labels and 'التواصل' not in pg.inner_text('#sidebar'), f'الدردشة مخفية حين يقول الخادم إنها غير مفعّلة: {labels}')
+            c.close()
+
         # ---------- 8) حركة مخفّضة ----------
         c = b.new_context(viewport={'width': 390, 'height': 800}, reduced_motion='reduce')
         pg = c.new_page()

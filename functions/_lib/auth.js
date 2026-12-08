@@ -249,7 +249,7 @@ export async function handleAuth(req, env, opts = {}) {
   if (!p.startsWith("/api/auth/") && p !== "/api/sync" && !isAnn) return null;
   const now = (opts.now || Date.now)();
   if (p === "/api/announcements" && req.method === "GET") return announcementsList(env);
-  if (p === "/api/auth/config" && req.method === "GET") return json({ ok: true, googleClientId: env.GOOGLE_CLIENT_ID || "", ready: !!(env.DB && env.GOOGLE_CLIENT_ID) });
+  if (p === "/api/auth/config" && req.method === "GET") return json({ ok: true, googleClientId: env.GOOGLE_CLIENT_ID || "", ready: !!(env.DB && env.GOOGLE_CLIENT_ID), chat: env.CHAT_ENABLED === "1" && !!env.DB });
   if (!env.DB) return fail("not_configured", 503);
 
   if (req.method !== "GET" && !sameOrigin(req)) return fail("forbidden", 403);

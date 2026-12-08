@@ -19,6 +19,11 @@ let r = await call("GET", "/api/auth/config");
 ok(r.body.googleClientId === CLIENT_ID && r.body.ready === true, "config exposes client id");
 r = await call("GET", "/api/auth/config", null, null, {}, { DB: env.DB });
 ok(r.body.ready === false, "config not ready without client id");
+ok(r.body.chat === false, "config says chat is off without CHAT_ENABLED");
+r = await call("GET", "/api/auth/config", null, null, {}, { DB: env.DB, CHAT_ENABLED: "1" });
+ok(r.body.chat === true, "config says chat is on with CHAT_ENABLED=1 and DB");
+r = await call("GET", "/api/auth/config", null, null, {}, { CHAT_ENABLED: "1" });
+ok(r.body.chat === false, "config says chat is off without DB (chat would answer 503)");
 r = await call("POST", "/api/auth/google", { credential: "x" }, null, {}, { DB: env.DB });
 ok(r.status === 503, "google login 503 when not configured");
 
