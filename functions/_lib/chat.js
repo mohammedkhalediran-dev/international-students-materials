@@ -8,6 +8,13 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 });
 const fail = (error, status) => json({ ok: false, error }, status);
 const MOD = ["rep", "admin"];
+// تسلسل الأدوار: المشرف على الدردشة (كتم/حذف) يتصرف فقط مع من هو أدنى رتبة منه.
+const RANK = { student: 0, uploader: 1, rep: 2, admin: 3 };
+const rankOf = (role) => RANK[role] ?? 0;
+const roleOf = async (env, id) => {
+  const r = await env.DB.prepare("SELECT role FROM users WHERE id=?").bind(id).first();
+  return r ? r.role : null;
+};
 const MAX_BODY = 1000;
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f‎‏‪-‮]/g, "").trim().slice(0, n);
 const idOf = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
@@ -73,7 +80,9 @@ export async function handleChat(req, env, opts = {}) {
       if (!id) return fail("bad_request", 400);
       const msg = await env.DB.prepare("SELECT user_id, created_at, deleted_at FROM chat_messages WHERE id=?").bind(id).first();
       if (!msg || msg.deleted_at) return fail("not_found", 404);
-      if (!isMod && !(msg.user_id === user.id && now - msg.created_at <= 15 * 60 * 1000)) return fail("forbidden", 403);
+      if (msg.user_id === user.id) {
+        if (!isMod && now - msg.created_at > 15 * 60 * 1000) return fail("forbidden", 403);
+      } else if (!isMod || rankOf(await roleOf(env, msg.user_id)) >= rankOf(user.role)) return fail("forbidden", 403);
       await env.DB.prepare("INSERT INTO chat_message_archive(message_id,body,reason,created_at) SELECT id,body,'delete',? FROM chat_messages WHERE id=?").bind(now, id).run();
       await env.DB.prepare("UPDATE chat_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
       return json({ ok: true });
@@ -82,6 +91,9 @@ export async function handleChat(req, env, opts = {}) {
       if (!isMod) return fail("forbidden", 403);
       const target = idOf(b.user_id), mins = Math.min(Math.max(Number(b.minutes) || 0, 0), 60 * 24 * 30);
       if (!target || target === user.id) return fail("bad_request", 400);
+      const targetRole = await roleOf(env, target);
+      if (targetRole === null) return fail("not_found", 404);
+      if (rankOf(targetRole) >= rankOf(user.role)) return fail("forbidden", 403);
       if (!mins) await env.DB.prepare("DELETE FROM chat_mutes WHERE user_id=?").bind(target).run();
       else await env.DB.prepare("INSERT OR REPLACE INTO chat_mutes(user_id,until_at,set_by) VALUES(?,?,?)").bind(target, now + mins * 60000, user.id).run();
       return json({ ok: true });
