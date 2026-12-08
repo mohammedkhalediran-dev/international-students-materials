@@ -2,6 +2,8 @@
 import { handle, LIMITS } from "../netlify/lib/core.mjs";
 import { createMockStore } from "./mock_store.mjs";
 import { randomUUID } from "node:crypto";
+import { createMockD1 } from "./mock_d1.mjs";
+import { d1Limiter } from "../functions/_lib/attempts.js";
 
 let passes = 0;
 const fails = [];
@@ -177,6 +179,27 @@ chk((await viaAccount("check", { code: "wrong-code-1" })).status === 401, "رم�
   const d2 = { store, env: () => "", ip: "3.3.3.3", now: () => clock, account: async () => ({ name: "ريم" }) };
   const r2 = await handle(new Request("https://site.test/api/check", { method: "POST" }), d2);
   chk(r2.status === 200, "حساب مصرّح يعمل حتى بلا رموز مضبوطة");
+}
+
+// قفل محاولات الرمز مع طلبات متوازية (B7): عدّاد ذرّي في D1 يُزاد قبل مقارنة الرمز
+{
+  const limiter = d1Limiter(createMockD1());
+  const req = (code, ip, lim = limiter) => handle(new Request("https://site.test/api/check", { method: "POST", headers: { "x-upload-code": code } }), { ...deps(ip), limiter: lim });
+  const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => req("bad-guess-" + i, "7.7.7.7")));
+  const st = burst.map((r) => r.status);
+  chk(st.filter((s) => s === 401).length === LIMITS.attempts, "40 محاولة متوازية: تُقارَن " + LIMITS.attempts + " فقط");
+  chk(st.filter((s) => s === 429).length === 40 - LIMITS.attempts, "40 محاولة متوازية: البقية مقفلة");
+  chk((await req("code-sara-1234", "7.7.7.7")).status === 429, "الرمز الصحيح بعد الدفعة مقفل");
+  chk((await req("code-sara-1234", "6.6.6.6")).status === 200, "عنوان آخر لا يتأثر (D1)");
+  clock += LIMITS.lockMs + 1;
+  chk((await req("code-sara-1234", "7.7.7.7")).status === 200, "ينتهي القفل بعد المدة (D1)");
+  for (let i = 0; i < LIMITS.attempts - 1; i++) await req("bad-again-" + i, "7.7.7.7");
+  chk((await req("code-sara-1234", "7.7.7.7")).status === 200, "الدخول الصحيح يصفّر العدّاد (D1)");
+  for (let i = 0; i < LIMITS.attempts; i++) await req("bad-third-" + i, "7.7.7.7");
+  chk((await req("code-sara-1234", "7.7.7.7")).status === 429, "القفل بعد " + LIMITS.attempts + " محاولات خاطئة متتالية (D1)");
+  const broken = { hit: async () => { throw new Error("no table"); }, clear: async () => { throw new Error("no table"); } };
+  chk((await req("code-sara-1234", "5.5.5.5", broken)).status === 200, "إن تعطّل D1 يعود إلى عدّاد KV ولا يتوقف الرفع");
+  chk((await req("bad-x-12345", "5.5.5.5", broken)).status === 401, "رمز خاطئ مع D1 معطّل يُرفض");
 }
 
 console.log(fails.length ? `${passes} passed, ${fails.length} failed` : `upload api OK: ${passes} checks`);

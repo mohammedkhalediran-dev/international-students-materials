@@ -5,6 +5,7 @@ import { kvStore } from "../_lib/kvstore.js";
 import { handleAuth, uploadAccount } from "../_lib/auth.js";
 import { handleAssistant } from "../_lib/assistant.js";
 import { handleChat } from "../_lib/chat.js";
+import { d1Limiter } from "../_lib/attempts.js";
 
 export async function onRequest({ request, env }) {
   const authRes = await handleAuth(request, env, { ip: request.headers.get("CF-Connecting-IP") || "" });
@@ -30,6 +31,7 @@ export async function onRequest({ request, env }) {
     env: (k) => env[k],
     ip: request.headers.get("CF-Connecting-IP") || "",
     now: () => Date.now(),
-    account: uploadAccount(env) // رفع بالحساب لدور رافع أو ممثل الدفعة أو مشرف
+    account: uploadAccount(env), // رفع بالحساب لدور رافع أو ممثل الدفعة أو مشرف
+    limiter: env.DB ? d1Limiter(env.DB) : undefined // قفل محاولات الرمز بعدّاد ذرّي في D1 (بدونه: KV)
   });
 }
