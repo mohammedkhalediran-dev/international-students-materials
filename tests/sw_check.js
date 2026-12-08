@@ -39,13 +39,15 @@ async function hit(env, p) {
 
 (async () => {
   // ردود خاصة: لا يتدخل SW فيها ولا يخزّنها
-  for (const p of ["/api/chat/messages?room=1", "/api/chat/rooms", "/api/assistant/ask", "/api/upload/admin", "/api/auth/me", "/api/sync", "/api/announcements"]) {
+  // ومنها ما يبدأ بـ uploads فقط دون أن يكون قائمة الملفات العامة (القائمة المسموحة يجب أن تنتهي بـ $)
+  for (const p of ["/api/chat/messages?room=1", "/api/chat/rooms", "/api/assistant/ask", "/api/upload/admin", "/api/auth/me", "/api/sync", "/api/announcements",
+                   "/api/uploadsX", "/api/uploads.json", "/api/uploads/admin", "/api/uploads.jsx"]) {
     const e = load();
     const responded = await hit(e, p);
     ok(!responded && !e.puts.includes(new URL("https://medixa.test" + p).pathname), "SW must not handle/cache " + p);
   }
   // ملفات الموقع العامة ما زالت تُخزَّن
-  for (const p of ["/index.html", "/api/uploads.js"]) {
+  for (const p of ["/index.html", "/api/uploads.js", "/api/uploads", "/api/file/abc"]) {
     const e = load();
     const responded = await hit(e, p);
     ok(responded && e.puts.length === 1, "SW still caches public " + p);
@@ -62,6 +64,31 @@ async function hit(env, p) {
     await new Promise((r) => setTimeout(r, 5));
     ok(!Object.values(e.store).some((c) => Object.keys(c).some((u) => /\.pdf$/.test(u))), "pdf cache cleared after logout");
   }
+  // tests/sw_version_check.js: يقارن بنقطة التفرّع (merge-base) لا بآخر main، ويفشل بصوت عالٍ إن غاب المرجع
+  const cp = require("child_process"), os = require("os");
+  const root = path.join(__dirname, "..");
+  const runVer = (cwd, env) => cp.spawnSync(process.execPath, [path.join(cwd, "tests/sw_version_check.js")], { cwd, env: { ...process.env, ...env }, encoding: "utf8" });
+  const clean = { SW_VERSION_CHECK_SKIP: "" };
+  let r = runVer(root, { ...clean, BASE_REF: "no-such-ref-xyz" });
+  ok(r.status !== 0, "sw_version_check must fail when BASE_REF is missing (got exit " + r.status + ": " + (r.stdout || "").trim() + ")");
+  r = runVer(root, { BASE_REF: "no-such-ref-xyz", SW_VERSION_CHECK_SKIP: "1" });
+  ok(r.status === 0 && /skip/i.test(r.stdout), "sw_version_check skips only with SW_VERSION_CHECK_SKIP=1");
+  // main تقدّم بعد التفرّع (غيّر app.js دون أن يغيّره الفرع): لا يجب أن يُطلب من الفرع رفع ?v=
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "swver-"));
+  const g = (...a) => cp.execFileSync("git", a, { cwd: tmp, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+  try {
+    cp.execFileSync("git", ["clone", "-q", "--shared", "--no-checkout", root, tmp]);
+    g("checkout", "-q", "-b", "feature", cp.execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim());
+    fs.copyFileSync(path.join(root, "tests/sw_version_check.js"), path.join(tmp, "tests/sw_version_check.js"));
+    g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-am", "feature: no site change");
+    g("checkout", "-q", "-b", "fakemain", "HEAD~1");
+    fs.appendFileSync(path.join(tmp, "site/js/app.js"), "\n// main moved on\n");
+    g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "main: change app.js");
+    g("checkout", "-q", "feature");
+    r = runVer(tmp, { ...clean, BASE_REF: "fakemain" });
+    ok(r.status === 0, "sw_version_check compares against the merge-base, not the tip of main: " + (r.stdout || "").trim());
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+
   console.log(fails ? fails + " failures" : "SW OK");
   process.exit(fails ? 1 : 0);
 })();
