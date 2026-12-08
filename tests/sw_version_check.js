@@ -1,5 +1,7 @@
 // node tests/sw_version_check.js — يربط ?v= في الصفحات بـ V في sw.js ويتحقق من تسجيل خدمة العمل في صفحات الغلاف.
-// القاعدة (CLAUDE.md): عند تغيير CSS/JS يُغيَّر ?v= في الصفحات وV في sw.js. قياس التغيير مقابل BASE_REF (الأصل origin/main)؛ يُتخطّى إن لم يوجد.
+// القاعدة (CLAUDE.md): عند تغيير CSS/JS يُغيَّر ?v= في الصفحات وV في sw.js.
+// يُقاس التغيير مقابل نقطة التفرّع (git merge-base BASE_REF HEAD)، لا مقابل آخر BASE_REF، كي لا يُحاسَب الفرع على ما تغيّر في main بعده.
+// BASE_REF (الأصل origin/main) مطلوب: إن لم يوجد يفشل الفحص. لتخطّيه عمداً (نسخة بلا تاريخ git مثلاً): SW_VERSION_CHECK_SKIP=1
 const fs = require("fs"), path = require("path"), cp = require("child_process");
 const root = path.join(__dirname, "..");
 let fails = 0;
@@ -34,9 +36,12 @@ for (const pg of shell) ok(/navigator\.serviceWorker\.register\(/.test(fs.readFi
 const BASE = process.env.BASE_REF || "origin/main";
 const git = (a) => cp.execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 let base = null;
-try { git(["rev-parse", "--verify", BASE]); base = BASE; } catch { /* لا مرجع */ }
-if (!base) console.log("skip: no " + BASE + " (version-bump check not run)");
-else {
+try { git(["rev-parse", "--verify", BASE]); base = git(["merge-base", BASE, "HEAD"]).trim(); } catch { /* لا مرجع */ }
+if (!base) {
+  if (process.env.SW_VERSION_CHECK_SKIP === "1") console.log("skip: no " + BASE + " (version-bump check not run; SW_VERSION_CHECK_SKIP=1)");
+  else ok(false, "no base ref " + BASE + " (or no merge-base with HEAD): fetch it (git fetch origin main), set BASE_REF, or set SW_VERSION_CHECK_SKIP=1 to skip on purpose");
+} else {
+  // نقطة التفرّع مقابل شجرة العمل: يشمل التغييرات غير المحفوظة أيضاً
   const changed = git(["diff", "--name-only", base, "--", "site"]).split("\n").filter(Boolean);
   const baseRefs = scan((pg) => { try { return git(["show", base + ":site/" + pg]); } catch { return null; } });
   const bumped = [];
