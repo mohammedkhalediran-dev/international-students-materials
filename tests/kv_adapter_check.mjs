@@ -3,6 +3,7 @@ import { handle, LIMITS } from "../netlify/lib/core.mjs";
 import { kvStore } from "../functions/_lib/kvstore.js";
 import { onRequest } from "../functions/api/[[path]].js";
 import { randomUUID } from "node:crypto";
+import { createMockD1 } from "./mock_d1.mjs";
 
 let passes = 0;
 const fails = [];
@@ -104,6 +105,16 @@ chk((await e1.text()).trim() === "window.UPLOADS = [];", "بلا ربط: uploads
 chk((await onRequest(ctx({}, "uploads"))).status === 503, "بلا ربط: بقية المسارات 503");
 const e2 = await onRequest(ctx({ LECTURES: kv, UPLOAD_CODES: CODES }, "uploads"));
 chk(e2.status === 200, "مع الربط: نقطة الدخول تعمل");
+// مع ربط D1 (DB): عدّاد محاولات الرمز في D1 (ذرّي) بدل KV
+{
+  const DB = createMockD1();
+  const kvPutsBefore = kv.puts.filter((p) => p.k.startsWith("attempts/")).length;
+  const bad = new Request("https://site.test/api/check", { method: "POST", headers: { "x-upload-code": "bad-code-zzzz", "CF-Connecting-IP": "4.4.4.4" } });
+  const r = await onRequest({ request: bad, env: { LECTURES: kv, UPLOAD_CODES: CODES, DB } });
+  const row = await DB.prepare("SELECT count FROM upload_attempts").first();
+  chk(r.status === 401 && row && row.count === 1, "مع DB: المحاولة تُعدّ في D1");
+  chk(kv.puts.filter((p) => p.k.startsWith("attempts/")).length === kvPutsBefore, "مع DB: لا كتابة محاولات في KV");
+}
 
 console.log(fails.length ? `kv adapter FAILED: ${fails.length}` : `kv adapter OK: ${passes} checks`);
 process.exit(fails.length ? 1 : 0);

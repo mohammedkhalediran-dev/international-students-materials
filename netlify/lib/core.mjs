@@ -80,12 +80,28 @@ async function authenticate(req, deps) {
 
   const now = deps.now();
   const key = "attempts/" + hex(await sha(deps.ip || "unknown")).slice(0, 32);
+  const given = await sha(req.headers.get("x-upload-code") || "");
+  let found = null;
+
+  // عدّاد ذرّي (D1 على Cloudflare عبر deps.limiter): يُحسب كل طلب قبل مقارنة الرمز،
+  // فلا تُقارَن أكثر من LIMITS.attempts محاولة في النافذة حتى مع طلبات متوازية. إن تعطّل نعود إلى KV أدناه.
+  if (deps.limiter) {
+    let n = null;
+    try { n = await deps.limiter.hit(key, now, LIMITS.lockMs); } catch (e) { n = null; }
+    if (n !== null) {
+      if (n > LIMITS.attempts) return { res: fail("locked", 429) };
+      for (const u of users) if (safeEqual(u.digest, given)) found = u; // بلا خروج مبكر
+      if (!found) return { res: fail("bad_code", 401) };
+      try { await deps.limiter.clear(key); } catch (e) { /* يبقى العدّاد حتى نهاية النافذة */ }
+      return { name: found.name };
+    }
+  }
+
+  // KV: قراءة ثم كتابة (غير ذرّي؛ الطلبات المتوازية قد تتجاوز الحد). يُستعمل على Netlify أو بلا D1.
   const rec = await deps.store.get(key, { type: "json" });
   const active = rec && now - rec.first < LIMITS.lockMs ? rec : null;
   if (active && active.count >= LIMITS.attempts) return { res: fail("locked", 429) };
 
-  const given = await sha(req.headers.get("x-upload-code") || "");
-  let found = null;
   for (const u of users) if (safeEqual(u.digest, given)) found = u; // بلا خروج مبكر
 
   if (!found) {
