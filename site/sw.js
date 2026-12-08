@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "ms-v33";
+var V = "ms-v34";
 var SHELL = ["index.html", "course.html", "semester.html", "study.html", "chat.html", "assets/university.webp"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
@@ -14,7 +14,8 @@ self.addEventListener("fetch", function (e) {
   if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  if (/^\/api\/(auth\/|sync|announcements)/.test(url.pathname)) return; // الحساب والمزامنة: دائماً من الشبكة
+  // واجهة الخادم: لا نخزّن منها إلا قائمة الملفات العامة والملفات المرفوعة؛ الحساب والدردشة والمساعد وغيرها دائماً من الشبكة
+  if (/^\/api\//.test(url.pathname) && !/^\/api\/(uploads(\.js)?|file\/)/.test(url.pathname)) return;
   var isPdf = /\.pdf$/i.test(url.pathname);
   e.respondWith(
     (isPdf ? caches.match(req).then(function (hit) { return hit || fetchAndStore(req); })
@@ -27,3 +28,12 @@ function fetchAndStore(req) {
     return res;
   });
 }
+// عند تسجيل الخروج: نمسح الملفات المخزنة كي لا تبقى على الجهاز لمن بعدك
+self.addEventListener("message", function (e) {
+  if (!e.data || e.data.type !== "ms-logout") return;
+  e.waitUntil(caches.open(V).then(function (c) {
+    return c.keys().then(function (ks) {
+      return Promise.all(ks.filter(function (k) { return /\.pdf$|\/api\/file\//i.test(new URL(k.url).pathname); }).map(function (k) { return c.delete(k); }));
+    });
+  }));
+});
