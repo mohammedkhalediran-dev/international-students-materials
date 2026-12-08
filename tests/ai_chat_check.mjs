@@ -91,5 +91,20 @@ const own = await call(handleChat, 3, "/api/chat/send", { room: 1, body: "رسا
 t += 60 * 60 * 1000;
 ok((await call(handleChat, 3, "/api/chat/delete", { message_id: own.j.item.id }, env)).s === 200, "الممثل يحذف رسالته دائماً");
 ok((await call(handleChat, 2, "/api/chat/report", { message_id: 2, reason: "سبب" }, env)).s === 200, "بلاغ");
+// ---- الواجهة تخفي أزرار الإشراف التي سيرفضها الخادم: can_mod لكل رسالة للمشرف على الدردشة فقط (بلا دور ولا بيانات شخصية)
+t += 3000;
+const fromStu = await call(handleChat, 2, "/api/chat/send", { room: 1, body: "سؤال" }, env);
+t += 3000;
+const fromAdm = await call(handleChat, 4, "/api/chat/send", { room: 1, body: "تنبيه" }, env);
+const byId = (r, id) => r.j.items.find((m) => m.id === id) || {};
+const asRep = await call(handleChat, 3, "/api/chat/messages?room=1", undefined, env);
+ok(byId(asRep, fromStu.j.item.id).can_mod === true, "الممثل يرى أنه يستطيع الإشراف على رسالة الطالب");
+ok(byId(asRep, fromAdm.j.item.id).can_mod === false, "الممثل لا يستطيع الإشراف على رسالة المشرف");
+ok(byId(asRep, rp5.j.item.id).can_mod === false, "الممثل لا يستطيع الإشراف على رسالة ممثل آخر");
+const asAdm = await call(handleChat, 4, "/api/chat/messages?room=1", undefined, env);
+ok(byId(asAdm, own.j.item.id).can_mod === true && byId(asAdm, fromAdm.j.item.id).can_mod === false, "المشرف يشرف على الممثل لا على نفسه");
+const asStu = await call(handleChat, 2, "/api/chat/messages?room=1", undefined, env);
+ok(asStu.j.items.every((m) => !("can_mod" in m) && !("role" in m) && !("user_role" in m)), "الطالب لا يرى can_mod ولا أدوار");
+ok(asRep.j.items.every((m) => !("role" in m) && !("user_role" in m) && !("email" in m)), "لا دور ولا بريد في رد الرسائل");
 ok((await call(handleChat, 0, "/api/chat/messages?room=1", undefined, env)).s === 401, "بلا دخول 401");
 console.log("AI+CHAT OK: " + n + " checks");
