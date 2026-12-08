@@ -122,6 +122,7 @@
     logout: function () {
       return flush().then(function () { return api("POST", "auth/logout"); }).then(function () {
         SYNC.concat([TKEY]).forEach(lsDel); // البيانات صارت في الحساب؛ لا نتركها لمن يستعمل الجهاز بعدك
+        try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: "ms-logout" }); } catch (e) { /* بلا خدمة عمل */ }
         user = null;
       });
     }
