@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-ex93";
+var V = "medixa-ex95";
 var SHELL = [
   "js/tools-links.js?v=sa1",
   "js/offline-auto.js?v=off97",
@@ -54,7 +54,7 @@ var SHELL = [
   "assets/logo.png",
   "assets/medical-thorax.webp",
   "course.html",
-  "css/exams.css?v=ex93",
+  "css/exams.css?v=ex95",
   "css/grades.css?v=av110",
   "css/medical-banner.css?v=step58",
   "css/motion.css?v=side66c",
@@ -78,11 +78,11 @@ var SHELL = [
   "js/chat.js?v=chat112",
   "js/app.js?v=rep1",
   "js/auth.js?v=av110",
-  "js/exams-home.js?v=ex93",
-  "js/exams.js?v=ex93",
+  "js/exams-home.js?v=ex95",
+  "js/exams.js?v=ex95",
   "js/grades.js?v=step66",
   "js/home.js?v=step58",
-  "js/i18n.js?v=ex93",
+  "js/i18n.js?v=ex95",
   "js/medical-banner.js?v=step58",
   "js/motion.js?v=mv82",
   "js/my-course.js?v=step58",

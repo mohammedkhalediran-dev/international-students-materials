@@ -68,46 +68,69 @@
   }
 
   /* ---------- بطاقة امتحان ---------- */
+  var IC = {
+    cal: '<path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    pin: '<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    note: '<path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/>'
+  };
+  function icon(name) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", "ex-ico");
+    s.innerHTML = IC[name]; return s;
+  }
   function card(x, today, past) {
     var c = el("article", "ex-card k-" + x.kind);
     var d = parse(x.date), dt = el("div", "ex-date");
     dt.appendChild(el("b", "", String(d.getDate())));
     dt.appendChild(el("span", "", fmt(d, { month: "short" })));
     c.appendChild(dt);
+
     var info = el("div", "ex-info");
+    var top = el("div", "ex-top");
     var ttl = el("strong", "ex-title"); var tb = document.createElement("bdi"); tb.textContent = x.subject; ttl.appendChild(tb);
-    info.appendChild(el("span", "ex-kind", t(KIND[x.kind] || KIND.other)));
-    info.appendChild(ttl);
+    var tag = el("div", "ex-tags");
+    tag.appendChild(el("span", "ex-kind", t(KIND[x.kind] || KIND.other)));
+    if (!past) { var n = daysFrom(x.date, today); tag.appendChild(el("span", "ex-count" + (n <= 3 ? " is-soon" : ""), countdown(n))); }
+    top.appendChild(ttl); top.appendChild(tag);
+    info.appendChild(top);
+
     var dl = el("dl", "ex-details");
-    function row(label, val, ltr) {
+    function row(ic, label, val) {
       var r = el("div", "ex-row" + (val ? "" : " is-empty"));
-      r.appendChild(el("dt", "", t(label)));
-      var dd = el("dd", "", val || t("لم يُحدَّد بعد")); if (val && ltr) dd.setAttribute("dir", "auto");
-      r.appendChild(dd); dl.appendChild(r);
+      var chip = el("span", "ex-chipico"); chip.appendChild(icon(ic)); r.appendChild(chip);
+      var box = el("div", "ex-rowtxt");
+      box.appendChild(el("dt", "", t(label)));
+      var dd = el("dd", "", val || t("لم يُحدَّد بعد")); if (val) dd.setAttribute("dir", "auto");
+      box.appendChild(dd); r.appendChild(box); dl.appendChild(r);
     }
-    row("اليوم والتاريخ", fmt(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
-    row("وقت البدء", x.start);
-    row("مكان الامتحان", x.room, true);
-    if (x.note) row("ملاحظات الامتحان", x.note, true);
+    row("cal", "اليوم والتاريخ", fmt(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+    row("clock", "وقت البدء", x.start);
+    row("pin", "مكان الامتحان", x.room);
     info.appendChild(dl);
+    if (x.note) {
+      var nt = el("div", "ex-note"); var ni = el("span", "ex-chipico"); ni.appendChild(icon("note")); nt.appendChild(ni);
+      var nb = el("div", "ex-rowtxt"); nb.appendChild(el("dt", "", t("ملاحظات الامتحان"))); var nd = el("dd", "", x.note); nd.setAttribute("dir", "auto"); nb.appendChild(nd);
+      nt.appendChild(nb); info.appendChild(nt);
+    }
+
+    var foot = el("div", "ex-foot");
     var links = el("div", "ex-links");
     coursesFor(x.subject).forEach(function (co) {
       var a = el("a", "ex-link", t("محاضرات المادة") + ": " + co.name); a.href = "course.html?id=" + encodeURIComponent(co.id); a.setAttribute("dir", "auto"); links.appendChild(a);
     });
     if (!past) { var cb = el("button", "ex-link", t("إضافة إلى التقويم")); cb.type = "button"; cb.onclick = function () { download(x); }; links.appendChild(cb); }
-    info.appendChild(links);
-    c.appendChild(info);
-    var side = el("div", "ex-side");
-    if (!past) { var n = daysFrom(x.date, today); side.appendChild(el("span", "ex-count" + (n <= 3 ? " is-soon" : ""), countdown(n))); }
+    foot.appendChild(links);
     if (admin) {
-      var a = el("div", "ex-admin");
+      var ad = el("div", "ex-admin");
       var e = el("button", "ex-btn is-sm", t("تعديل")); e.type = "button"; e.onclick = function () { openForm(x); };
       var r = el("button", "ex-btn is-sm is-danger", t("حذف")); r.type = "button"; r.onclick = function () { remove(x); };
-      a.appendChild(e); a.appendChild(r);
-      if (!past) { var m = el("button", "ex-btn is-sm", t("إرسال تذكير")); m.type = "button"; m.onclick = function () { remind(x, m); }; a.appendChild(m); }
-      side.appendChild(a);
+      ad.appendChild(e); ad.appendChild(r);
+      if (!past) { var m = el("button", "ex-btn is-sm", t("إرسال تذكير")); m.type = "button"; m.onclick = function () { remind(x, m); }; ad.appendChild(m); }
+      foot.appendChild(ad);
     }
-    c.appendChild(side);
+    if (links.childNodes.length || admin) info.appendChild(foot);
+    c.appendChild(info);
     return c;
   }
 
