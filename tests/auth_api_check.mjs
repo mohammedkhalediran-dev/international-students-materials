@@ -130,6 +130,14 @@ ok(r.status === 200, "admin deletes an announcement");
 r = await call("GET", "/api/announcements");
 ok(r.body.items.length === 0, "announcement removed");
 
+// سحب صلاحية المشرف عند إزالة بريده من ADMIN_EMAILS
+const envNoBoss = { ...env, ADMIN_EMAILS: "someone-else@x.com" };
+r = await call("POST", "/api/auth/google", { credential: await mint({ sub: "sub-boss", email: "Boss@x.com", name: "Boss" }) }, null, {}, envNoBoss);
+ok(r.status === 200 && r.body.user.role === "student", "removed admin email loses admin role at next login, got " + (r.body.user && r.body.user.role));
+ok(env.DB._db.prepare("select role from users where google_sub = 'sub-boss'").get().role === "student", "stored role demoted in DB");
+r = await call("GET", "/api/auth/users", null, r.cookie);
+ok(r.status === 403, "demoted admin cannot list users");
+
 // خروج
 r = await call("POST", "/api/auth/logout", null, cookieB);
 r = await call("GET", "/api/auth/me", null, cookieB);

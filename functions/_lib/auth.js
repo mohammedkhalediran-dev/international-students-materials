@@ -130,7 +130,8 @@ async function googleLogin(req, env, now, opts) {
     u = { id: r.meta && r.meta.last_row_id, email, name, role: isAdmin ? "admin" : "student", active: 1 };
   } else {
     if (!u.active) return fail("disabled", 403);
-    const role = isAdmin ? "admin" : u.role;
+    // من أُزيل بريده من ADMIN_EMAILS يفقد دور المشرف عند دخوله التالي ويعود طالباً
+    const role = isAdmin ? "admin" : (u.role === "admin" ? "student" : u.role);
     await env.DB.prepare("UPDATE users SET email = ?, name = ?, role = ? WHERE id = ?").bind(email, name, role, u.id).run();
     u = { ...u, email, name, role };
   }
