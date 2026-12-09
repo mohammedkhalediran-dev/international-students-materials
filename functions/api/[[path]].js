@@ -16,6 +16,7 @@ import { handleChat } from "../_lib/chat.js";
 import { handleAvatar } from "../_lib/avatar.js";
 import { handleDm } from "../_lib/dm.js";
 import { handleSubjects } from "../_lib/subjects.js";
+import { loadCustomSubjects } from "../_lib/custom-subjects.js";
 
 export async function onRequest({ request, env, waitUntil }) {
   const authRes = await handleAuth(request, env, { ip: request.headers.get("CF-Connecting-IP") || "", waitUntil });
@@ -68,6 +69,7 @@ export async function onRequest({ request, env, waitUntil }) {
   // محاضرة أو أسئلة جديدة رُفعت: إشعار لطلاب كورسها فقط، بلا تكرار، ومجمّع لنفس المادة (لا يؤخّر الرد)
   const path = new URL(request.url).pathname;
   if (request.method === "POST" && /\/api\/(finish|link)$/.test(path) && res.status === 200) {
+    await loadCustomSubjects(env);
     const entry = ((await res.clone().json().catch(() => ({}))) || {}).entry;
     waitUntil(lectureNotice(kvStore(env.LECTURES), entry).then((msg) => msg && notify(env, msg)).catch(() => null));
   }

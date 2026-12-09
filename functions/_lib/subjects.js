@@ -7,7 +7,8 @@
 import { currentUser } from "./auth.js";
 import { audit } from "./admin.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
-import { manageSemester } from "./scope.js";
+import { manageSemester, SEMESTERS } from "./scope.js";
+import { listCustom, loadCustomSubjects, ICONS, CATEGORY_IDS } from "./custom-subjects.js";
 
 const JS = { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" };
 function json(body, status = 200) {
@@ -28,7 +29,9 @@ export async function handleSubjects(req, env, opts = {}) {
         for (const r of results || []) map[r.course_id] = { nameAr: r.name_ar, name: r.name_en, field: r.field, hidden: !!r.hidden };
       }
     } catch { map = {}; } // قبل تطبيق الترحيل: لا تعديلات
-    return new Response("window.COURSE_EDITS = " + JSON.stringify(map).replace(/</g, "\\u003c") + ";", { headers: JS });
+    const custom = env.DB ? await listCustom(env) : [];
+    const safe = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
+    return new Response("window.CUSTOM_COURSES = " + safe(custom) + ";\nwindow.COURSE_EDITS = " + safe(map) + ";", { headers: JS });
   }
 
   if (req.method !== "POST") return fail("not_found", 404);
@@ -40,6 +43,29 @@ export async function handleSubjects(req, env, opts = {}) {
   if (!me) return fail("unauthorized", 401);
   let b = null;
   try { b = await req.json(); } catch { /* */ }
+  await loadCustomSubjects(env, now, true);
+  if (p === "/api/subjects/add") {
+    const semester = Number(b && b.semester);
+    if (!SEMESTERS.includes(semester)) return fail("bad_semester", 400);
+    if (manageSemester(me, semester) !== semester) return fail("forbidden_course", 403);
+    const nameAr = clip(b.nameAr, 120), name = clip(b.name, 160), field = clip(b.field, 60);
+    if (!nameAr) return fail("name_required", 400);
+    const category = CATEGORY_IDS.includes(b.category) ? b.category : "basic";
+    const icon = ICONS.includes(b.icon) ? b.icon : "book";
+    try {
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM custom_subjects").first();
+      if (count && count.n >= 150) return fail("too_many", 429);
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+      let id = "c-" + (slug ? slug + "-" : "") + now.toString(36);
+      let k = 0;
+      while (Object.prototype.hasOwnProperty.call(COURSE_SEMESTERS, id)) id = "c-" + (slug ? slug + "-" : "") + now.toString(36) + "-" + (++k);
+      await env.DB.prepare("INSERT INTO custom_subjects (id, semester, name_ar, name_en, field, category, icon, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, semester, nameAr, name, field, category, icon, me.id, now).run();
+      await audit(env, me, null, "subject_add", { id, semester, nameAr, name }, "ok", now);
+      await loadCustomSubjects(env, now, true);
+      return json({ ok: true, course: { id, semester, nameAr, name, field, category, icon } }, 201);
+    } catch { return fail("not_migrated", 503); }
+  }
   const id = b && typeof b.id === "string" ? b.id : "";
   const base = Object.prototype.hasOwnProperty.call(COURSE_SEMESTERS, id) ? COURSE_SEMESTERS[id] : null;
   if (!base) return fail("unknown_course", 404);

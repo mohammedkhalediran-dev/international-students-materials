@@ -5,6 +5,7 @@
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
+import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -151,6 +152,7 @@ export async function platformContext(env, user, now, fetchImpl) {
   const days = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
   const dayName = (d) => days[new Date(d + "T00:00:00Z").getUTCDay()];
   lines.push("اليوم: " + dayName(today) + " " + today + " (توقيت بغداد).");
+  await loadCustomSubjects(env);
   let k = {};
   try { k = await userKeys(env, user.id); } catch { /* user_data غير موجود */ }
   const sem = [1, 2, 3].includes(k["ms.sem"]) ? k["ms.sem"] : null;

@@ -26,7 +26,7 @@ ok((await call("POST", "/api/auth/user", { id: 4, role: "rep" }, boss)).status =
 
 const C3 = "anatomy-respiratory"; // الكورس الثالث
 let r = await call("GET", "/api/subjects.js");
-ok(r.status === 200 && r.text === "window.COURSE_EDITS = {};", "public js starts empty: " + r.text);
+ok(r.status === 200 && r.text === "window.CUSTOM_COURSES = [];\nwindow.COURSE_EDITS = {};", "public js starts empty: " + r.text);
 
 ok((await call("POST", "/api/subjects/save", { id: C3, nameAr: "x" })).status === 401, "guest refused");
 ok((await call("POST", "/api/subjects/save", { id: C3, nameAr: "x" }, stu)).status === 403 || (await call("POST", "/api/subjects/save", { id: C3, nameAr: "x" }, stu)).status === 401, "student refused");
@@ -56,6 +56,27 @@ r = await call("GET", "/api/subjects.js");
 ok(!r.text.includes(C3) && r.text.includes(other), "reset removes only that edit");
 ok(env.DB._db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action LIKE 'subject_%'").get().c >= 4, "changes are audited");
 ok(!/</.test(r.text.replace("window.COURSE_EDITS =", "")), "no raw < in served js");
+
+// ---- إضافة مادة جديدة
+ok((await call("POST", "/api/subjects/add", { semester: 3, nameAr: "مادة" })).status === 401, "add: guest refused");
+ok((await call("POST", "/api/subjects/add", { semester: 3, nameAr: "مادة" }, stu)).status === 403, "add: student refused");
+ok((await call("POST", "/api/subjects/add", { semester: 3, nameAr: "  " }, rep)).body.error === "name_required", "add: name required");
+ok((await call("POST", "/api/subjects/add", { semester: 9, nameAr: "x" }, boss)).body.error === "bad_semester", "add: bad semester");
+ok((await call("POST", "/api/subjects/add", { semester: 2, nameAr: "x" }, rep)).status === 403, "add: rep refused for another course");
+r = await call("POST", "/api/subjects/add", { semester: 3, nameAr: "طب الأطفال", name: "Pediatrics <b>", field: "باطنية", category: "general", icon: "heart" }, rep);
+ok(r.status === 201 && /^c-pediatrics-b-/.test(r.body.course.id) && r.body.course.category === "general" && r.body.course.icon === "heart", "rep adds to own course " + JSON.stringify(r.body));
+const newId = r.body.course.id;
+r = await call("POST", "/api/subjects/add", { semester: 1, nameAr: "مادة الأول", icon: "bad", category: "bad" }, boss);
+ok(r.status === 201 && r.body.course.icon === "book" && r.body.course.category === "basic", "admin adds anywhere; bad icon/category fall back");
+r = await call("GET", "/api/subjects.js");
+ok(r.text.includes("طب الأطفال") && r.text.includes(newId) && !r.text.includes("<b>"), "public js lists new subjects, escaped");
+ok((await call("POST", "/api/subjects/save", { id: newId, nameAr: "طب الأطفال 2" }, rep)).status === 200, "rep edits own custom subject");
+ok((await call("POST", "/api/subjects/save", { id: newId, nameAr: "x" }, rep2)).status === 403, "other rep cannot edit it");
+const { uploadAccount } = await import("../functions/_lib/auth.js");
+const upReq = new Request("https://medixa.test/api/admin", { headers: { cookie: rep } });
+const acc = await uploadAccount(env)(upReq);
+ok(acc && acc.courses.includes(newId), "rep upload access includes the new subject");
+ok(env.DB._db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='subject_add'").get().c === 2, "adds are audited");
 
 console.log(fails ? `\n${fails} FAILED of ${n}` : `ok (${n} checks)`);
 process.exit(fails ? 1 : 0);

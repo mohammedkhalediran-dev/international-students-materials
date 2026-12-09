@@ -83,6 +83,7 @@
         // ممثل الكورس: مواد كورسه فقط (الخادم يرفض غيرها عند الرفع والتعديل والحذف)
         for (var ci = COURSES.length - 1; ci >= 0; ci--) if (r.data.courses.indexOf(COURSES[ci].id) < 0) COURSES.splice(ci, 1);
         $("course").textContent = ""; fillCourses();
+        managed = [r.data.semester];
         $("who").textContent += " · ممثل " + ({ 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" }[r.data.semester] || "");
       }
       $("loginCard").hidden = true;
@@ -245,13 +246,38 @@
   }
   function openSubject(c) {
     subCur = c; showMsg($("subMsg"), "");
+    $("subAddOnly").hidden = true; $("subDlgTitle").textContent = "تعديل المادة"; $("subHint").hidden = false;
     $("subNameAr").value = c.nameAr || ""; $("subName").value = c.name || ""; $("subField").value = c.field || "";
     $("subDlg").showModal();
+  }
+  /* مادة جديدة: الكورس من الكورسات التي يديرها (الممثل كورسه فقط، والخادم يتحقق) */
+  var SEM_NAMES = { 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" };
+  var managed = [1, 2, 3];
+  $("addSubject").addEventListener("click", function () {
+    subCur = null; showMsg($("subMsg"), "");
+    var sel = $("subSem"); sel.textContent = "";
+    managed.forEach(function (n) { sel.appendChild(new Option(SEM_NAMES[n], n)); });
+    var cur = MS.course($("course").value); if (cur && managed.indexOf(cur.semester) >= 0) sel.value = cur.semester;
+    $("subNameAr").value = ""; $("subName").value = ""; $("subField").value = ""; $("subCat").value = "basic"; $("subIcon").value = "book";
+    $("subAddOnly").hidden = false; $("subDlgTitle").textContent = "إضافة مادة جديدة"; $("subHint").hidden = true;
+    $("subDlg").showModal();
+  });
+  async function addSubject() {
+    var r = await api("subjects/add", { body: { semester: Number($("subSem").value), nameAr: $("subNameAr").value, name: $("subName").value, field: $("subField").value, category: $("subCat").value, icon: $("subIcon").value } });
+    if (r.status === 201 && r.data.ok) {
+      var cc = r.data.course;
+      COURSES.push({ id: cc.id, semester: cc.semester, category: cc.category, field: cc.field, icon: cc.icon, name: cc.name || cc.nameAr, nameAr: cc.nameAr, code: "", credits: null, professors: [], lectures: [], custom: true });
+      refreshCourses(); $("course").value = cc.id; onCourseChange();
+      MS.toast("أُضيفت المادة. اختر ملفاتها وارفعها.");
+      return { ok: true };
+    }
+    return { ok: false, text: subErr[r.data.error] || (r.data.error === "bad_semester" ? "اختر الكورس." : "تعذّرت الإضافة. حاول لاحقاً.") };
   }
   $("subCancel").addEventListener("click", function () { $("subDlg").close(); });
   $("subForm").addEventListener("submit", async function (e) {
     e.preventDefault();
     $("subSave").disabled = true;
+    if (!subCur) { var ra = await addSubject(); $("subSave").disabled = false; if (ra.ok) $("subDlg").close(); else showMsg($("subMsg"), ra.text); return; }
     var r = await saveSubject(subCur, { nameAr: $("subNameAr").value, name: $("subName").value, field: $("subField").value }, "تم حفظ التعديل");
     $("subSave").disabled = false;
     if (r.ok) $("subDlg").close(); else showMsg($("subMsg"), r.text);

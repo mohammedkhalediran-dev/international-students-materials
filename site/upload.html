@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#13294B">
   <link rel="stylesheet" href="css/style.css?v=sa113">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
-  <link rel="stylesheet" href="css/upload.css?v=sub98">
+  <link rel="stylesheet" href="css/upload.css?v=add100">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
   </script>
@@ -70,6 +70,7 @@
 
         <details class="up-overview">
           <summary>كل المواد وما رُفع لها (تعديل وإخفاء)</summary>
+          <div class="up-actions"><button class="btn btn-primary btn-sm" type="button" id="addSubject">+ إضافة مادة جديدة</button></div>
           <p class="up-hint">«إخفاء» يخفي المادة عن الطلاب فقط؛ ملفاتها تبقى محفوظة وتعود عند الاسترجاع. الممثل يدير مواد كورسه فقط، ويحتاج الدخول بحسابه.</p>
           <div id="overview"></div>
         </details>
@@ -192,6 +193,27 @@
   <dialog class="up-dialog" id="subDlg" aria-labelledby="subDlgTitle">
     <form class="up-form" id="subForm" autocomplete="off">
       <h2 class="up-sub" id="subDlgTitle">تعديل المادة</h2>
+      <div id="subAddOnly" hidden>
+        <div class="up-grid">
+          <div>
+            <label class="up-label" for="subSem">الكورس</label>
+            <select class="field" id="subSem"></select>
+          </div>
+          <div>
+            <label class="up-label" for="subCat">نوع المادة</label>
+            <select class="field" id="subCat">
+              <option value="basic">العلوم الطبية الأساسية</option>
+              <option value="general">المواد العامة</option>
+            </select>
+          </div>
+        </div>
+        <label class="up-label" for="subIcon">الأيقونة</label>
+        <select class="field" id="subIcon">
+          <option value="book">كتاب</option><option value="lungs">رئتان</option><option value="kidney">كلية</option><option value="flask">مختبر</option>
+          <option value="hormone">هرمونات</option><option value="shield">مناعة</option><option value="leaf">تغذية</option><option value="quill">أدب</option>
+          <option value="dumbbell">رياضة</option><option value="heart">قلب</option><option value="droplet">سوائل</option><option value="chat">لغة</option><option value="crescent">إسلامي</option>
+        </select>
+      </div>
       <div>
         <label class="up-label" for="subNameAr">اسم المادة بالعربية</label>
         <input class="field" id="subNameAr" type="text" maxlength="120" required>
@@ -204,7 +226,7 @@
         <label class="up-label" for="subField">التخصص (يظهر صغيراً فوق الاسم)</label>
         <input class="field" id="subField" type="text" maxlength="60">
       </div>
-      <p class="up-hint">الأصل في الملف لا يتغير؛ يمكنك إعادة المادة لحالتها الأصلية في أي وقت.</p>
+      <p class="up-hint" id="subHint">الأصل في الملف لا يتغير؛ يمكنك إعادة المادة لحالتها الأصلية في أي وقت.</p>
       <p class="up-msg" id="subMsg" role="alert" hidden></p>
       <div class="up-actions">
         <button class="btn btn-primary" type="submit" id="subSave">حفظ</button>
@@ -219,6 +241,6 @@
   <script src="api/uploads.js"></script>
   <script src="js/app.js?v=rep1"></script><script src="js/auth.js?v=av110"></script>
   <script src="js/upload-names.js?v=step58"></script>
-  <script src="js/upload.js?v=sub98"></script>
+  <script src="js/upload.js?v=add100"></script>
 </body>
 </html>

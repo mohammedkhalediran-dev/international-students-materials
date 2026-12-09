@@ -72,6 +72,12 @@
      نحذفها من SEMESTERS وCOURSES في الصفحة نفسها، فتختفي من الرئيسية والقائمة والبحث والمخطط وبنك الأسئلة معاً.
      القوائم الكاملة في MS.ALL_SEMESTERS وMS.ALL_COURSES (لنافذة الاختيار والإعدادات). صفحات الرفع والإدارة لا تتأثر. */
   if (typeof SEMESTERS !== "undefined" && typeof COURSES !== "undefined") {
+    /* مواد أضافتها لوحة الإدارة (api/subjects.js → window.CUSTOM_COURSES): تُضاف بنفس شكل مواد courses.js، بلا صورة ولا درجات. */
+    (window.CUSTOM_COURSES || []).forEach(function (cc) {
+      if (!cc || !cc.id || COURSES.some(function (x) { return x.id === cc.id; })) return;
+      COURSES.push({ id: cc.id, semester: cc.semester, category: cc.category || "basic", field: cc.field || "", icon: cc.icon || "book",
+        name: cc.name || cc.nameAr, nameAr: cc.nameAr, code: "", credits: null, professors: [], lectures: [], custom: true });
+    });
     /* تعديلات المواد من لوحة الإدارة (api/subjects.js): تُطبَّق فوق courses.js. المخفية تُحذف من الواجهة، وتبقى في صفحات الإدارة بعلامة hidden لتُسترجع. */
     if (window.COURSE_EDITS) {
       var staffPg = /\/(upload|admin|announce)(\.html)?$/.test(location.pathname);

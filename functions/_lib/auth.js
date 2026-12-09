@@ -11,6 +11,7 @@ import { notify, announcementMessage, audience } from "./push.js";
 import { handleAdmin } from "./admin.js";
 import { scopeOf, repScope, canManage, SEMESTERS } from "./scope.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
+import { loadCustomSubjects } from "./custom-subjects.js";
 
 export const SYNC_KEYS = ["ms.fav", "ms.read", "ms.last", "ms.exam", "ms.review", "ms.study", "ms.sem", "ms.planner", "ms.tasks", "ms.focus"];
 export const ROLES = ["student", "uploader", "rep"];          // يعيّنها المشرف؛ admin يأتي من ADMIN_EMAILS فقط
@@ -292,6 +293,7 @@ export function uploadAccount(env) {
     if (req.method !== "GET" && o && o !== new URL(req.url).origin) return null;
     const u = await currentUser(req, env);
     if (!u || !UPLOAD_ROLES.includes(u.role)) return null;
+    await loadCustomSubjects(env);
     if (u.role === "rep") { // ممثل الكورس: مواد كورسه فقط (يُفحص في core.mjs عند الرفع والتعديل والحذف)
       const s = repScope(u);
       return s !== null ? { name: u.name, semester: s, courses: Object.keys(COURSE_SEMESTERS).filter((id) => COURSE_SEMESTERS[id].semester === s) } : null;
