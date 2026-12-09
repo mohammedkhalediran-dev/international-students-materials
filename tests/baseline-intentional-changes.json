@@ -1,7 +1,7 @@
 {
   "netlify/lib/core.mjs": {
     "step": "rep-scope",
-    "sha256": "3c4e18d84a9f2b31a0c8a31f206759a3b908846dec1334a44cb41019b591be42",
+    "sha256": "82e68774a45bf151da8d8cedc262724b3f28c9bc033a6c59c6bd8ae0884b6683",
     "reason": "Course reps (2026-12-07): a rep account may upload, edit, delete and list only its own course's subjects (auth.courses from uploadAccount)."
   },
   "functions/api/[[path]].js": {

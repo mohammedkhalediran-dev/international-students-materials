@@ -330,6 +330,15 @@ async function edit(req, deps, auth = {}) {
   return json({ ok: true, entry: adminEntry(next) });
 }
 
+/* حذف نهائي لكل ملفات وروابط مادة (عند حذف المادة نفسها من لوحة الإدارة). يعيد عدد ما حُذف. */
+export async function purgeCourse(deps, courseId) {
+  const mine = (await readManifest(deps)).filter((e) => e.courseId === courseId);
+  if (!mine.length) return 0;
+  await updateManifest(deps, (list) => list.filter((e) => e.courseId !== courseId));
+  for (const e of mine) if (e.kind !== "link") await dropChunks(deps, e.id, e.chunks);
+  return mine.length;
+}
+
 async function remove(req, deps, auth = {}) {
   const b = await readJson(req);
   const id = b && String(b.id || "");

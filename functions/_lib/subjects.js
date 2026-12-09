@@ -7,6 +7,8 @@
 import { currentUser } from "./auth.js";
 import { audit } from "./admin.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
+import { purgeCourse } from "../../netlify/lib/core.mjs";
+import { kvStore } from "./kvstore.js";
 import { manageSemester, SEMESTERS } from "./scope.js";
 import { listCustom, loadCustomSubjects, ICONS, CATEGORY_IDS } from "./custom-subjects.js";
 
@@ -26,7 +28,7 @@ export async function handleSubjects(req, env, opts = {}) {
     try {
       if (env.DB) {
         const { results } = await env.DB.prepare("SELECT course_id, name_ar, name_en, field, hidden FROM subject_edits").all();
-        for (const r of results || []) map[r.course_id] = { nameAr: r.name_ar, name: r.name_en, field: r.field, hidden: !!r.hidden };
+        for (const r of results || []) map[r.course_id] = { nameAr: r.name_ar, name: r.name_en, field: r.field, hidden: !!r.hidden, deleted: r.hidden === 2 };
       }
     } catch { map = {}; } // قبل تطبيق الترحيل: لا تعديلات
     const custom = env.DB ? await listCustom(env) : [];
@@ -73,13 +75,33 @@ export async function handleSubjects(req, env, opts = {}) {
   if (manageSemester(me, base.semester) !== base.semester) return fail("forbidden_course", 403);
 
   try {
+    if (p === "/api/subjects/delete") {
+      // حذف نهائي: لا استرجاع من الواجهة. ملفات المادة المرفوعة وروابطها تُحذف أيضاً.
+      if (!b || b.confirm !== true) return fail("confirm_required", 400);
+      const store = opts.store || (env.LECTURES ? kvStore(env.LECTURES) : null);
+      const custom = !!(await env.DB.prepare("SELECT 1 AS x FROM custom_subjects WHERE id = ?").bind(id).first());
+      const removed = store ? await purgeCourse({ store }, id) : 0;
+      if (custom) {
+        await env.DB.prepare("DELETE FROM custom_subjects WHERE id = ?").bind(id).run();
+        await env.DB.prepare("DELETE FROM subject_edits WHERE course_id = ?").bind(id).run();
+      } else { // مادة من courses.js: لا تُحذف من الملف نفسه، فتُعلَّم محذوفة نهائياً (تختفي من كل الصفحات)
+        await env.DB.prepare("INSERT INTO subject_edits (course_id, semester, name_ar, name_en, field, hidden, updated_by, updated_at) VALUES (?, ?, '', '', '', 2, ?, ?) ON CONFLICT(course_id) DO UPDATE SET hidden = 2, updated_by = excluded.updated_by, updated_at = excluded.updated_at")
+          .bind(id, base.semester, me.id, now).run();
+      }
+      await audit(env, me, null, "subject_delete", { id, name: base.name, files: removed, custom }, "ok", now);
+      await loadCustomSubjects(env, now, true);
+      return json({ ok: true, removed, custom });
+    }
     if (p === "/api/subjects/reset") {
+      const cur = await env.DB.prepare("SELECT hidden FROM subject_edits WHERE course_id = ?").bind(id).first();
+      if (cur && cur.hidden === 2) return fail("deleted", 410);
       await env.DB.prepare("DELETE FROM subject_edits WHERE course_id = ?").bind(id).run();
       await audit(env, me, null, "subject_reset", { id }, "ok", now);
       return json({ ok: true });
     }
     if (p === "/api/subjects/save") {
       const prev = (await env.DB.prepare("SELECT name_ar, name_en, field, hidden FROM subject_edits WHERE course_id = ?").bind(id).first().catch((e) => { throw e; })) || null;
+      if (prev && prev.hidden === 2) return fail("deleted", 410);
       const nameAr = b.nameAr !== undefined ? clip(b.nameAr, 120) : prev ? prev.name_ar : "";
       const name = b.name !== undefined ? clip(b.name, 160) : prev ? prev.name_en : "";
       const field = b.field !== undefined ? clip(b.field, 60) : prev ? prev.field : "";

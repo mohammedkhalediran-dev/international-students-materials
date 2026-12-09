@@ -1,6 +1,7 @@
 // node --no-warnings tests/subjects_api_check.mjs — تعديل المواد وإخفاؤها: المشرف لكل الكورسات، والممثل لكورسه فقط.
 import { handleAuth } from "../functions/_lib/auth.js";
 import { handleSubjects } from "../functions/_lib/subjects.js";
+import { createMockStore } from "./mock_store.mjs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { mint, fakeFetch, CLIENT_ID } from "./google_token.mjs";
 
@@ -9,7 +10,7 @@ const ok = (c, m) => { n++; if (!c) { fails++; console.log("FAIL", m); } };
 const env = { DB: createMockD1(), GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: "boss@x.com" };
 const call = async (method, path, body, cookie, extra = {}) => {
   const req = new Request("https://medixa.test" + path, { method, headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}), ...extra }, body: body ? JSON.stringify(body) : undefined });
-  const res = path.startsWith("/api/subjects") ? await handleSubjects(req, env) : await handleAuth(req, env, { fetch: fakeFetch });
+  const res = path.startsWith("/api/subjects") ? await handleSubjects(req, env, { store }) : await handleAuth(req, env, { fetch: fakeFetch });
   const sc = res.headers.get("set-cookie");
   const text = await res.text();
   let j = {}; try { j = JSON.parse(text); } catch { /* js */ }
@@ -17,6 +18,7 @@ const call = async (method, path, body, cookie, extra = {}) => {
 };
 const login = async (claims) => (await call("POST", "/api/auth/google", { credential: await mint(claims) })).cookie;
 
+const store = createMockStore();
 const boss = await login({ sub: "b", email: "boss@x.com", name: "مشرف" });
 const rep = await login({ sub: "r", email: "r@x.com", name: "ممثل" });
 const stu = await login({ sub: "s", email: "s@x.com", name: "طالب" });
@@ -77,6 +79,29 @@ const upReq = new Request("https://medixa.test/api/admin", { headers: { cookie: 
 const acc = await uploadAccount(env)(upReq);
 ok(acc && acc.courses.includes(newId), "rep upload access includes the new subject");
 ok(env.DB._db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='subject_add'").get().c === 2, "adds are audited");
+
+// ---- حذف المادة نهائياً
+const ent = (id, courseId, kind) => ({ id, kind, type: "lecture", courseId, number: 1, title: "t", label: "L", size: 3, chunks: kind === "link" ? 0 : 1, added: "2026-12-09" });
+await store.set("manifest.json", JSON.stringify([ent("a1", newId, "file"), ent("a2", newId, "link"), ent("b1", C3, "file")]));
+await store.set("chunks/a1/000", Buffer.from("abc")); await store.set("chunks/b1/000", Buffer.from("xyz"));
+ok((await call("POST", "/api/subjects/delete", { id: newId }, rep)).body.error === "confirm_required", "delete needs confirm");
+ok((await call("POST", "/api/subjects/delete", { id: newId, confirm: true }, stu)).status === 403, "student cannot delete");
+ok((await call("POST", "/api/subjects/delete", { id: newId, confirm: true }, rep2)).status === 403, "rep without course cannot delete");
+ok((await call("POST", "/api/subjects/delete", { id: other, confirm: true }, rep)).status === 403, "rep cannot delete another course's subject");
+r = await call("POST", "/api/subjects/delete", { id: newId, confirm: true }, rep);
+ok(r.status === 200 && r.body.removed === 2 && r.body.custom === true, "rep deletes own custom subject with its uploads " + JSON.stringify(r.body));
+ok(!(await store.get("chunks/a1/000")) && !!(await store.get("chunks/b1/000")), "only that subject's chunks dropped");
+ok(JSON.parse(await store.get("manifest.json")).length === 1, "manifest keeps other subjects");
+r = await call("GET", "/api/subjects.js");
+ok(!r.text.includes(newId), "custom subject gone from public js");
+ok((await call("POST", "/api/subjects/save", { id: newId, nameAr: "x" }, boss)).status === 404, "deleted custom id unknown");
+r = await call("POST", "/api/subjects/delete", { id: C3, confirm: true }, boss);
+ok(r.status === 200 && r.body.custom === false && r.body.removed === 1, "admin deletes built-in subject (marked deleted)");
+r = await call("GET", "/api/subjects.js");
+ok(r.text.includes('"deleted":true'), "built-in listed as deleted");
+ok((await call("POST", "/api/subjects/save", { id: C3, hidden: false }, boss)).status === 410, "deleted cannot be restored");
+ok((await call("POST", "/api/subjects/reset", { id: C3 }, boss)).status === 410, "deleted cannot be reset");
+ok(env.DB._db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='subject_delete'").get().c === 2, "deletes are audited");
 
 console.log(fails ? `\n${fails} FAILED of ${n}` : `ok (${n} checks)`);
 process.exit(fails ? 1 : 0);

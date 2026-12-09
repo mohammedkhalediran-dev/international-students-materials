@@ -84,6 +84,7 @@
       for (var ei = COURSES.length - 1; ei >= 0; ei--) {
         var ed = window.COURSE_EDITS[COURSES[ei].id];
         if (!ed) continue;
+        if (ed.deleted) { COURSES.splice(ei, 1); continue; } // حذف نهائي: تختفي حتى من صفحات الإدارة
         if (ed.nameAr) COURSES[ei].nameAr = ed.nameAr;
         if (ed.name) COURSES[ei].name = ed.name;
         if (ed.field) COURSES[ei].field = ed.field;

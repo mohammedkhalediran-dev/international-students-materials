@@ -288,6 +288,22 @@
     var r = await saveSubject(c, { hidden: hide }, hide ? "أُخفيت المادة" : "استُرجعت المادة");
     if (!r.ok) MS.toast(r.text);
   }
+  function extraCount(ex) { return Array.isArray(ex) ? ex.length : 0; }
+  async function deleteSubject(c, n) {
+    var msg = "حذف «" + c.nameAr + "» نهائياً؟\nسيُحذف كل ما رُفع لها من ملفات وروابط (" + n + " عنصر تقريباً) ولا يمكن التراجع.\n\nاكتب كلمة: حذف";
+    var ans = window.prompt(msg, "");
+    if (ans === null) return;
+    if (ans.trim() !== "حذف") { MS.toast("لم يُحذف شيء: الكلمة غير مطابقة."); return; }
+    var r = await api("subjects/delete", { body: { id: c.id, confirm: true } });
+    if (r.status === 200 && r.data.ok) {
+      var i = COURSES.indexOf(c); if (i >= 0) COURSES.splice(i, 1);
+      (window.COURSE_EDITS = window.COURSE_EDITS || {})[c.id] = { deleted: true, hidden: true };
+      items = items.filter(function (x) { return x.courseId !== c.id; });
+      if ($("course").value === c.id) $("course").value = "";
+      refreshCourses(); onCourseChange(); renderList && renderList();
+      MS.toast("حُذفت المادة نهائياً" + (r.data.removed ? " مع " + r.data.removed + " من ملفاتها" : ""));
+    } else MS.toast(subErr[r.data.error] || "تعذّر الحذف. حاول لاحقاً.");
+  }
   async function resetSubject(c) {
     if (!window.confirm("إعادة «" + c.nameAr + "» لاسمها وحالتها الأصلية؟")) return;
     var r = await api("subjects/reset", { body: { id: c.id } });
@@ -331,6 +347,9 @@
         var bh = el("button", "btn btn-secondary btn-sm" + (c.hidden ? "" : " up-del"), c.hidden ? "استرجاع" : "إخفاء"); bh.type = "button";
         bh.addEventListener("click", function () { toggleHidden(c); });
         act.appendChild(be); act.appendChild(bh);
+        var bd = el("button", "btn btn-secondary btn-sm up-del", "حذف نهائي"); bd.type = "button"; bd.title = "حذف المادة وكل ملفاتها وروابطها نهائياً";
+        bd.addEventListener("click", function () { deleteSubject(c, nums.length + extraCount(lv.extras)); });
+        act.appendChild(bd);
         if ((window.COURSE_EDITS || {})[c.id]) {
           var br = el("button", "btn btn-secondary btn-sm", "الأصل"); br.type = "button"; br.title = "إعادة المادة لما في الملف الأصلي";
           br.addEventListener("click", function () { resetSubject(c); });
