@@ -13,7 +13,7 @@
     if(s.id===selected)box.appendChild(el("span","badge","الحالي"));
     box.appendChild(el("h3","",MS.lang==="en"?s.nameEn:s.name));
     box.appendChild(el("p","",MS.subjectsLabel(COURSES.filter(function(c){return c.semester===s.id;}).length)));
-    a.appendChild(box);var img=el("img");img.src=s.id===3?"assets/medical-thorax.webp":s.id===2?"assets/courses/anatomy-respiratory.webp":"assets/courses/medical-immunology.webp";img.alt="";img.width=200;img.height=160;a.appendChild(img);$("semGrid").appendChild(a);
+    a.appendChild(box);var img=el("img");img.loading="lazy";img.decoding="async";img.src=s.id===3?"assets/medical-thorax.webp":s.id===2?"assets/courses/anatomy-respiratory.webp":"assets/courses/medical-immunology.webp";img.alt="";img.width=200;img.height=160;a.appendChild(img);$("semGrid").appendChild(a);
   });
   var last=MS.course(MS.getLast());
   if(last){
