@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-up104";
+var V = "medixa-net104";
 var SHELL = [
   "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
@@ -60,7 +60,7 @@ var SHELL = [
   "js/pdf-raster-manifest.js",
   "js/pdf-sync-core.js?v=step63",
   "js/pdf-sync.js?v=img66",
-  "js/pdf-viewer.js?v=step68",
+  "js/pdf-viewer.js?v=net104",
   "js/planner.js?v=step58",
   "js/profile-form.js?v=step63",
   "js/profile.js?v=av110",

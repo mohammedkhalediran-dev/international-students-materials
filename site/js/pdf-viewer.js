@@ -70,14 +70,46 @@
     box.querySelectorAll(".viewer-page").forEach(function (p) { observer.observe(p); });
   }
 
+  /* تنزيل الملف مع نسبة مئوية وإعادة محاولة (إنترنت ضعيف أو VPN): 3 محاولات، والنسبة تُضاف لنص «جارٍ تحميل الملف…» */
+  function fetchWithProgress(url, my) {
+    var el = document.getElementById("viewerLoading"), base = el ? el.textContent.replace(/\s*\d+%$/, "") : "";
+    function show(p) { if (el && my === gen) el.textContent = p == null ? base : base + " " + p + "%"; }
+    function once() {
+      return fetch(url).then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        var total = +r.headers.get("content-length") || 0;
+        if (!r.body || !r.body.getReader || !total) return r.arrayBuffer();
+        var reader = r.body.getReader(), chunks = [], got = 0;
+        function pump() {
+          return reader.read().then(function (x) {
+            if (x.done) return;
+            chunks.push(x.value); got += x.value.length;
+            show(Math.min(99, Math.round(got * 100 / total)));
+            if (my !== gen) { reader.cancel(); return; }
+            return pump();
+          });
+        }
+        return pump().then(function () {
+          var out = new Uint8Array(got), o = 0;
+          chunks.forEach(function (c) { out.set(c, o); o += c.length; });
+          return out.buffer;
+        });
+      });
+    }
+    function attempt(n) {
+      return once().catch(function (e) {
+        if (n >= 2 || my !== gen) throw e;
+        return new Promise(function (ok) { setTimeout(ok, 1200 * (n + 1)); }).then(function () { return attempt(n + 1); });
+      });
+    }
+    return attempt(0);
+  }
+
   function viaPdfjs(box, url, my, done) {
     return loadScript(PDFJS).then(function () {
       if (my !== gen) return;
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = WORKER;
-      return fetch(url).then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.arrayBuffer();
-      }).then(function (buf) {
+      return fetchWithProgress(url, my).then(function (buf) {
         if (my !== gen) return;
         return window.pdfjsLib.getDocument({ data: new Uint8Array(buf), standardFontDataUrl: FONTS, cMapUrl: CMAPS, cMapPacked: true, disableFontFace: true }).promise;
       }).then(function (d) {
