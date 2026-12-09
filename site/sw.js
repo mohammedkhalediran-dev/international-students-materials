@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-net104";
+var V = "medixa-lab105";
 var SHELL = [
   "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
@@ -152,7 +152,18 @@ var VERSIONED = /\.(js|css)$/i;
 
 function putIn(name, req, res) {
   if (!res || res.status !== 200) return Promise.resolve();
-  return clean(res.clone()).then(function (r) { return caches.open(name).then(function (c) { return c.put(req, r); }); }).catch(function () {});
+  return clean(res.clone()).then(function (r) {
+    return caches.open(name).then(function (c) {
+      return c.put(req, r).then(function () {
+        // مختبر التشريح: الإصدار الجديد من الملف يحذف نسخه القديمة (game.js وحده 7 ميغا)
+        var u = new URL(req.url);
+        if (name !== A || !u.search) return;
+        return c.keys().then(function (ks) {
+          return Promise.all(ks.map(function (k) { var ku = new URL(k.url); return ku.pathname === u.pathname && ku.search !== u.search ? c.delete(k) : null; }));
+        });
+      });
+    });
+  }).catch(function () {});
 }
 function inAny(url) { return caches.match(url); }
 
@@ -186,6 +197,7 @@ function pruneStatic() {
     return c.keys().then(function (ks) {
       return Promise.all(ks.map(function (rq) {
         var u = new URL(rq.url), key = (u.pathname + u.search).replace(/^\//, "");
+        if (/^\/anatomy\/game\//.test(u.pathname)) return c.delete(rq); // صارت في حفظ التشريح A
         var want = cur[u.pathname.replace(/^\//, "")];
         return want && want !== key ? c.delete(rq) : null;
       }));
@@ -217,7 +229,10 @@ self.addEventListener("fetch", function (e) {
   if (/\/api\//.test(path)) return; // الحساب والمزامنة وغيرها: دائماً من الشبكة
   if (/\.pdf$/i.test(path)) { e.respondWith(pdfFetch(req)); return; }
   // نماذج مختبر التشريح الكبيرة: من الحفظ أولاً دائماً
-  if (/^\/anatomy\/game\/(data|thumbs)\//.test(path)) { e.respondWith(cacheFirst(req, A)); return; }
+  // قائمة الملفات والبيان تتغير مع كل استيراد: من الحفظ فوراً ثم تحديث بالخلفية
+  if (/^\/anatomy\/(game\/manifest\.json|offline-files\.json)$/.test(path)) { e.respondWith(staleWhileRevalidate(req, A, e).catch(function () { return Response.error(); })); return; }
+  // كل ملفات اللعبة (الشيفرة والنماذج والصور): من الحفظ أولاً دائماً، وتُحفظ في حفظ التشريح
+  if (/^\/anatomy\/game\//.test(path)) { e.respondWith(cacheFirst(req, A)); return; }
   // الصور والخطوط والمكتبات: من الحفظ الدائم أولاً
   if (HEAVY.test(path)) { e.respondWith(cacheFirst(req, S)); return; }
   // JS/CSS: من الحفظ فوراً ثم تحديث خفيف في الخلفية (الرابط يحمل ?v= فنادراً يتغير)
@@ -263,6 +278,7 @@ function offlineHit(req) {
   var u = new URL(req.url), p = u.pathname, alts = [p];
   if (/\.html$/.test(p)) alts.push(p.replace(/\.html$/, "")); else if (!/\.[a-z0-9]+$/i.test(p)) alts.push(p.replace(/\/$/, "") + ".html");
   if (p === "/" || p === "") alts.push("/index.html");
+  if (/\/$/.test(p)) alts.push(p + "index.html");
   var i = 0;
   function next() {
     if (i >= alts.length) return req.mode === "navigate" ? caches.match("/index.html", { ignoreSearch: true }).then(function (h) { return h || Response.error(); }) : Promise.resolve(Response.error());
