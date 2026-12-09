@@ -273,7 +273,7 @@
     room = id; last = 0; since = 0; seen = {}; prev = null; $("log").textContent = "";
     Array.prototype.forEach.call($("rooms").children, function (b) { b.setAttribute("aria-selected", String(Number(b.dataset.id) === id)); });
     var cur = $("rooms").querySelector("[data-id=\"" + id + "\"]");
-    if (cur) { $("roomTitle").textContent = $("rooms").hidden ? "الدردشة العامة" : cur.textContent; $("roomAv").textContent = cur.textContent.trim().charAt(0).toUpperCase(); }
+    if (cur) { $("roomTitle").textContent = cur.textContent; $("roomAv").textContent = cur.textContent.trim().charAt(0).toUpperCase(); }
     poll();
   }
 
@@ -299,13 +299,14 @@
   api("GET", "rooms").then(function (r) {
     if (r.status !== 200) { fail(r); return; }
     me = r.j.me;
+    if (r.j.needCourse) { $("roomTitle").textContent = "اختر كورسك أولاً"; note("اختر كورسك من الصفحة الرئيسية ثم عد إلى الدردشة."); return; }
     r.j.items.forEach(function (rm) {
       var b = el("button", "chat-room", rm.name);
       b.type = "button"; b.dataset.id = rm.id; b.setAttribute("role", "tab");
       b.addEventListener("click", function () { open(rm.id); });
       $("rooms").appendChild(b);
     });
-    if (r.j.items.length < 2) $("rooms").hidden = true; // غرفة عامة واحدة
+    if (r.j.items.length < 2) $("rooms").hidden = true; // غرفة كورس واحدة (الطالب)
     $("form").hidden = false;
     var sem = MS.load ? MS.load("ms.sem", null) : null;
     var pick = r.j.items.filter(function (x) { return x.slug === "s" + sem; })[0] || r.j.items[0];

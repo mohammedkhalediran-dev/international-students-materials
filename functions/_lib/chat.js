@@ -1,4 +1,5 @@
-// functions/_lib/chat.js — الدردشة: غرف حسب الكورس + غرفة عامة. كل من سجّل الدخول يقرأ ويكتب.
+// functions/_lib/chat.js — الدردشة: غرفة منفصلة لكل كورس (s1/s2/s3) بعزل كامل في الخادم (2026-12-09).
+// الطالب يرى غرفة كورسه فقط (ms.sem)، وممثل الكورس غرفة كورسه، والمشرف الغرف كلها. أي غرفة أخرى ← 403.
 // المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID (GET) · send · report · delete · mute (POST).
 // الإشراف: rep وadmin يحذفان ويكتمان. الدردشة مفعّلة افتراضياً؛ CHAT_ENABLED=0 يغلقها (404).
 import { currentUser } from "./auth.js";
@@ -33,6 +34,27 @@ function plainOf(body) {
   }
   return clean(t || title, 80);
 }
+/* الكورس المسجَّل في حساب الطالب (ms.sem) أو null */
+async function semesterOf(env, userId) {
+  try {
+    const r = await env.DB.prepare("SELECT v FROM user_data WHERE user_id = ? AND k = 'ms.sem'").bind(userId).first();
+    const v = r ? JSON.parse(r.v) : null;
+    return [1, 2, 3].includes(v) ? v : null;
+  } catch { return null; }
+}
+/* الغرف المسموحة لهذا المستخدم: slugs مثل "s3" */
+async function allowedSlugs(env, user) {
+  if (user.role === "admin") return ["s1", "s2", "s3"];
+  if (user.role === "rep") { const sc = Number(user.scope); return [1, 2, 3].includes(sc) ? ["s" + sc] : []; }
+  const sem = await semesterOf(env, user.id);
+  return sem ? ["s" + sem] : [];
+}
+const roomOk = async (env, user, roomId) => {
+  const slugs = await allowedSlugs(env, user);
+  if (!slugs.length) return false;
+  const q = "SELECT 1 AS x FROM chat_rooms WHERE id=? AND slug IN (" + slugs.map(() => "?").join(",") + ")";
+  return !!(await env.DB.prepare(q).bind(roomId, ...slugs).first());
+};
 const idOf = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 const shortName = (n) => String(n || "طالب").trim().split(/\s+/).slice(0, 2).join(" ");
 
@@ -49,12 +71,14 @@ export async function handleChat(req, env, opts = {}) {
   const isMod = MOD.includes(user.role);
 
   if (op === "rooms" && req.method === "GET") {
-    const rows = (await env.DB.prepare("SELECT id, slug, name FROM chat_rooms WHERE slug='general' ORDER BY sort, id").all()).results || [];
-    return json({ ok: true, items: rows, me: { id: user.id, mod: isMod } });
+    const slugs = await allowedSlugs(env, user);
+    const rows = slugs.length ? (await env.DB.prepare("SELECT id, slug, name FROM chat_rooms WHERE slug IN (" + slugs.map(() => "?").join(",") + ") ORDER BY sort, id").bind(...slugs).all()).results || [] : [];
+    return json({ ok: true, items: rows, me: { id: user.id, mod: isMod }, needCourse: !slugs.length });
   }
   if (op === "messages" && req.method === "GET") {
     const room = idOf(url.searchParams.get("room"));
     if (!room) return fail("bad_request", 400);
+    if (!(await roomOk(env, user, room))) return fail("forbidden", 403);
     const after = Number(url.searchParams.get("after")) || 0;
     const since = Number(url.searchParams.get("since")) || 0;
     const rows = (await env.DB.prepare(
@@ -88,7 +112,7 @@ export async function handleChat(req, env, opts = {}) {
         body = RE + JSON.stringify({ id: src.id, n: src.user_name, t: plainOf(src.body) }) + "\n" + body;
       }
       if (!room || !body || (b.reply_to && !clean(b.body, 1) && !att)) return fail("bad_request", 400);
-      if (!(await env.DB.prepare("SELECT 1 AS x FROM chat_rooms WHERE id=? AND slug='general'").bind(room).first())) return fail("not_found", 404);
+      if (!(await roomOk(env, user, room))) return fail("forbidden", 403);
       const mute = await env.DB.prepare("SELECT until_at FROM chat_mutes WHERE user_id=?").bind(user.id).first();
       if (mute && mute.until_at > now) return fail("muted", 403);
       const recent = await env.DB.prepare("SELECT created_at FROM chat_messages WHERE user_id=? ORDER BY id DESC LIMIT 1").bind(user.id).first();
@@ -106,6 +130,8 @@ export async function handleChat(req, env, opts = {}) {
     if (op === "report") {
       const id = idOf(b.message_id), reason = clean(b.reason, 300);
       if (!id || !reason) return fail("bad_request", 400);
+      const rm = await env.DB.prepare("SELECT room_id FROM chat_messages WHERE id=?").bind(id).first();
+      if (!rm || !(await roomOk(env, user, rm.room_id))) return fail("forbidden", 403);
       const rc = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_reports WHERE reporter_id=? AND created_at>?").bind(user.id, now - 86400000).first();
       if (rc && rc.n >= 20) return fail("slow_down", 429);
       await env.DB.prepare("INSERT OR IGNORE INTO chat_reports(message_id,reporter_id,reason,created_at) VALUES(?,?,?,?)").bind(id, user.id, reason, now).run();
@@ -114,8 +140,9 @@ export async function handleChat(req, env, opts = {}) {
     const id = idOf(b.message_id);
     if (op === "delete") {
       if (!id) return fail("bad_request", 400);
-      const msg = await env.DB.prepare("SELECT user_id, created_at, deleted_at FROM chat_messages WHERE id=?").bind(id).first();
+      const msg = await env.DB.prepare("SELECT user_id, created_at, deleted_at, room_id FROM chat_messages WHERE id=?").bind(id).first();
       if (!msg || msg.deleted_at) return fail("not_found", 404);
+      if (!(await roomOk(env, user, msg.room_id))) return fail("forbidden", 403);
       if (!isMod && !(msg.user_id === user.id && now - msg.created_at <= 15 * 60 * 1000)) return fail("forbidden", 403);
       await env.DB.prepare("INSERT INTO chat_message_archive(message_id,body,reason,created_at) SELECT id,body,'delete',? FROM chat_messages WHERE id=?").bind(now, id).run();
       await env.DB.prepare("UPDATE chat_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
@@ -125,6 +152,10 @@ export async function handleChat(req, env, opts = {}) {
       if (!isMod) return fail("forbidden", 403);
       const target = idOf(b.user_id), mins = Math.min(Math.max(Number(b.minutes) || 0, 0), 60 * 24 * 30);
       if (!target || target === user.id) return fail("bad_request", 400);
+      if (user.role !== "admin") { // الممثل يكتم طلاب كورسه فقط
+        const ts = await semesterOf(env, target);
+        if (ts === null || "s" + ts !== (await allowedSlugs(env, user))[0]) return fail("forbidden", 403);
+      }
       if (!mins) await env.DB.prepare("DELETE FROM chat_mutes WHERE user_id=?").bind(target).run();
       else await env.DB.prepare("INSERT OR REPLACE INTO chat_mutes(user_id,until_at,set_by) VALUES(?,?,?)").bind(target, now + mins * 60000, user.id).run();
       return json({ ok: true });
