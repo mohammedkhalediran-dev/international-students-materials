@@ -7,7 +7,7 @@
 (function () {
   "use strict";
   var LATIN = /([A-Za-z][A-Za-z0-9'’\-\/ ]*[A-Za-z0-9])/;
-  var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  var PDFJS = new URL("vendor/pdfjs/", location.href).href;
   var BUDGET = 13000;
   var T = function (s) { return window.I18N && I18N.t ? I18N.t(s) : s; };
 

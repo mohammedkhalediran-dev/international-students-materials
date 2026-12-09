@@ -1,112 +1,120 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-del101";
+var V = "medixa-fast103";
 var SHELL = [
-  "js/tools-links.js?v=sa1",
-  "js/offline-auto.js?v=off97",
-  "./assets/logo.png",
-  "./css/studio-annotations.css?v=ink2",
-  "./css/studio-compact.css?v=fg67",
-  "./css/studio-extras.css?v=nw65b",
-  "./css/studio-objects.css?v=ink2",
-  "./css/studio-search.css?v=ink2",
-  "./css/studio-settings.css?v=nw65b",
-  "./css/studio-textactions.css?v=nw65c",
-  "./css/studio.css?v=hl70",
-  "./css/study-mode-v5.css",
-  "./css/study-suite-v85.css",
-  "./js/anki-scheduler.js",
-  "./js/pdf-raster-manifest.js",
-  "./js/pdf-sync-core.js?v=step63",
-  "./js/pdf-sync.js?v=img66",
-  "./js/studio-assets.js?v=img66",
-  "./js/studio-compact.js?v=nw65b",
-  "./js/studio-core.js?v=compact2",
-  "./js/studio-ink.js?v=bk81",
-  "./js/studio-laser.js?v=nw65b",
-  "./js/studio-panels.js?v=compact1",
-  "./js/studio-reader.js?v=bk81",
-  "./js/studio-search.js?v=ink2",
-  "./js/studio-shell.js?v=nw65b",
-  "./js/studio-smart.js?v=tr78",
-  "./js/studio-split.js?v=studio4",
-  "./js/studio-tabs.js?v=ink3",
-  "./js/studio-timer.js?v=nw65b",
-  "./js/studio-toolbar.js?v=nw65b",
-  "./js/studio-tools.js?v=compact2",
-  "./js/study-backup-v87.js?v=step40",
-  "./js/study-dock-v91.js?v=step58",
-  "./js/study-enhancements.js",
-  "./js/study-ink-backup-v89.js",
-  "./js/study-mode-v5.js",
-  "./js/study-mode-v82.js",
-  "./js/study-occlusion-v90.js?v=step58",
-  "./js/study-planner-v84.js?v=step42",
-  "./js/study-recovery-diagnostics.js",
-  "./js/study-recovery-v88.js",
-  "./js/study-storage-guard.js?v=step42",
-  "./js/study-suite-v85.js?v=step58",
-  "./js/study-text-cards-v92.js?v=step46",
-  "./js/study-timer-v83.js",
-  "./js/study-workspace-v86.js?v=step42",
+  "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
   "assets/icon-192.png",
   "assets/logo.png",
-  "assets/medical-thorax.webp",
+  "chat.html",
   "course.html",
-  "css/exams.css?v=ex96",
-  "css/grades.css?v=av110",
-  "css/medical-banner.css?v=step58",
-  "css/motion.css?v=side66c",
-  "css/semester.css?v=step58",
-  "css/style.css?v=sa113",
   "css/ai-modal.css?v=ai121",
   "css/chat.css?v=chat110",
   "css/dm.css?v=dm111",
-  "js/dm.js?v=dm112",
+  "css/exams.css?v=ex96",
+  "css/fonts.css?v=fnt102",
+  "css/grades.css?v=av110",
+  "css/grades.css?v=step66",
+  "css/login.css?v=fnt102",
+  "css/medical-banner.css?v=step58",
+  "css/motion.css?v=side66c",
+  "css/semester.css?v=step58",
+  "css/studio-annotations.css?v=ink2",
+  "css/studio-compact.css?v=fg67",
+  "css/studio-extras.css?v=nw65b",
+  "css/studio-objects.css?v=ink2",
+  "css/studio-search.css?v=ink2",
+  "css/studio-settings.css?v=nw65b",
+  "css/studio-textactions.css?v=nw65c",
+  "css/studio.css?v=hl70",
+  "css/study-mode-v5.css",
+  "css/study-suite-v85.css",
+  "css/style.css?v=sa113",
   "css/timetable.css?v=rep1",
   "css/workspace.css?v=lab1",
   "data/courses.js?v=step67",
-  "data/study/biochemistry-hormones-1.js?v=step58",
-  "data/study/medical-immunology-1.js?v=step58",
-  "data/study/nutrition-principles-1.js?v=step58",
-  "data/study/physiology-kidney-1.js?v=kidney72",
+  "dm.html",
   "exams.html",
+  "fonts/ibm-plex-sans-arabic-400-arabic.woff2",
   "grades.html",
   "index.html",
   "js/ai-chat.js?v=ai120",
-  "js/chat.js?v=chat99",
+  "js/anki-scheduler.js",
   "js/app.js?v=del101",
   "js/auth.js?v=av110",
+  "js/chat.js?v=chat99",
+  "js/dm.js?v=dm112",
   "js/exams-home.js?v=ex96",
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
   "js/home.js?v=step58",
   "js/i18n.js?v=chat99",
+  "js/login-i18n.js?v=sa113",
+  "js/login.js?v=rep1",
   "js/medical-banner.js?v=step58",
   "js/motion.js?v=mv82",
   "js/my-course.js?v=step58",
   "js/nav.js?v=off98",
+  "js/offline-auto.js?v=off97",
+  "js/pdf-raster-manifest.js",
+  "js/pdf-sync-core.js?v=step63",
+  "js/pdf-sync.js?v=img66",
   "js/pdf-viewer.js?v=step68",
   "js/planner.js?v=step58",
   "js/profile-form.js?v=step63",
   "js/profile.js?v=av110",
   "js/questions.js?v=step58",
+  "js/studio-assets.js?v=img66",
+  "js/studio-compact.js?v=nw65b",
+  "js/studio-core.js?v=compact2",
+  "js/studio-ink.js?v=bk81",
+  "js/studio-laser.js?v=nw65b",
+  "js/studio-panels.js?v=compact1",
+  "js/studio-reader.js?v=bk81",
+  "js/studio-search.js?v=ink2",
+  "js/studio-shell.js?v=nw65b",
+  "js/studio-smart.js?v=tr78",
+  "js/studio-split.js?v=studio4",
+  "js/studio-tabs.js?v=ink3",
+  "js/studio-timer.js?v=nw65b",
+  "js/studio-toolbar.js?v=nw65b",
+  "js/studio-tools.js?v=compact2",
+  "js/study-backup-v87.js?v=step40",
+  "js/study-dock-v91.js?v=step58",
+  "js/study-enhancements.js",
+  "js/study-ink-backup-v89.js",
+  "js/study-mode-v5.js",
+  "js/study-mode-v82.js",
+  "js/study-occlusion-v90.js?v=step58",
+  "js/study-planner-v84.js?v=step42",
+  "js/study-recovery-diagnostics.js",
+  "js/study-recovery-v88.js",
+  "js/study-storage-guard.js?v=step42",
+  "js/study-suite-v85.js?v=step58",
   "js/study-summary.js?v=step58",
+  "js/study-text-cards-v92.js?v=step46",
+  "js/study-timer-v83.js",
+  "js/study-workspace-v86.js?v=step42",
   "js/timetable.js?v=rep1",
+  "js/tools-links.js?v=sa1",
   "js/workspace.js?v=off98",
   "login.html",
   "manifest.webmanifest",
   "pdf-notes.html",
+  "privacy.html",
   "profile.html",
   "semester.html",
   "study.html",
-  "chat.html",
-  "dm.html",
-  "timetable-admin.html",
+  "terms.html",
   "timetable.html",
-  "upload.html",
-  "workspace.html"
+  "workspace.html",
+  "workspace.html?view=favorites",
+  "workspace.html?view=help",
+  "workspace.html?view=lectures",
+  "workspace.html?view=planner",
+  "workspace.html?view=questions",
+  "workspace.html?view=search",
+  "workspace.html?view=settings"
 ];
 var FONTS = [
   "vendor/pdfjs/standard_fonts/FoxitDingbats.pfb",
@@ -126,57 +134,114 @@ var FONTS = [
   "vendor/pdfjs/standard_fonts/LiberationSans-Italic.ttf",
   "vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf"
 ];
-var CDN = [
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
-  "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"
+/* مكتبات القارئ (مستضافة على الموقع نفسه): تُحفظ في الخلفية بعد التثبيت دون تعطيله، وتبقى في الحفظ الدائم */
+var LATE = [
+  "vendor/pdfjs/pdf.min.js",
+  "vendor/pdfjs/pdf.worker.min.js",
+  "vendor/pdf-lib.min.js"
 ];
+/* ===== إنترنت ضعيف (2026-12-09، إيران + VPN) =====
+   الحفظ الدائم S: ملفات ثابتة بأرقام إصدار (?v=) وصور وخطوط ومكتبات؛ لا يُمسح عند كل إصدار فلا يُعاد تنزيلها.
+   حفظ الصفحات V: صفحات HTML وبيانات خفيفة؛ يُمسح عند كل إصدار. حفظ التشريح A: نماذج ثلاثية الأبعاد كبيرة (غيّر اسمه إن تغيّرت ملفات اللعبة).
+   الاستراتيجية: من الحفظ فوراً ثم تحديث في الخلفية (الصفحات وJS/CSS)، من الحفظ فقط للثابت الثقيل، والبيانات الحية بمهلة قصيرة ثم الحفظ. */
+var S = "medixa-static-1", A = "medixa-anatomy-1";
+var API_TIMEOUT = 3500; // مهلة انتظار الشبكة قبل الرجوع للنسخة المحفوظة (بيانات الجدول والامتحانات)
+var HEAVY = /^\/(assets|fonts|vendor)\/|^\/anatomy\/(game|fonts)\/|\.(woff2?|ttf|pfb|bcmap|webp|png|jpe?g|svg|ico)$/i;
+var VERSIONED = /\.(js|css)$/i;
+
+function putIn(name, req, res) {
+  if (!res || res.status !== 200) return Promise.resolve();
+  return clean(res.clone()).then(function (r) { return caches.open(name).then(function (c) { return c.put(req, r); }); }).catch(function () {});
+}
+function inAny(url) { return caches.match(url); }
+
 self.addEventListener("install", function (e) {
-  // كل ملف يُحفظ على حدة: غياب ملف واحد لا يُفشل التثبيت كله (الصفحات والسكربتات الأساسية متاحة بلا إنترنت من أول مرة)
-  e.waitUntil(caches.open(V).then(function (c) {
-    // مكتبات القارئ (pdf.js وpdf-lib) وخطوطه تُحفظ مسبقاً ليعمل «اكتب وظلّل» بلا إنترنت من أول مرة
-    CDN.forEach(function (u) { fetch(u, { mode: "no-cors" }).then(function (r) { return c.put(u, r); }).catch(function () {}); });
-    FONTS.forEach(function (u) { fetch(u).then(function (r) { return r.status === 200 ? c.put(u, r) : null; }).catch(function () {}); });
+  e.waitUntil(Promise.all([caches.open(V), caches.open(S)]).then(function (cs) {
+    var pages = cs[0], stat = cs[1];
+    // مكتبات القارئ وخطوطه: في الخلفية ولا تؤخّر التثبيت
+    LATE.concat(FONTS).forEach(function (u) { stat.match(u).then(function (h) { return h || fetch(u).then(function (r) { return r.status === 200 ? stat.put(u, r) : null; }); }).catch(function () {}); });
     return Promise.all(SHELL.map(function (u) {
-      return fetch(u, { cache: "reload" }).then(function (res) { return res.status === 200 ? clean(res).then(function (r) { return c.put(u, r); }) : null; }).catch(function () {});
+      var isStatic = /\?v=/.test(u) || HEAVY.test("/" + u.split("?")[0]);
+      // الملف الثابت المحفوظ سابقاً لا يُنزَّل مرة ثانية (رقم الإصدار في رابطه)
+      return (isStatic ? stat.match(u) : Promise.resolve(null)).then(function (hit) {
+        if (hit) return null;
+        return fetch(u, { cache: isStatic ? "default" : "reload" }).then(function (res) {
+          return res.status === 200 ? clean(res).then(function (r) { return (isStatic ? stat : pages).put(u, r); }) : null;
+        }).catch(function () {});
+      });
     }));
   }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener("activate", function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
-    return Promise.all(ks.filter(function (k) { return k !== V; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+    return Promise.all(ks.filter(function (k) { return k !== V && k !== S && k !== A; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return pruneStatic(); }).then(function () { return self.clients.claim(); }));
 });
+/* من الحفظ الدائم: نحذف الإصدارات القديمة من ملف موجود في SHELL (رابط ?v= مختلف عن الحالي) */
+function pruneStatic() {
+  var cur = {};
+  SHELL.forEach(function (u) { var p = u.split("?")[0]; cur[p] = u; });
+  return caches.open(S).then(function (c) {
+    return c.keys().then(function (ks) {
+      return Promise.all(ks.map(function (rq) {
+        var u = new URL(rq.url), key = (u.pathname + u.search).replace(/^\//, "");
+        var want = cur[u.pathname.replace(/^\//, "")];
+        return want && want !== key ? c.delete(rq) : null;
+      }));
+    });
+  });
+}
+function timeoutFetch(req, ms) {
+  return new Promise(function (ok, bad) {
+    var done = false, t = setTimeout(function () { if (!done) { done = true; bad(new Error("timeout")); } }, ms);
+    fetch(req, { cache: "no-cache" }).then(function (r) { if (!done) { done = true; clearTimeout(t); ok(r); } }, function (er) { if (!done) { done = true; clearTimeout(t); bad(er); } });
+  });
+}
 self.addEventListener("fetch", function (e) {
   var req = e.request;
   if (req.method !== "GET") return;
   var url = new URL(req.url);
-  // Step 45: مكتبات قارئ PDF الثابتة (إصدارات محددة) تُحفظ بعد أول زيارة ليعمل القارئ بلا إنترنت
-  if (CDN.indexOf(url.origin + url.pathname) !== -1) {
-    e.respondWith(caches.match(req, { ignoreSearch: true }).then(function (hit) {
-      return hit || fetch(req).then(function (res) {
-        if (res && (res.type === "opaque" || res.status === 200)) { var copy = res.clone(); caches.open(V).then(function (c) { c.put(req, copy); }); }
-        return res;
-      });
+  if (url.origin !== location.origin) return;
+  var path = url.pathname;
+  // ملفات المحاضرات المرفوعة (api/file/<id>): تُحفظ عند أول فتح وتعمل بلا إنترنت
+  if (/^\/api\/file\//.test(path)) { e.respondWith(pdfFetch(req)); return; }
+  // بيانات للقراءة فقط: الشبكة بمهلة قصيرة ثم آخر نسخة محفوظة (الجدول، الامتحانات، التبليغات، المرفوعات، تعديلات المواد)
+  if (/^\/api\/(exams|timetable|announcements|uploads\.js|subjects\.js)$/.test(path)) {
+    e.respondWith(caches.match(req).then(function (hit) {
+      var net = (hit ? timeoutFetch(req, API_TIMEOUT) : fetch(req, { cache: "no-cache" })).then(function (res) { putIn(V, req, res); return res; });
+      return net.catch(function () { return hit || Response.error(); });
     }));
     return;
   }
-  if (url.origin !== location.origin) return;
-  // بيانات للقراءة فقط تُحفظ آخر نسخة منها لتظهر بلا إنترنت (الجدول، الامتحانات، التبليغات، قائمة الملفات المرفوعة)
-  // ملفات المحاضرات المرفوعة (api/file/<id>): تُحفظ عند أول فتح وتعمل بلا إنترنت
-  if (/^\/api\/file\//.test(url.pathname)) { e.respondWith(pdfFetch(req)); return; }
-  if (/^\/api\/(exams|timetable|announcements|uploads\.js|subjects\.js)$/.test(url.pathname)) {
-    e.respondWith(fetchAndStore(req).catch(function () { return caches.match(req).then(function (hit) { return hit || Response.error(); }); }));
-    return;
-  }
-  if (/^\/api\/(auth\/|sync|announcements)/.test(url.pathname)) return; // الحساب والمزامنة: دائماً من الشبكة
-  if (/\/api\//.test(url.pathname)) return;
-  var isPdf = /\.pdf$/i.test(url.pathname);
-  e.respondWith(
-    (isPdf ? pdfFetch(req)
-           : fetchAndStore(req).catch(function () { return offlineHit(req); }))
-  );
+  if (/\/api\//.test(path)) return; // الحساب والمزامنة وغيرها: دائماً من الشبكة
+  if (/\.pdf$/i.test(path)) { e.respondWith(pdfFetch(req)); return; }
+  // نماذج مختبر التشريح الكبيرة: من الحفظ أولاً دائماً
+  if (/^\/anatomy\/game\/(data|thumbs)\//.test(path)) { e.respondWith(cacheFirst(req, A)); return; }
+  // الصور والخطوط والمكتبات: من الحفظ الدائم أولاً
+  if (HEAVY.test(path)) { e.respondWith(cacheFirst(req, S)); return; }
+  // JS/CSS: من الحفظ فوراً ثم تحديث خفيف في الخلفية (الرابط يحمل ?v= فنادراً يتغير)
+  if (VERSIONED.test(path)) { e.respondWith(staleWhileRevalidate(req, S, e)); return; }
+  // الصفحات: من الحفظ فوراً ثم تحديث في الخلفية؛ وإن لم تُحفظ بعد فمن الشبكة
+  e.respondWith(staleWhileRevalidate(req, V, e).catch(function () { return offlineHit(req); }));
 });
+function cacheFirst(req, name) {
+  return caches.open(name).then(function (c) {
+    return c.match(req).then(function (hit) {
+      return hit || inAny(req.url).then(function (h2) {
+        return h2 || fetch(req).then(function (res) { putIn(name, req, res); return res; });
+      });
+    });
+  });
+}
+function staleWhileRevalidate(req, name, ev) {
+  return caches.open(name).then(function (c) {
+    return c.match(req, { ignoreSearch: name === V }).then(function (hit) {
+      var net = fetch(req, { cache: "no-cache" }).then(function (res) { putIn(name, req, res); return res; });
+      if (hit) { if (ev && ev.waitUntil) ev.waitUntil(net.catch(function () {})); return hit; }
+      return net.catch(function () { return offlineHit(req); });
+    });
+  });
+}
 /* الرد بعد تحويل (مثل /index.html ← /) لا يصلح كجواب لصفحة بلا إنترنت (المتصفح يرفضه: ERR_FAILED)؛ نحفظ نسخة نظيفة منه */
 function clean(res) {
   if (!res.redirected) return Promise.resolve(res);
@@ -187,15 +252,9 @@ function pdfFetch(req) {
   return caches.match(req.url).then(function (hit) {
     if (hit) return hit;
     return fetch(req.url, { credentials: "same-origin" }).then(function (res) {
-      if (res && res.status === 200) { var copy = res.clone(); caches.open(V).then(function (c) { c.put(req.url, copy); }); }
+      if (res && res.status === 200) { var copy = res.clone(); caches.open(S).then(function (c) { c.put(req.url, copy); }); }
       return res;
     });
-  });
-}
-function fetchAndStore(req) {
-  return fetch(req, { cache: "no-cache" }).then(function (res) {
-    if (res && res.status === 200) { var copy = res.clone(); clean(copy).then(function (r) { return caches.open(V).then(function (c) { return c.put(req, r); }); }).catch(function () {}); }
-    return res;
   });
 }
 /* نسخة محفوظة لطلب لا اتصال فيه: الرابط نفسه، أو بلا .html، أو مع .html، أو الرئيسية لصفحات التنقل */

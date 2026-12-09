@@ -321,3 +321,9 @@
 - الخادم: POST /api/subjects/add (functions/_lib/subjects.js)؛ GET /api/subjects.js يعيد أيضاً window.CUSTOM_COURSES. functions/_lib/custom-subjects.js يسجّلها في COURSE_SEMESTERS (ذاكرة 30 ثانية) فيعمل الرفع بالحساب للممثل والإشعارات والمساعد. app.js يضيفها إلى COURSES بلا صورة ولا درجات (credits: null).
 - لا حذف نهائي للمادة؛ الإخفاء فقط. الإصدار ?v=add100 وV = "medixa-add100". فحص: subjects_api_check (33).
 - حذف المادة نهائياً (2026-12-09، بطلب محمد): زر «حذف نهائي» بجانب كل مادة في upload.html (يطلب كتابة كلمة «حذف»). POST /api/subjects/delete {id, confirm:true} بنفس صلاحيات التعديل (الممثل لكورسه فقط). يحذف كل ملفات المادة وروابطها من KV (purgeCourse في core.mjs). المادة المضافة تُحذف من الجدول؛ مادة courses.js تُعلَّم hidden=2 في subject_edits فتختفي من كل الصفحات ولا يمكن استرجاعها من الواجهة (الملف الأصلي في المستودع لا يُمسّ). الإصدار ?v=del101. فحص: subjects_api_check (47).
+
+## إنترنت ضعيف في إيران + VPN (2026-12-09، بطلب محمد)
+- لا طلب خارجي في الصفحات: الخطوط في site/fonts/ وsite/anatomy/fonts/ (css/fonts.css وanatomy/fonts.css)، ومكتبات القارئ في site/vendor/ (pdf.js 3.11.174 وworker وcmaps وpdf-lib) بدل cdnjs وGoogle Fonts.
+- sw.js: حفظ دائم medixa-static-1 (لا يُمسح عند كل إصدار؛ يُنظَّف من روابط ?v= القديمة)، وحفظ التشريح medixa-anatomy-1؛ الصور والخطوط والمكتبات من الحفظ أولاً، والصفحات وJS/CSS من الحفظ فوراً ثم تحديث بالخلفية، وبيانات الجدول والامتحانات بمهلة 3.5 ثانية ثم النسخة المحفوظة. قائمة SHELL تُولَّد بـ python3 scripts/gen-sw-shell.py بعد أي تغيير في وسوم الصفحات.
+- site/_headers: كاش طويل للأصول والخطوط والمكتبات. صور assets الثقيلة ضُغطت (بصماتها مثبتة في baseline-intentional-changes.json).
+- الإصدار V = "medixa-fast103".

@@ -4,12 +4,12 @@
    الترتيب: مكتبة pdf.js (نفس إصدار pdf-notes، ويحفظها sw.js) ← صور الصفحات المحفوظة (pdf-raster) ← iframe كآخر حل.
    الصفحات تُرسم عند الاقتراب منها فقط، وتُفرَّغ عند الابتعاد، حتى لا تمتلئ ذاكرة الهاتف في الملفات الطويلة. */
 (function () {
-  var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-  var WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  var PDFJS = new URL("vendor/pdfjs/pdf.min.js", location.href).href; // مستضاف على الموقع نفسه (cdnjs يتعثر في إيران)
+  var WORKER = new URL("vendor/pdfjs/pdf.worker.min.js", location.href).href;
   // خطوط PDF القياسية وخرائط الأحرف: بدونها تظهر حروف بعض الملفات متداخلة أو بمسافات خاطئة
   // مستضافة من الموقع نفسه (رابط مطلق لأن عامل pdf.js يُحمَّل من cdnjs): الخط الاحتياطي لا يصل أحياناً من cdnjs فتظهر صفحات بلا نص
   var FONTS = new URL("vendor/pdfjs/standard_fonts/", location.href).href;
-  var CMAPS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/";
+  var CMAPS = new URL("vendor/pdfjs/cmaps/", location.href).href;
   var MANIFEST = "js/pdf-raster-manifest.js";
   var MAX_PIXELS = 4000000; // أكبر مساحة للوحة الرسم الواحدة (حماية ذاكرة iOS)
 

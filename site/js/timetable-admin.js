@@ -217,7 +217,7 @@
   function loadScript(src) {
     return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
   }
-  var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+  var PDFJS = new URL("vendor/pdfjs/pdf.min.js", location.href).href;
   function pdfjs() {
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     return loadScript(PDFJS).then(function () { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS.replace("pdf.min.js", "pdf.worker.min.js"); return window.pdfjsLib; });

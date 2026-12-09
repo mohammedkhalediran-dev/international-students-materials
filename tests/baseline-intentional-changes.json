@@ -13,5 +13,25 @@
     "step": 68,
     "sha256": "6b93a1ae8634410414387769ed979e96ae03009e14281d8f47e1ca279b7bb5ef",
     "reason": "Study mode entry for Physiology of Kidney lecture 1 (study: true, no static files; the uploaded PDF stays as it is). Content in site/data/study/physiology-kidney-1.js (31 past-exam questions, interactive quiz). 2026-10-29, at Mohammed's request."
+  },
+  "site/assets/hero-respiratory.webp": {
+    "step": "fast103",
+    "sha256": "5ffbeac6628095dbf723d264bfac55cc633a5e26df6e896d50f9aa855f8b0c30",
+    "reason": "Compressed for weak internet in Iran (2026-12-09); same picture, smaller file."
+  },
+  "site/assets/medical-thorax.webp": {
+    "step": "fast103",
+    "sha256": "3f42388e9c913e3c95050fc60cb562fdb5d9aaf9baef943dfea9258bfb6430d7",
+    "reason": "Compressed for weak internet in Iran (2026-12-09); same picture, smaller file."
+  },
+  "site/assets/university.webp": {
+    "step": "fast103",
+    "sha256": "3a88a565ae4f227e3060401c1a9de6ccdcfe85977d7536ada2f47ef8f8953b94",
+    "reason": "Compressed for weak internet in Iran (2026-12-09); same picture, smaller file."
+  },
+  "site/assets/logo.png": {
+    "step": "fast103",
+    "sha256": "7770fe97e1406b7274a4d4ef6564edc7139b499f7f5c7e5ab050dd4ff17d0f2f",
+    "reason": "Compressed for weak internet in Iran (2026-12-09); same picture, smaller file."
   }
 }
