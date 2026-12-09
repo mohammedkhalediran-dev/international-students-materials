@@ -305,3 +305,8 @@
 - migrations/0018_rep_scope_seed.sql (مرة واحدة): الممثلون الموجودون قبل العزل أخذوا كورسهم الحالي (ms.sem) حتى لا يفقدوا التبليغات؛ بعدها يحدّده المشرف فقط.
 - الدردشة العامة: الممثل ما زال مشرفاً عليها (MOD) كما كانت.
 - الإصدار ?v=rep1 (i18n وapp وadmin وexams وtimetable وannounce وupload وlogin) وV = "medixa-rep122". فحوص: admin_api_check (74)، timetable_api_check (87، يشمل الامتحانات)، upload_api_check (80)، auth_api_check. أُصلح في الطريق: app.js يعامل /upload و/admin بلا .html كصفحات إدارة.
+
+## تعديل المواد وإخفاؤها (2026-12-09، بطلب محمد)
+- المشرف لكل الكورسات، وممثل الكورس لمواد كورسه فقط (الخادم يفرض ذلك). من upload.html ← «كل المواد وما رُفع لها»: تعديل (الاسم العربي والإنجليزي والتخصص)، إخفاء/استرجاع، «الأصل» لإلغاء التعديل. الإخفاء لا يحذف شيئاً: الملفات المرفوعة تبقى وتعود عند الاسترجاع. يحتاج الدخول بحساب (الرمز وحده لا يكفي).
+- الخادم functions/_lib/subjects.js: GET /api/subjects.js (window.COURSE_EDITS عام)، POST /api/subjects/save|reset، وتُسجَّل في audit_log. الجدول subject_edits في migrations/0019 (يُطبَّق تلقائياً). app.js يطبّقها فوق courses.js قبل رسم أي صفحة؛ صفحات الإدارة تُبقي المخفية بعلامة hidden. التخصص الفارغ = بلا تغيير.
+- الإصدار ?v=sub98 وV = "medixa-sub98". فحص: node --no-warnings tests/subjects_api_check.mjs (21).

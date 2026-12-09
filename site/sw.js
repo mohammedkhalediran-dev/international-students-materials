@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-up97";
+var V = "medixa-sub98";
 var SHELL = [
   "js/tools-links.js?v=sa1",
   "js/offline-auto.js?v=off97",
@@ -165,7 +165,7 @@ self.addEventListener("fetch", function (e) {
   // بيانات للقراءة فقط تُحفظ آخر نسخة منها لتظهر بلا إنترنت (الجدول، الامتحانات، التبليغات، قائمة الملفات المرفوعة)
   // ملفات المحاضرات المرفوعة (api/file/<id>): تُحفظ عند أول فتح وتعمل بلا إنترنت
   if (/^\/api\/file\//.test(url.pathname)) { e.respondWith(pdfFetch(req)); return; }
-  if (/^\/api\/(exams|timetable|announcements|uploads\.js)$/.test(url.pathname)) {
+  if (/^\/api\/(exams|timetable|announcements|uploads\.js|subjects\.js)$/.test(url.pathname)) {
     e.respondWith(fetchAndStore(req).catch(function () { return caches.match(req).then(function (hit) { return hit || Response.error(); }); }));
     return;
   }

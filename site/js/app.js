@@ -72,6 +72,18 @@
      نحذفها من SEMESTERS وCOURSES في الصفحة نفسها، فتختفي من الرئيسية والقائمة والبحث والمخطط وبنك الأسئلة معاً.
      القوائم الكاملة في MS.ALL_SEMESTERS وMS.ALL_COURSES (لنافذة الاختيار والإعدادات). صفحات الرفع والإدارة لا تتأثر. */
   if (typeof SEMESTERS !== "undefined" && typeof COURSES !== "undefined") {
+    /* تعديلات المواد من لوحة الإدارة (api/subjects.js): تُطبَّق فوق courses.js. المخفية تُحذف من الواجهة، وتبقى في صفحات الإدارة بعلامة hidden لتُسترجع. */
+    if (window.COURSE_EDITS) {
+      var staffPg = /\/(upload|admin|announce)(\.html)?$/.test(location.pathname);
+      for (var ei = COURSES.length - 1; ei >= 0; ei--) {
+        var ed = window.COURSE_EDITS[COURSES[ei].id];
+        if (!ed) continue;
+        if (ed.nameAr) COURSES[ei].nameAr = ed.nameAr;
+        if (ed.name) COURSES[ei].name = ed.name;
+        if (ed.field) COURSES[ei].field = ed.field;
+        if (ed.hidden) { if (staffPg) COURSES[ei].hidden = true; else COURSES.splice(ei, 1); }
+      }
+    }
     MS.ALL_SEMESTERS = SEMESTERS.slice();
     MS.ALL_COURSES = COURSES.slice();
     var mine = load("ms.sem", null);

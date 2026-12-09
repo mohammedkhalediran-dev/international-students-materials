@@ -123,7 +123,7 @@
       var group = document.createElement("optgroup");
       group.label = sem.name;
       COURSES.filter(function (c) { return c.semester === sem.id; }).forEach(function (c) {
-        group.appendChild(new Option(c.nameAr, c.id));
+        group.appendChild(new Option(c.nameAr + (c.hidden ? " (مخفية)" : ""), c.id));
       });
       if (group.children.length) sel.appendChild(group);
     });
@@ -220,6 +220,55 @@
     renderBoard();
   }
 
+  /* ---------- تعديل المواد وإخفاؤها (المشرف وممثل الكورس؛ الخادم يفرض الصلاحية) ---------- */
+  var subErr = { unauthorized: "التعديل يحتاج الدخول بحسابك (الرمز وحده لا يكفي).", forbidden_course: "لا تملك صلاحية على مادة من كورس آخر.", name_required: "اكتب اسم المادة بالعربية.", not_migrated: "الميزة غير مفعّلة بعد على الخادم.", network: "تعذّر الاتصال. حاول لاحقاً." };
+  var subCur = null;
+  function refreshCourses() {
+    var keep = $("course").value;
+    $("course").textContent = ""; fillCourses();
+    if (keep && MS.course(keep)) $("course").value = keep;
+    renderOverview(); renderBoard();
+  }
+  function applyLocal(c, edit) {
+    var all = window.COURSE_EDITS = window.COURSE_EDITS || {};
+    all[c.id] = edit;
+    if (edit.nameAr) c.nameAr = edit.nameAr;
+    if (edit.name) c.name = edit.name;
+    if (edit.field) c.field = edit.field;
+    c.hidden = !!edit.hidden;
+  }
+  async function saveSubject(c, patch, okText) {
+    var body = { id: c.id }; for (var k in patch) body[k] = patch[k];
+    var r = await api("subjects/save", { body: body });
+    if (r.status === 200 && r.data.ok) { applyLocal(c, r.data.edit); refreshCourses(); MS.toast(okText); return { ok: true }; }
+    return { ok: false, text: subErr[r.data.error] || "تعذّر الحفظ. حاول لاحقاً." };
+  }
+  function openSubject(c) {
+    subCur = c; showMsg($("subMsg"), "");
+    $("subNameAr").value = c.nameAr || ""; $("subName").value = c.name || ""; $("subField").value = c.field || "";
+    $("subDlg").showModal();
+  }
+  $("subCancel").addEventListener("click", function () { $("subDlg").close(); });
+  $("subForm").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    $("subSave").disabled = true;
+    var r = await saveSubject(subCur, { nameAr: $("subNameAr").value, name: $("subName").value, field: $("subField").value }, "تم حفظ التعديل");
+    $("subSave").disabled = false;
+    if (r.ok) $("subDlg").close(); else showMsg($("subMsg"), r.text);
+  });
+  async function toggleHidden(c) {
+    var hide = !c.hidden;
+    if (hide && !window.confirm("إخفاء «" + c.nameAr + "» عن الطلاب؟ ملفاتها تبقى محفوظة ويمكنك استرجاعها.")) return;
+    var r = await saveSubject(c, { hidden: hide }, hide ? "أُخفيت المادة" : "استُرجعت المادة");
+    if (!r.ok) MS.toast(r.text);
+  }
+  async function resetSubject(c) {
+    if (!window.confirm("إعادة «" + c.nameAr + "» لاسمها وحالتها الأصلية؟")) return;
+    var r = await api("subjects/reset", { body: { id: c.id } });
+    if (r.status === 200 && r.data.ok) { MS.toast("أُعيدت المادة لأصلها. حدّث الصفحة لرؤية الأسماء الأصلية."); delete (window.COURSE_EDITS || {})[c.id]; c.hidden = false; refreshCourses(); }
+    else MS.toast(subErr[r.data.error] || "تعذّر الإجراء. حاول لاحقاً.");
+  }
+
   function renderOverview() {
     var box = $("overview");
     box.textContent = "";
@@ -232,10 +281,11 @@
         var lv = liveLectures(c.id);
         var nums = numbersOf(lv.map);
         var gaps = N.gaps(nums);
+        var item = el("div", "up-ov-item" + (c.hidden ? " is-hidden" : ""));
         var row = el("button", "up-ov-row");
         row.type = "button";
         var names = el("span", "up-ov-names");
-        names.appendChild(el("strong", "", c.nameAr));
+        names.appendChild(el("strong", "", c.nameAr + (c.hidden ? " (مخفية عن الطلاب)" : "")));
         names.appendChild(el("small", "up-ltr", c.name));
         row.appendChild(names);
         var state = nums.length ? MS.lecturesLabel(nums.length) : "بلا محاضرات";
@@ -248,7 +298,20 @@
           onCourseChange();
           $("course").scrollIntoView({ block: "center" });
         });
-        group.appendChild(row);
+        item.appendChild(row);
+        var act = el("div", "up-ov-actions");
+        var be = el("button", "btn btn-secondary btn-sm", "تعديل"); be.type = "button";
+        be.addEventListener("click", function () { openSubject(c); });
+        var bh = el("button", "btn btn-secondary btn-sm" + (c.hidden ? "" : " up-del"), c.hidden ? "استرجاع" : "إخفاء"); bh.type = "button";
+        bh.addEventListener("click", function () { toggleHidden(c); });
+        act.appendChild(be); act.appendChild(bh);
+        if ((window.COURSE_EDITS || {})[c.id]) {
+          var br = el("button", "btn btn-secondary btn-sm", "الأصل"); br.type = "button"; br.title = "إعادة المادة لما في الملف الأصلي";
+          br.addEventListener("click", function () { resetSubject(c); });
+          act.appendChild(br);
+        }
+        item.appendChild(act);
+        group.appendChild(item);
       });
       box.appendChild(group);
     });

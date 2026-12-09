@@ -15,10 +15,13 @@ import { handleAssistant } from "../_lib/assistant.js";
 import { handleChat } from "../_lib/chat.js";
 import { handleAvatar } from "../_lib/avatar.js";
 import { handleDm } from "../_lib/dm.js";
+import { handleSubjects } from "../_lib/subjects.js";
 
 export async function onRequest({ request, env, waitUntil }) {
   const authRes = await handleAuth(request, env, { ip: request.headers.get("CF-Connecting-IP") || "", waitUntil });
   if (authRes) return authRes;
+  const sbRes = await handleSubjects(request, env); // تعديل المواد وإخفاؤها: المشرف وممثل الكورس لكورسه
+  if (sbRes) return sbRes;
   const ttRes = await handleTimetable(request, env); // الجدول الجامعي: الكورس الثالث والمشرف فقط
   if (ttRes) return ttRes;
   const exRes = await handleExams(request, env, { waitUntil }); // التقويم والامتحانات: الكورس الثالث والمشرف فقط

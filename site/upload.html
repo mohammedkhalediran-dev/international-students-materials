@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#13294B">
   <link rel="stylesheet" href="css/style.css?v=sa113">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
-  <link rel="stylesheet" href="css/upload.css?v=up97">
+  <link rel="stylesheet" href="css/upload.css?v=sub98">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
   </script>
@@ -69,7 +69,8 @@
         <div id="board" class="up-board" aria-live="polite"></div>
 
         <details class="up-overview">
-          <summary>كل المواد وما رُفع لها</summary>
+          <summary>كل المواد وما رُفع لها (تعديل وإخفاء)</summary>
+          <p class="up-hint">«إخفاء» يخفي المادة عن الطلاب فقط؛ ملفاتها تبقى محفوظة وتعود عند الاسترجاع. الممثل يدير مواد كورسه فقط، ويحتاج الدخول بحسابه.</p>
           <div id="overview"></div>
         </details>
       </section>
@@ -188,12 +189,36 @@
     </div>
   </main>
 
+  <dialog class="up-dialog" id="subDlg" aria-labelledby="subDlgTitle">
+    <form class="up-form" id="subForm" autocomplete="off">
+      <h2 class="up-sub" id="subDlgTitle">تعديل المادة</h2>
+      <div>
+        <label class="up-label" for="subNameAr">اسم المادة بالعربية</label>
+        <input class="field" id="subNameAr" type="text" maxlength="120" required>
+      </div>
+      <div>
+        <label class="up-label" for="subName">اسم المادة بالإنجليزية</label>
+        <input class="field up-ltr" id="subName" type="text" maxlength="160">
+      </div>
+      <div>
+        <label class="up-label" for="subField">التخصص (يظهر صغيراً فوق الاسم)</label>
+        <input class="field" id="subField" type="text" maxlength="60">
+      </div>
+      <p class="up-hint">الأصل في الملف لا يتغير؛ يمكنك إعادة المادة لحالتها الأصلية في أي وقت.</p>
+      <p class="up-msg" id="subMsg" role="alert" hidden></p>
+      <div class="up-actions">
+        <button class="btn btn-primary" type="submit" id="subSave">حفظ</button>
+        <button class="btn btn-secondary" type="button" id="subCancel">إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data/courses.js?v=step67"></script>
+  <script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script>
   <script src="api/uploads.js"></script>
   <script src="js/app.js?v=rep1"></script><script src="js/auth.js?v=av110"></script>
   <script src="js/upload-names.js?v=step58"></script>
-  <script src="js/upload.js?v=rep1"></script>
+  <script src="js/upload.js?v=sub98"></script>
 </body>
 </html>
