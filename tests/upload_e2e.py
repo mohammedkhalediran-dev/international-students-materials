@@ -77,9 +77,11 @@ try:
         p.wait_for_timeout(600)
         chk(p.locator('#queue .up-row').count() == 0, 'القائمة تفرغ بعد النجاح')
         chk(p.locator('#list .up-item').count() == 2, 'ملفان في قائمة المرفوعات')
+        p.click('[data-tab=list]')
         chk('سارة' in p.inner_text('#list'), 'يظهر اسم من رفع')
 
         # رابط اختبار تفاعلي
+        p.click('[data-tab=link]')
         p.select_option('#linkType', 'quiz')
         p.fill('#linkUrl', 'quiz.example.com/immune')
         chk(p.input_value('#linkLabel') == 'Interactive quiz', 'اسم الرابط المقترح')
@@ -99,6 +101,7 @@ try:
         p2.close()
 
         # تعديل: تغيير الاسم الظاهر لعنصر
+        p.click('[data-tab=list]')
         item = p.locator('#list .up-item', has_text='Handout')
         item.locator('.up-edit').click(); p.wait_for_timeout(200)
         p.locator('#list .e-label').fill('Handout v2')
@@ -106,6 +109,7 @@ try:
         chk(p.locator('#list .up-item', has_text='Handout v2').count() == 1, 'التعديل يُحفظ')
 
         # التصفية
+        p.click('[data-tab=list]')
         p.select_option('#filterType', 'quiz'); p.wait_for_timeout(200)
         chk(p.locator('#list .up-item').count() == 1, 'التصفية حسب النوع')
         p.select_option('#filterType', ''); p.wait_for_timeout(200)

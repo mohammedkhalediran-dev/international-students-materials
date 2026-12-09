@@ -1,11 +1,12 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-fast103";
+var V = "medixa-up104";
 var SHELL = [
   "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
   "assets/icon-192.png",
   "assets/logo.png",
+  "assets/medical-thorax.webp",
   "chat.html",
   "course.html",
   "css/ai-modal.css?v=ai121",

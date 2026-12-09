@@ -311,6 +311,18 @@
     else MS.toast(subErr[r.data.error] || "تعذّر الإجراء. حاول لاحقاً.");
   }
 
+  function showTab(name) {
+    [].forEach.call(document.querySelectorAll(".up-tab"), function (b) {
+      var on = b.getAttribute("data-tab") === name;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    [].forEach.call(document.querySelectorAll(".up-pane"), function (p) { p.hidden = p.getAttribute("data-pane") !== name; });
+  }
+  [].forEach.call(document.querySelectorAll(".up-tab"), function (b) {
+    b.addEventListener("click", function () { showTab(b.getAttribute("data-tab")); });
+  });
+
   function renderOverview() {
     var box = $("overview");
     box.textContent = "";
@@ -338,7 +350,8 @@
         row.addEventListener("click", function () {
           $("course").value = c.id;
           onCourseChange();
-          $("course").scrollIntoView({ block: "center" });
+          showTab("file");
+          window.scrollTo({ top: 0, behavior: "smooth" });
         });
         item.appendChild(row);
         var act = el("div", "up-ov-actions");

@@ -11,7 +11,7 @@
   <meta name="theme-color" content="#13294B">
   <link rel="stylesheet" href="css/style.css?v=sa113">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
-  <link rel="stylesheet" href="css/upload.css?v=add100">
+  <link rel="stylesheet" href="css/upload.css?v=up104">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
   </script>
@@ -54,31 +54,23 @@
     </section>
 
     <div id="appArea" hidden>
-      <section class="card up-card up-step" data-step="1" aria-label="المادة">
-        <div class="up-who">
-          <p id="who"></p>
-          <button class="btn btn-secondary btn-sm" type="button" id="logout">خروج</button>
-        </div>
-
-        <h2 class="up-sub">اختر المادة</h2>
-        <label class="up-label" for="course">المادة</label>
-        <select class="field" id="course"></select>
+      <div class="up-bar">
+        <div class="up-who"><p id="who"></p><button class="btn btn-secondary btn-sm" type="button" id="logout">خروج</button></div>
+        <label class="up-label" for="course">المادة التي تعمل عليها</label>
+        <select class="field up-course" id="course"></select>
         <p class="up-hint up-ltr" id="courseEn"></p>
         <div id="board" class="up-board" aria-live="polite"></div>
+      </div>
 
-        <details class="up-overview">
-          <summary>كل المواد وما رُفع لها (تعديل وإخفاء)</summary>
-          <div class="up-actions"><button class="btn btn-primary btn-sm" type="button" id="addSubject">+ إضافة مادة جديدة</button></div>
-          <p class="up-hint">«إخفاء» يخفي المادة عن الطلاب فقط؛ ملفاتها تبقى محفوظة وتعود عند الاسترجاع. الممثل يدير مواد كورسه فقط، ويحتاج الدخول بحسابه.</p>
-          <div id="overview"></div>
-        </details>
-      </section>
+      <nav class="up-tabs" role="tablist" aria-label="الأقسام">
+        <button class="up-tab is-on" type="button" role="tab" data-tab="file" aria-selected="true">رفع ملف</button>
+        <button class="up-tab" type="button" role="tab" data-tab="link" aria-selected="false">إضافة رابط</button>
+        <button class="up-tab" type="button" role="tab" data-tab="list" aria-selected="false">ما رُفع</button>
+        <button class="up-tab" type="button" role="tab" data-tab="subjects" aria-selected="false">المواد</button>
+      </nav>
 
-      <div class="up-cols">
-      <section class="card up-card up-step" data-step="2" aria-label="رفع ملفات">
-        <h2 class="up-sub">رفع ملفات PDF</h2>
-        <p class="up-hint">اختر ملفاً واحداً أو عدة ملفات للمادة المختارة أعلاه. تُقترح الأرقام والأسماء من اسم الملف وتستطيع تعديلها.</p>
-
+      <section class="card up-card up-pane" data-pane="file" aria-label="رفع ملفات">
+        <p class="up-hint">اختر ملفات PDF للمادة أعلاه. الرقم والاسم يُقترحان من اسم الملف وتستطيع تعديلهما.</p>
         <label class="up-drop" id="drop" for="file">
           <svg class="up-drop-ico" viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 32a8 8 0 0 1-1-15.9A11 11 0 0 1 34 13a9 9 0 0 1 2 18"/><path d="M24 40V24M18 30l6-6 6 6"/></g></svg>
           <strong>اضغط لاختيار ملفات PDF أو اسحبها إلى هنا</strong>
@@ -118,9 +110,8 @@
         </div>
       </section>
 
-      <section class="card up-card up-step" data-step="3" aria-label="إضافة رابط">
-        <h2 class="up-sub">إضافة رابط أو اختبار تفاعلي</h2>
-        <p class="up-hint">لاختبار موجود على موقع آخر، أو أسئلة سنوات سابقة، أو أي مصدر على الإنترنت. للمادة المختارة أعلاه.</p>
+      <section class="card up-card up-pane" data-pane="link" aria-label="إضافة رابط" hidden>
+        <p class="up-hint">لاختبار على موقع آخر أو أسئلة سنوات سابقة أو أي مصدر. يُضاف للمادة أعلاه.</p>
         <form class="up-form" id="linkForm" autocomplete="off" novalidate>
           <div class="up-grid">
             <div>
@@ -160,10 +151,8 @@
           </div>
         </form>
       </section>
-      </div>
 
-      <section class="card up-card up-step" data-step="4" aria-label="المرفوعات">
-        <h2 class="up-sub">ما رُفع من الموقع</h2>
+      <section class="card up-card up-pane" data-pane="list" aria-label="المرفوعات" hidden>
         <div class="up-filters">
           <div>
             <label class="up-label" for="filterBy">المساعد</label>
@@ -184,6 +173,12 @@
           </label>
         </div>
         <div id="list"></div>
+      </section>
+
+      <section class="card up-card up-pane" data-pane="subjects" aria-label="المواد" hidden>
+        <div class="up-actions"><button class="btn btn-primary btn-sm" type="button" id="addSubject">+ إضافة مادة جديدة</button></div>
+        <p class="up-hint">«إخفاء» يخفي المادة عن الطلاب فقط؛ ملفاتها تبقى وتعود عند الاسترجاع. اضغط اسم المادة لاختيارها للرفع. الممثل يدير مواد كورسه فقط.</p>
+        <div id="overview"></div>
       </section>
     </div>
   </main>
@@ -239,6 +234,6 @@
   <script src="api/uploads.js"></script>
   <script src="js/app.js?v=del101"></script><script src="js/auth.js?v=av110"></script>
   <script src="js/upload-names.js?v=step58"></script>
-  <script src="js/upload.js?v=del101"></script>
+  <script src="js/upload.js?v=up104"></script>
 </body>
 </html>
