@@ -3,7 +3,7 @@
 import { currentUser } from "./_lib/auth.js";
 import { ensureSchema } from "./_lib/migrate.js";
 
-const OPEN = [/^\/(login|privacy|terms)\.html$/, /^\/css\//, /^\/js\//, /^\/assets\//, /^\/manifest\.webmanifest$/, /^\/sw\.js$/, /^\/api\/auth\//];
+const OPEN = [/^\/(login|privacy|terms)\.html$/, /^\/css\//, /^\/js\//, /^\/assets\//, /^\/manifest\.webmanifest$/, /^\/sw\.js$/, /^\/api\/auth\//, /^\/api\/telegram\/hook$/];
 
 export async function onRequest({ request, env, next }) {
   // ترحيلات D1 الجديدة (0013 فما فوق) تُطبَّق تلقائياً عند أول طلب API بعد النشر؛ لا يعطّل الموقع إن فشل

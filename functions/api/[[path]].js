@@ -17,10 +17,13 @@ import { handleAvatar } from "../_lib/avatar.js";
 import { handleDm } from "../_lib/dm.js";
 import { handleSubjects } from "../_lib/subjects.js";
 import { loadCustomSubjects } from "../_lib/custom-subjects.js";
+import { handleTelegram } from "../_lib/telegram.js";
 
 export async function onRequest({ request, env, waitUntil }) {
   const authRes = await handleAuth(request, env, { ip: request.headers.get("CF-Connecting-IP") || "", waitUntil });
   if (authRes) return authRes;
+  const tgRes = await handleTelegram(request, env, { waitUntil }); // بوت تلغرام: ينقل ملفات المحاضرات من مجموعة تلغرام
+  if (tgRes) return tgRes;
   const sbRes = await handleSubjects(request, env); // تعديل المواد وإخفاؤها: المشرف وممثل الكورس لكورسه
   if (sbRes) return sbRes;
   const ttRes = await handleTimetable(request, env); // الجدول الجامعي: الكورس الثالث والمشرف فقط

@@ -1,7 +1,7 @@
 // functions/_lib/kvstore.js — محوّل يجعل Cloudflare KV يشبه واجهة Netlify Blobs التي يتوقعها netlify/lib/core.mjs.
 // قيود معروفة: KV نهائي الاتساق، ولا يدعم الكتابة الشرطية؛ لذا تُحاكى بمقارنة رقم نسخة (v) في البيانات الوصفية
 // (قراءة ثم كتابة، غير ذرّية: تعارض نادر جداً بين رفعتين في الثانية نفسها).
-const TTL = { "attempts/": 3600 }; // محاولات الدخول تنتهي تلقائياً (الحد الأدنى في KV: 60 ثانية)
+const TTL = { "attempts/": 3600, "tg/pend/": 14 * 86400, "tg/link": 900 }; // محاولات الدخول تنتهي تلقائياً (الحد الأدنى في KV: 60 ثانية)
 
 export function kvStore(kv, rand = () => Math.random().toString(36).slice(2) + Date.now().toString(36)) {
   const ttlFor = (key) => {

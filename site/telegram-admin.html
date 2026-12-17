@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>بوت تلغرام | Medixa</title>
+  <link rel="preload" href="fonts/ibm-plex-sans-arabic-400-arabic.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="css/fonts.css?v=fnt102">
+  <link rel="icon" type="image/png" href="assets/icon-192.png">
+  <meta name="theme-color" content="#13294B">
+  <link rel="stylesheet" href="css/style.css?v=sa113">
+  <link rel="stylesheet" href="css/upload.css?v=up104">
+  <script>
+    try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="up-top">
+    <div class="container up-top-in">
+      <a class="brand" href="index.html"><span>Medixa</span></a>
+      <a class="btn btn-secondary btn-sm" href="admin.html">مركز الإدارة</a>
+    </div>
+  </header>
+  <main class="container up-main" id="main">
+    <h1 class="up-title">بوت تلغرام</h1>
+    <p class="up-lead">ينقل ملفات PDF من مجموعة المحاضرات في تلغرام إلى مادتها في المنصة تلقائياً. للمشرف فقط.</p>
+    <p class="up-msg" id="msg" role="alert" hidden></p>
+
+    <section class="card up-card" id="setupCard" hidden>
+      <h2 class="up-sub">الحالة</h2>
+      <div id="status"></div>
+      <div class="up-actions"><button class="btn btn-primary" type="button" id="setup">تفعيل البوت وربط حسابي</button></div>
+      <p class="up-msg is-ok" id="linkBox" hidden></p>
+    </section>
+
+    <section class="card up-card" id="listCard" hidden>
+      <h2 class="up-sub">المجموعات التي يتابعها</h2>
+      <div id="chats"></div>
+      <h2 class="up-sub">حسابات تلغرام المربوطة</h2>
+      <div id="owners"></div>
+    </section>
+
+    <section class="card up-card">
+      <h2 class="up-sub">الخطوات (مرة واحدة)</h2>
+      <ol class="up-lead">
+        <li>في تلغرام افتح <bdi>@BotFather</bdi> واكتب <bdi>/newbot</bdi> وأنشئ بوتاً، وانسخ الرمز (Token).</li>
+        <li>في BotFather اكتب <bdi>/setprivacy</bdi> واختر البوت ثم <bdi>Disable</bdi> (ليرى ملفات المجموعة دون أن يكون مشرفاً).</li>
+        <li>في Cloudflare: المشروع ← Settings ← Variables and Secrets ← أضف سرّاً باسم <bdi>TELEGRAM_BOT_TOKEN</bdi> والصق الرمز، ثم أعد النشر.</li>
+        <li>هنا: اضغط «تفعيل البوت وربط حسابي» ثم افتح الرابط في تلغرام واضغط Start.</li>
+        <li>أضف البوت عضواً عادياً في مجموعة المحاضرات، واكتب فيها <bdi>/watch 3</bdi> (رقم الكورس).</li>
+        <li>الملفات القديمة: أعد توجيهها (Forward) إلى البوت في الخاص.</li>
+      </ol>
+      <p class="up-hint">كل ملف يُنشر تلقائياً إن عُرفت مادته ورقمه من اسمه أو تعليقه، ويصلك في الخاص مع زر «تراجع». إن لم تُعرف المادة يسألك البوت بأزرار. الحد 20 ميغا للملف.</p>
+    </section>
+  </main>
+  <script src="js/auth.js?v=av110"></script>
+  <script src="js/telegram-admin.js?v=tg1"></script>
+</body>
+</html>

@@ -96,7 +96,7 @@ async function authenticate(req, deps) {
   return { name: found.name };
 }
 
-async function readManifest(deps) {
+export async function readManifest(deps) {
   const m = await deps.store.get(MANIFEST, { type: "json" });
   return Array.isArray(m) ? m : [];
 }
@@ -337,6 +337,41 @@ export async function purgeCourse(deps, courseId) {
   await updateManifest(deps, (list) => list.filter((e) => e.courseId !== courseId));
   for (const e of mine) if (e.kind !== "link") await dropChunks(deps, e.id, e.chunks);
   return mine.length;
+}
+
+/* حفظ ملف PDF كامل من الخادم نفسه (بوت تلغرام): يقسمه أجزاء ويضيفه إلى القائمة كما يفعل finish */
+export async function saveFileBytes(deps, o) {
+  const bytes = o.bytes instanceof Uint8Array ? o.bytes : new Uint8Array(o.bytes || []);
+  if (!bytes.byteLength) throw new Error("empty");
+  if (bytes.byteLength > LIMITS.file) throw new Error("too_big");
+  if (new TextDecoder("latin1").decode(bytes.subarray(0, 5)) !== "%PDF-") throw new Error("not_pdf");
+  const type = TYPES.includes(o.type) ? o.type : "lecture";
+  const number = Number.isInteger(o.number) && o.number >= 0 && o.number <= 999 ? o.number : 0;
+  const title = number > 0 ? cleanText(o.title, 200) : "";
+  if (!COURSE_RE.test(String(o.courseId || "")) || !shapeOk(type, number, title)) throw new Error("bad_request");
+  const id = crypto.randomUUID();
+  const step = 2 * 1024 * 1024;
+  const n = Math.ceil(bytes.byteLength / step);
+  for (let i = 0; i < n; i++) {
+    const part = bytes.slice(i * step, (i + 1) * step);
+    await deps.store.set(chunkKey(id, i), part.buffer, { metadata: { size: part.byteLength } });
+  }
+  const filename = cleanFilename(o.filename);
+  const label = cleanText(o.label, 120) || filename.replace(/\.pdf$/i, "");
+  const entry = { id, kind: "file", type, courseId: o.courseId, number, title, label, filename, size: bytes.byteLength, chunks: n,
+    added: today(deps.now()), at: new Date(deps.now()).toISOString(), by: cleanText(o.who, 80) || "Telegram" };
+  await updateManifest(deps, (list) => list.concat([entry]));
+  return publicEntry(entry);
+}
+
+/* حذف عنصر بالمعرّف (تراجع البوت) */
+export async function deleteEntry(deps, id) {
+  if (!ID_RE.test(String(id || ""))) return false;
+  const entry = (await readManifest(deps)).find((e) => e.id === id);
+  if (!entry) return false;
+  await updateManifest(deps, (list) => list.filter((e) => e.id !== id));
+  if (entry.kind !== "link") await dropChunks(deps, id, entry.chunks);
+  return true;
 }
 
 async function remove(req, deps, auth = {}) {

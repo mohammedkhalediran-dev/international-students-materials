@@ -1,13 +1,13 @@
 {
   "netlify/lib/core.mjs": {
-    "step": "rep-scope",
-    "sha256": "82e68774a45bf151da8d8cedc262724b3f28c9bc033a6c59c6bd8ae0884b6683",
-    "reason": "Course reps (2026-12-07): a rep account may upload, edit, delete and list only its own course's subjects (auth.courses from uploadAccount)."
+    "step": "tg1",
+    "sha256": "89645222922c542c045cfe237291582c13a994815e5525d660206d2f554ff294",
+    "reason": "بوت تلغرام لنقل المحاضرات"
   },
   "functions/api/[[path]].js": {
-    "step": 63,
-    "sha256": "8283dff50be1654d95b49e9c7e79f7f9a094f60f10fa46e92c2d58fb159991e9",
-    "reason": "Login integration (Step 39), Web Push (Step 49), and Step 52: after a successful upload the notice goes through lectureNotice (no duplicate for a second file of the same lecture, lectures of one subject within 30 minutes grouped into one notice, quizzes/past questions notify too) before notify(); still waitUntil, does not delay the response. Step 55: the official timetable routes (/api/timetable*) are handled by handleTimetable right after auth; access is checked on the server (course 03 or admin). Step 57: university grades routes (/api/grades*) are handled by handleGrades right after the timetable; each student reads only their own grades, upload/unlink is admin-only, passport numbers are never stored (keyed HMAC fingerprint). Study Studio (2026-10-19): /api/ai/* (translate/explain of text the student selected and pressed, Workers AI binding AI, signed-in + same-origin + rate limit) is handled by handleAi right after the grades routes. Step 63: the PDF notes sync route (/api/pdfnotes) is handled by handlePdfNotes after the grades routes; each student reads and writes only their own rows (quota 5 MB, optimistic concurrency). Re-pinned 2026-12-07 (router already changed for the assistant)."
+    "step": "tg1",
+    "sha256": "e613c03360dbb1eb58c50f0a515c2a8166a79849c3d58eec699ac449068a9c05",
+    "reason": "بوت تلغرام لنقل المحاضرات"
   },
   "site/data/courses.js": {
     "step": 68,
@@ -33,5 +33,10 @@
     "step": "fast103",
     "sha256": "7770fe97e1406b7274a4d4ef6564edc7139b499f7f5c7e5ab050dd4ff17d0f2f",
     "reason": "Compressed for weak internet in Iran (2026-12-09); same picture, smaller file."
+  },
+  "functions/_lib/kvstore.js": {
+    "step": "tg1",
+    "sha256": "9fef7f6381751224e496b910e0504badbc11f43d6f1a91cdab5321632b944eef",
+    "reason": "بوت تلغرام لنقل المحاضرات"
   }
 }
