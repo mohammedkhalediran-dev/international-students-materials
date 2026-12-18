@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-iran106";
+var V = "medixa-daf107";
 var SHELL = [
   "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
@@ -33,6 +33,7 @@ var SHELL = [
   "css/style.css?v=sa113",
   "css/timetable.css?v=rep1",
   "css/workspace.css?v=lab1",
+  "dafter.html",
   "data/courses.js?v=step67",
   "dm.html",
   "exams.html",
@@ -49,13 +50,13 @@ var SHELL = [
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
   "js/home.js?v=step58",
-  "js/i18n.js?v=chat99",
+  "js/i18n.js?v=daf1",
   "js/login-i18n.js?v=sa113",
   "js/login.js?v=rep1",
   "js/medical-banner.js?v=step58",
   "js/motion.js?v=mv82",
   "js/my-course.js?v=step58",
-  "js/nav.js?v=off98",
+  "js/nav.js?v=daf1",
   "js/offline-auto.js?v=off97",
   "js/pdf-raster-manifest.js",
   "js/pdf-sync-core.js?v=step63",

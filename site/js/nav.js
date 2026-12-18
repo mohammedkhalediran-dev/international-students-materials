@@ -24,6 +24,7 @@
     ] },
     { title: "تنظيم الدراسة", items: [
       { id: "tools", label: "أدوات الطالب", icon: "tools", href: "index.html#tools", enabled: true },
+      { id: "dafter", label: "دفتري", icon: "quill", href: "dafter.html", enabled: true },
       { id: "plan", label: "مخطط الدراسة", icon: "list", href: "workspace.html?view=planner", enabled: true },        // لا صفحة بعد
       { id: "calendar", label: "التقويم والامتحانات", icon: "calendar", href: "exams.html", enabled: true }
     ] },
