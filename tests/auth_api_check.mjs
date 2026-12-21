@@ -168,6 +168,17 @@ r = await pw("/api/auth/register", { login: "Sara_01", name: "Sara", password: "
 ok(r.status === 200 && r.body.user.email === "", "register by username");
 r = await pw("/api/auth/login", { login: "sara_01", password: "username-pass1" }, "3.3.3.5");
 ok(r.status === 200, "login by username (case-insensitive)");
+// تقدم حساب كلمة المرور يُحفظ ويعود بعد الخروج والدخول من جديد
+{
+  const sc = r.cookie;
+  let q = await call("PUT", "/api/sync", { items: { "ms.fav": { v: ["pwfav"], t: 300 }, "ms.read": { v: { x: [1, 2] }, t: 300 } } }, sc);
+  ok(q.status === 200, "pw account sync PUT");
+  await call("POST", "/api/auth/logout", null, sc);
+  q = await pw("/api/auth/login", { login: "SARA_01", password: "username-pass1" }, "3.3.3.9");
+  const sc2 = q.cookie;
+  q = await call("GET", "/api/sync", null, sc2);
+  ok(q.status === 200 && JSON.stringify(q.body).includes("pwfav") && JSON.stringify(q.body).includes("ms.read"), "pw account progress survives re-login");
+}
 r = await pw("/api/auth/register", { login: "sara_01", name: "Sara2", password: "username-pass1" }, "3.3.3.6");
 ok(r.status === 409, "duplicate username rejected");
 r = await pw("/api/auth/register", { login: "a b", name: "X", password: "username-pass1" }, "3.3.3.7");

@@ -1,7 +1,7 @@
 // functions/_lib/dm.js — الرسائل الخاصة بين الحسابات (طالب ↔ طالب أو مشرف أو ممثل).
 //   GET  /api/dm/threads            محادثاتي (الأحدث أولاً) مع عدد غير المقروء
 //   GET  /api/dm/messages?peer=ID&after=ID&since=T   رسائل محادثة (+ gone: المحذوفة منذ since)
-//   GET  /api/dm/people?q=...       بحث عن طالب بالاسم الظاهر (حرفان فأكثر)
+//   GET  /api/dm/people?q=&offset=&limit=&sem=   دليل الطلاب (بلا q، مرتب بالاسم) أو بحث (حرفان فأكثر)
 //   GET  /api/dm/staff              المشرفون والممثلون
 //   GET  /api/dm/reports            (مشرف) بلاغات الرسائل الخاصة
 //   POST /api/dm/send {peer, body} · read {peer} · delete {message_id} · block/unblock {peer} · report {message_id, reason}
@@ -22,6 +22,9 @@ const short = (n) => String(n || "طالب").trim().split(/\s+/).slice(0, 2).joi
 const NAME = "COALESCE(NULLIF(av.display_name, ''), u.name)";
 const PERSON = `u.id AS id, ${NAME} AS name, u.role AS role, CASE WHEN av.avatar IS NULL THEN 0 ELSE av.updated_at END AS av`;
 const person = (r) => r && ({ id: r.id, name: short(r.name), role: r.role, av: r.av || 0 });
+/* كورس الحساب من ms.sem (قيمة JSON مثل 3 أو "3") أو NULL */
+const SEM = "(SELECT CASE WHEN CAST(TRIM(d.v, '\"') AS INTEGER) BETWEEN 1 AND 3 THEN CAST(TRIM(d.v, '\"') AS INTEGER) END FROM user_data d WHERE d.user_id=u.id AND d.k='ms.sem')";
+const entry = (r) => ({ ...person(r), hasAvatar: !!r.av, sem: r.sem || null });
 
 export async function handleDm(req, env, opts = {}) {
   const url = new URL(req.url);
@@ -70,11 +73,28 @@ export async function handleDm(req, env, opts = {}) {
         return json({ ok: true, items: rows.map(person) });
       }
       if (op === "people") {
-        const q = clean(url.searchParams.get("q"), 40).replace(/[%_\\]/g, "");
-        if (q.length < 2) return json({ ok: true, items: [] });
-        const like = "%" + q + "%";
-        const rows = (await db.prepare(`SELECT ${PERSON} FROM users u LEFT JOIN user_avatars av ON av.user_id=u.id WHERE u.active=1 AND u.id!=? AND (u.name LIKE ? OR av.display_name LIKE ?) ORDER BY u.id LIMIT 20`).bind(me.id, like, like).all()).results || [];
-        return json({ ok: true, items: rows.map(person) });
+        // دليل الطلاب: بلا q ← قائمة مرتبة بالاسم مع ترقيم (offset/limit)؛ مع q (حرفان فأكثر) ← بحث.
+        // ?sem=1..3 يصفّي بكورس الحساب. لا بريد ولا google_sub. المحظورون في الاتجاهين لا يظهرون.
+        const raw = clean(url.searchParams.get("q"), 40).replace(/[%_\\]/g, "");
+        if (raw.length === 1) return json({ ok: true, items: [], more: false });
+        const search = raw.length >= 2;
+        const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit"), 10) || (search ? 20 : 50), 1), 100);
+        const offset = Math.min(Math.max(parseInt(url.searchParams.get("offset"), 10) || 0, 0), 100000);
+        const semQ = Number(url.searchParams.get("sem"));
+        const sem = [1, 2, 3].includes(semQ) ? semQ : null;
+        const where = ["u.active=1", "u.id!=?1",
+          "NOT EXISTS (SELECT 1 FROM dm_blocks k WHERE (k.blocker_id=?1 AND k.blocked_id=u.id) OR (k.blocker_id=u.id AND k.blocked_id=?1))"];
+        const args = [me.id];
+        if (search) { args.push("%" + raw + "%"); where.push(`(u.name LIKE ?${args.length} OR av.display_name LIKE ?${args.length})`); }
+        if (sem) { args.push(sem); where.push(`${SEM} = ?${args.length}`); }
+        args.push(limit + 1, offset);
+        const rows = (await db.prepare(
+          `SELECT ${PERSON}, ${SEM} AS sem FROM users u LEFT JOIN user_avatars av ON av.user_id=u.id
+           WHERE ${where.join(" AND ")} ORDER BY ${NAME} COLLATE NOCASE, u.id LIMIT ?${args.length - 1} OFFSET ?${args.length}`
+        ).bind(...args).all()).results || [];
+        const more = rows.length > limit;
+        const mine = await db.prepare(`SELECT ${SEM} AS sem FROM users u WHERE u.id=?`).bind(me.id).first();
+        return json({ ok: true, items: rows.slice(0, limit).map(entry), more, next: offset + Math.min(rows.length, limit), me: { sem: (mine && mine.sem) || null } });
       }
       if (op === "reports") {
         if (me.role !== "admin") return fail("forbidden", 403);

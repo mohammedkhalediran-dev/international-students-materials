@@ -18,6 +18,7 @@ export function createMockD1({ without = [] } = {}) {
   if (!without.includes("0019")) db.exec(readFileSync(new URL("../migrations/0019_subject_edits.sql", import.meta.url), "utf8"));
   if (!without.includes("0017")) db.exec(readFileSync(new URL("../migrations/0017_rep_scope.sql", import.meta.url), "utf8"));
   if (!without.includes("0022")) db.exec(readFileSync(new URL("../migrations/0022_password_auth.sql", import.meta.url), "utf8"));
+  if (!without.includes("0023")) db.exec(readFileSync(new URL("../migrations/0023_problem_reports.sql", import.meta.url), "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     async first() { return db.prepare(sql).get(...args) || null; },

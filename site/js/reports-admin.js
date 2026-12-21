@@ -1,0 +1,172 @@
+/* js/reports-admin.js — «بلاغات الطلاب» للمشرف فقط (عربي فقط مثل صفحات الإدارة). الخادم: functions/_lib/reports.js.
+   كل نص كتبه الطالب أو الزائر يُكتب بـ textContent فقط. */
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var api = function (m, p, b) { return MSAuth.api(m, p, b); };
+  var CAT = { bug: "خلل تقني", content: "ملف أو محاضرة", account: "الحساب", suggestion: "اقتراح", other: "أخرى" };
+  var CAT_COLOR = { bug: "red", content: "blue", account: "purple", suggestion: "green", other: "" };
+  var state = { status: "open", cat: "", items: [] };
+  var NUM = new Intl.NumberFormat("ar-IQ");
+
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+  function svg(id) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("aria-hidden", "true");
+    var u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + id); s.appendChild(u);
+    return s;
+  }
+  function btn(cls, icon, text) { var b = el("button", "btn " + (cls || "")); b.type = "button"; if (icon) b.appendChild(svg(icon)); b.appendChild(document.createTextNode(text)); return b; }
+  function fmt(t) {
+    try { return new Date(t).toLocaleString("ar-IQ", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); }
+    catch (e) { return ""; }
+  }
+  var toastTimer;
+  function toast(text, err) {
+    var t = $("toast"); t.textContent = text; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 3200);
+  }
+  function errText(r) {
+    var e = r && r.data && r.data.error;
+    if (r.status === 0) return "لا اتصال بالإنترنت.";
+    if (e === "not_migrated") return "جدول البلاغات غير موجود بعد في قاعدة البيانات (يُنشأ تلقائياً بعد النشر).";
+    if (e === "not_configured") return "قاعدة البيانات غير مربوطة.";
+    return "حدث خطأ (" + (e || r.status) + ").";
+  }
+
+  /* ---------- المظهر والقائمة (مثل مركز الإدارة) ---------- */
+  $("themeToggle").setAttribute("aria-pressed", String(document.documentElement.getAttribute("data-admin-theme") === "light"));
+  $("themeToggle").addEventListener("click", function () {
+    var light = document.documentElement.getAttribute("data-admin-theme") !== "light";
+    document.documentElement.setAttribute("data-admin-theme", light ? "light" : "dark");
+    $("themeToggle").setAttribute("aria-pressed", String(light));
+    try { localStorage.setItem("ms.admin.theme", light ? "light" : "dark"); } catch (e) { /* لا شيء */ }
+  });
+  function menu(open) { $("sidebar").classList.toggle("open", open); $("scrim").hidden = !open; $("menuToggle").setAttribute("aria-expanded", String(open)); }
+  $("menuToggle").addEventListener("click", function () { menu(!$("sidebar").classList.contains("open")); });
+  $("scrim").addEventListener("click", function () { menu(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") menu(false); });
+
+  /* ---------- القائمة ---------- */
+  function setState(text, err) { var s = $("state"); s.textContent = text || ""; s.hidden = !text; s.className = "state" + (err ? " error" : ""); }
+
+  function load() {
+    setState("جارٍ التحميل…");
+    api("GET", "reports/admin?status=" + state.status).then(function (r) {
+      if (r.status !== 200) { $("list").textContent = ""; setState(errText(r), true); return; }
+      state.items = r.data.reports || [];
+      var c = r.data.counts || {};
+      $("cOpen").textContent = c.open ? "(" + NUM.format(c.open) + ")" : "";
+      $("cDone").textContent = c.done ? "(" + NUM.format(c.done) + ")" : "";
+      $("navCount").textContent = NUM.format(c.open || 0);
+      render();
+    });
+  }
+
+  function render() {
+    var list = $("list"); list.textContent = "";
+    var items = state.items.filter(function (it) { return !state.cat || it.category === state.cat; });
+    if (!items.length) { setState(state.status === "open" ? "لا بلاغات مفتوحة الآن." : "لا بلاغات هنا."); return; }
+    setState("");
+    items.forEach(function (it) { list.appendChild(card(it)); });
+  }
+
+  function card(it) {
+    var li = el("li", "rpa-item" + (it.status === "done" ? " is-done" : ""));
+    var top = el("div", "rpa-top");
+    var who = el("div", "rpa-who");
+    who.appendChild(el("strong", "rpa-name", it.name || "زائر"));
+    if (it.email) who.appendChild(el("span", "rpa-email ltr", it.email));
+    if (!it.user_id) who.appendChild(el("span", "pill", "بلا حساب"));
+    top.appendChild(who);
+    var tags = el("div", "rpa-tags");
+    tags.appendChild(el("span", "pill " + (CAT_COLOR[it.category] || ""), CAT[it.category] || "أخرى"));
+    tags.appendChild(el("span", "pill " + (it.status === "done" ? "green" : "amber"), it.status === "done" ? "تمت المعالجة" : "مفتوح"));
+    tags.appendChild(el("span", "subtle num", "#" + it.id + " · " + fmt(it.created_at)));
+    top.appendChild(tags);
+    li.appendChild(top);
+
+    li.appendChild(el("p", "rpa-body", it.body));
+
+    var meta = el("dl", "rpa-meta");
+    function add(k, v, ltr) { if (!v) return; meta.appendChild(el("dt", null, k)); meta.appendChild(el("dd", ltr ? "ltr" : null, v)); }
+    add("وسيلة التواصل", it.contact, false);
+    add("الصفحة", it.page, true);
+    add("الجهاز", it.ua, true);
+    if (meta.childNodes.length) li.appendChild(meta);
+
+    if (it.admin_note) {
+      var rep = el("div", "rpa-reply");
+      rep.appendChild(el("span", "rpa-reply-label", "ردّك (يراه الطالب)"));
+      rep.appendChild(el("p", null, it.admin_note));
+      li.appendChild(rep);
+    }
+
+    var acts = el("div", "rpa-actions");
+    var toggle = btn(it.status === "done" ? "" : "primary", it.status === "done" ? "x" : "check", it.status === "done" ? "إعادة فتح" : "تمت المعالجة");
+    toggle.addEventListener("click", function () { update(it.id, { status: it.status === "done" ? "open" : "done" }, toggle); });
+    var noteBtn = btn("", "edit", it.admin_note ? "تعديل الردّ" : "إضافة ردّ");
+    var del = btn("danger", "x", "حذف");
+    del.addEventListener("click", function () {
+      if (!confirm("حذف هذا البلاغ نهائياً؟")) return;
+      busy(del, true);
+      api("POST", "reports/admin/delete", { id: it.id }).then(function (r) {
+        busy(del, false);
+        if (r.status === 200) { toast("حُذف البلاغ."); load(); } else toast(errText(r), true);
+      });
+    });
+    acts.appendChild(toggle); acts.appendChild(noteBtn); acts.appendChild(del);
+    li.appendChild(acts);
+
+    // نموذج الردّ (مخفي حتى الضغط)
+    var form = el("form", "rpa-noteform"); form.hidden = true;
+    var lab = el("label", "subtle", "ردّك على الطالب (يظهر له في «بلاغاتي السابقة»، وتصله إشعاراً إن فعّلها)");
+    var ta = el("textarea", "field"); ta.maxLength = 1000; ta.rows = 3; ta.value = it.admin_note || "";
+    ta.id = "note-" + it.id; lab.htmlFor = ta.id;
+    var row = el("div", "rpa-actions");
+    var save = btn("primary", "check", "حفظ الردّ"); save.type = "submit";
+    var saveDone = btn("", "check", "حفظ وإغلاق البلاغ");
+    var cancel = btn("", null, "إلغاء");
+    row.appendChild(save); if (it.status !== "done") row.appendChild(saveDone); row.appendChild(cancel);
+    form.appendChild(lab); form.appendChild(ta); form.appendChild(row);
+    form.addEventListener("submit", function (e) { e.preventDefault(); update(it.id, { note: ta.value.trim() }, save); });
+    saveDone.addEventListener("click", function () { update(it.id, { note: ta.value.trim(), status: "done" }, saveDone); });
+    cancel.addEventListener("click", function () { form.hidden = true; noteBtn.hidden = false; });
+    noteBtn.addEventListener("click", function () { form.hidden = false; noteBtn.hidden = true; ta.focus(); });
+    li.appendChild(form);
+    return li;
+  }
+
+  function busy(b, on) { b.disabled = on; b.setAttribute("aria-busy", String(on)); }
+  function update(id, body, b) {
+    body.id = id;
+    busy(b, true);
+    api("POST", "reports/admin/update", body).then(function (r) {
+      busy(b, false);
+      if (r.status === 200) { toast("تم الحفظ."); load(); } else toast(errText(r), true);
+    });
+  }
+
+  [].forEach.call(document.querySelectorAll("[data-status]"), function (b) {
+    b.addEventListener("click", function () {
+      state.status = b.getAttribute("data-status");
+      [].forEach.call(document.querySelectorAll("[data-status]"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      load();
+    });
+  });
+  $("catFilter").addEventListener("change", function () { state.cat = this.value; render(); });
+
+  /* ---------- البوابة: المشرف فقط ---------- */
+  function gate(title, text, label, href) {
+    $("view").hidden = true;
+    $("gate").hidden = false; $("gateTitle").textContent = title; $("gateText").textContent = text;
+    $("gateBtn").textContent = label; $("gateBtn").href = href;
+  }
+  api("GET", "auth/me").then(function (r) {
+    if (r.status === 401) return gate("سجّل الدخول أولاً", "هذه الصفحة للمشرفين فقط.", "تسجيل الدخول", "login.html?next=reports-admin.html");
+    if (r.status !== 200) return gate("تعذّر التحقق", errText(r), "إعادة المحاولة", "reports-admin.html");
+    var u = r.data && r.data.user;
+    if (!u || u.role !== "admin") return gate("هذه الصفحة للمشرفين فقط", "حسابك لا يملك صلاحية الإدارة.", "العودة إلى الموقع", "index.html");
+    $("view").hidden = false;
+    load();
+  });
+})();

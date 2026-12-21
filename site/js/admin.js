@@ -38,6 +38,12 @@
   var toastTimer;
   function toast(text, bad) { var t = $("toast"); clearTimeout(toastTimer); t.textContent = text; t.className = "toast" + (bad ? " err" : ""); t.hidden = false; toastTimer = setTimeout(function () { t.hidden = true; }, 4200); }
   function busy(btn, on) { btn.disabled = on; if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy"); }
+  // صورة من وضعها (/api/avatar/<id>)، وإلا الحروف الأولى
+  function ava(u, cls, big) {
+    var k = "avatar " + (cls || "") + (big ? " big" : "");
+    if (u && u.avatar) return '<span class="' + k + ' hasimg"><img src="/api/avatar/' + Number(u.id) + "?v=" + Number(u.avatar) + '" alt="" loading="lazy" decoding="async"></span>';
+    return '<span class="' + k + '">' + esc(initials(u && u.name)) + "</span>";
+  }
   function initials(n) { return String(n || "؟").trim().split(/\s+/).slice(0, 2).map(function (x) { return x[0]; }).join(" "); }
   function pill(color, text, dot) { return '<span class="pill ' + color + '">' + (dot ? '<span class="dot"></span>' : "") + esc(text) + "</span>"; }
   function roleBadge(r) { var x = ROLES[r] || ROLES.student; return pill(x.color, x.name); }
@@ -148,7 +154,7 @@
     $("rows").innerHTML = rows.map(function (u) {
       var self = u.id === list.me, r = ROLES[u.role] || ROLES.student;
       var lockStatus = self ? "حسابك أنت محمي من الإيقاف هنا" : (u.role === "admin" && u.active && list.activeAdmins <= 1 ? "آخر مشرف فعّال محمي" : "");
-      return '<tr><td class="c-person"><button type="button" class="person personbtn" data-action="detail" data-id="' + u.id + '"><span class="avatar ' + r.color + '">' + esc(initials(u.name)) + "</span><span><strong>" + esc(u.name) + (self ? ' <span class="you">(أنت)</span>' : "") + '</strong><span class="email">' + (u.pw ? '<span class="pwtag">كلمة مرور</span> ' : "") + (u.fullName && u.fullName !== u.name ? esc(u.fullName) + (u.email ? " · " : "") : "") + esc(u.email || "") + "</span></span></button></td>" +
+      return '<tr><td class="c-person"><button type="button" class="person personbtn" data-action="detail" data-id="' + u.id + '">' + ava(u, r.color) + "<span><strong>" + esc(u.name) + (self ? ' <span class="you">(أنت)</span>' : "") + '</strong><span class="email">' + (u.pw ? '<span class="pwtag">كلمة مرور</span> ' : "") + (u.fullName && u.fullName !== u.name ? esc(u.fullName) + (u.email ? " · " : "") : "") + esc(u.email || "") + "</span></span></button></td>" +
         '<td class="c-last">' + ago(u.lastActive || u.lastLogin) + "</td>" +
         '<td class="hourscol"><span class="num">' + hrs(u.siteSec) + "</span>" + (u.studySec ? ' <small class="muted">· ' + hrs(u.studySec) + " دراسة</small>" : "") + "</td>" +
         '<td class="stagecol"><span class="muted">' + esc(u.semester ? SEM[u.semester] : "غير محدد") + "</span></td>" +
@@ -247,10 +253,11 @@
       if (r.status !== 200) { $("detailBody").innerHTML = '<p class="state error">' + esc(errText(r)) + "</p>"; return; }
       var u = r.data.user, c = (ROLES[u.role] || ROLES.student).color;
       detailUser = u;
+      $("detailResetPw").hidden = !u.pw;
       if (u.limited) { // ممثل الكورس: بلا بريد ولا درجات ولا جلسات ولا سجل
         var o2 = kv([["رمز الطالب", '<bdi class="ltr num">' + esc(u.studentCode || "") + "</bdi>"], ["الاسم الكامل (الملف الشخصي)", u.fullName ? esc(u.fullName) : '<span class="muted">لم يكمله</span>'], ["الكورس", esc(u.semester ? SEM[u.semester] : "غير محدد")], ["آخر نشاط", u.lastActive ? '<span class="num">' + esc(DTT.format(u.lastActive)) + "</span>" : '<span class="muted">—</span>'], ["إجمالي الوقت على الموقع", '<span class="num">' + hrs(u.siteSec) + "</span>"], ["منه في القراءة والدراسة", '<span class="num">' + hrs(u.studySecTotal) + "</span>"]]);
         var s2 = '<h4 class="subhead">الاستخدام آخر 30 يوماً</h4>' + chart(u.activityDays) + kv([["مهام المخطط (المنجزة / الكل)", '<span class="num">' + NUM.format(u.tasksDone || 0) + " / " + NUM.format(u.tasks || 0) + "</span>"], ["آخر مادة فتحها", u.lastCourse ? esc(courseName(u.lastCourse)) : '<span class="muted">—</span>']]) + '<h4 class="subhead">محاضرات قرأها</h4>' + listBy(u.readBy) + '<h4 class="subhead">في قائمة المراجعة</h4>' + listBy(u.reviewBy);
-        $("detailBody").innerHTML = '<div class="person headcard"><span class="avatar ' + c + '">' + esc(initials(u.name)) + "</span><div><strong>" + esc(u.name) + "</strong><small>" + esc(u.studentCode || "") + "</small></div></div>" + o2 + s2;
+        $("detailBody").innerHTML = '<div class="person headcard">' + ava(u, c, true) + "<div><strong>" + esc(u.name) + "</strong><small>" + esc(u.studentCode || "") + "</small></div></div>" + o2 + s2;
         return;
       }
       var over = kv([
@@ -274,7 +281,7 @@
         ["كتابته على PDF", u.pdf ? '<span class="num">' + NUM.format(u.pdf.pages) + " صفحة · " + NUM.format(u.pdf.files) + " ملف · " + NUM.format(u.pdf.images || 0) + " صورة</span>" + (u.pdf.last ? ' <small class="muted">آخر كتابة ' + esc(DTT.format(u.pdf.last)) + "</small>" : "") : '<span class="muted">لا شيء</span>']
       ]) + '<h4 class="subhead">محاضرات قرأها</h4>' + listBy(u.readBy) + '<h4 class="subhead">في قائمة المراجعة</h4>' + listBy(u.reviewBy) + '<h4 class="subhead">درسها خطوة بخطوة</h4>' + listBy(u.studyBy);
       var tabs = [["over", "نظرة عامة", over], ["study", "الدراسة", study], ["grades", "الدرجات", gradesHtml(u)], ["devices", "الأجهزة والجلسات", devicesHtml(u)], ["log", "سجل الحساب", logHtml(u)]];
-      $("detailBody").innerHTML = '<div class="person headcard"><span class="avatar ' + c + '">' + esc(initials(u.name)) + "</span><div><strong>" + esc(u.name) + "</strong><small>" + (u.id === list.me ? "حسابك" : "حساب Medixa") + " · " + esc(u.studentCode || "") + "</small></div></div>" +
+      $("detailBody").innerHTML = '<div class="person headcard">' + ava(u, c, true) + "<div><strong>" + esc(u.name) + "</strong><small>" + (u.id === list.me ? "حسابك" : (u.pw ? "حساب بكلمة مرور" : "حساب Google")) + " · " + esc(u.studentCode || "") + "</small></div></div>" +
         '<div class="tabbar" role="tablist">' + tabs.map(function (t, i) { return '<button type="button" role="tab" class="tabbtn' + (i === 0 ? " on" : "") + '" data-tab="' + t[0] + '" aria-selected="' + (i === 0) + '">' + t[1] + "</button>"; }).join("") + "</div>" +
         tabs.map(function (t, i) { return '<div class="tabpanel" role="tabpanel" data-panel="' + t[0] + '"' + (i === 0 ? "" : " hidden") + ">" + t[2] + "</div>"; }).join("");
     });

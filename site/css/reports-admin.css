@@ -1,0 +1,30 @@
+/* css/reports-admin.css — صفحة «بلاغات الطلاب» (reports-admin.html). تبني على متغيرات css/admin.css فقط (داكن وفاتح). */
+.rpa-toolbar { flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.rpa-seg { margin-top: 0; }
+.rpa-cat { width: auto; min-width: 170px; }
+.rpa-list { list-style: none; margin: 0; padding: 0; }
+.rpa-item { padding: 20px 22px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.rpa-item:last-child { border-bottom: 0; }
+.rpa-item.is-done { background: var(--raised); }
+.rpa-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.rpa-who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.rpa-name { font-size: 15px; }
+.rpa-email { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.rpa-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rpa-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.8; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); }
+.rpa-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 12px; }
+.rpa-meta dt { color: var(--muted); }
+.rpa-meta dd { margin: 0; overflow-wrap: anywhere; }
+.rpa-meta dd.ltr { text-align: left; }
+.rpa-reply { border-inline-start: 3px solid var(--accent); padding: 8px 12px; background: var(--accent-soft); border-radius: var(--r-sm); font-size: 13px; }
+.rpa-reply p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.rpa-reply-label { font-size: 12px; font-weight: 700; color: var(--accent); }
+.rpa-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rpa-noteform { display: flex; flex-direction: column; gap: 8px; }
+.rpa-noteform[hidden] { display: none; }
+.rpa-noteform textarea.field { height: auto; }
+@media (max-width: 620px) {
+  .rpa-item { padding: 16px; }
+  .rpa-meta { grid-template-columns: 1fr; }
+  .rpa-cat { width: 100%; }
+}

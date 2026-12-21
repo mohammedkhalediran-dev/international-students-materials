@@ -18,6 +18,7 @@ import { handleDm } from "../_lib/dm.js";
 import { handleSubjects } from "../_lib/subjects.js";
 import { loadCustomSubjects } from "../_lib/custom-subjects.js";
 import { handleTelegram } from "../_lib/telegram.js";
+import { handleReports } from "../_lib/reports.js";
 
 export async function onRequest({ request, env, waitUntil }) {
   const authRes = await handleAuth(request, env, { ip: request.headers.get("CF-Connecting-IP") || "", waitUntil });
@@ -44,6 +45,8 @@ export async function onRequest({ request, env, waitUntil }) {
   if (asRes) return asRes;
   const avRes = await handleAvatar(request, env, { currentUser }); // صورة الطالب واسمه الظاهر
   if (avRes) return avRes;
+  const rpRes = await handleReports(request, env, { currentUser, waitUntil, ip: request.headers.get("CF-Connecting-IP") || "" }); // الإبلاغ عن مشكلة: يصل إلى لوحة الإدارة
+  if (rpRes) return rpRes;
   const dmRes = await handleDm(request, env, { currentUser, waitUntil }); // الرسائل الخاصة بين الحسابات
   if (dmRes) return dmRes;
   const chatRes = await handleChat(request, env, { waitUntil }); // الدردشة: غرف الكورسات (CHAT_ENABLED=1)

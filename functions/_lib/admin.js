@@ -61,6 +61,11 @@ async function allUsers(env) {
     const sc = new Map(((await env.DB.prepare("SELECT user_id, semester FROM rep_scopes").all()).results || []).map((r) => [r.user_id, r.semester]));
     for (const u of list) u.scope = u.role === "rep" && SEMESTERS.includes(sc.get(u.id)) ? sc.get(u.id) : null;
   } catch { for (const u of list) u.scope = null; }
+  // من وضع صورة (user_avatars؛ الصورة نفسها من /api/avatar/<id>)
+  try {
+    const av = new Map(((await env.DB.prepare("SELECT user_id, updated_at FROM user_avatars WHERE avatar IS NOT NULL").all()).results || []).map((r) => [r.user_id, r.updated_at || 1]));
+    for (const u of list) u.avatar = av.get(u.id) || 0;
+  } catch { for (const u of list) u.avatar = 0; }
   return list;
 }
 
@@ -207,7 +212,7 @@ async function detail(env, q, me) {
   const isRep = me.role !== "admin";
   return json({ ok: true, user: isRep ? {
     // ممثل الكورس: الدراسة والنشاط فقط؛ لا بريد ولا درجات ولا جلسات ولا سجل
-    ...u, linked: "google", studentCode: "M" + id,
+    ...u, linked: u.pw ? "password" : "google", studentCode: "M" + id,
     favorites: count("ms.fav"), read: count("ms.read"),
     review: size(val("ms.review")), studied: size(val("ms.study")),
     tasks: taskList.length, tasksDone: taskList.filter((x) => x && (x.done || x.completed)).length,
@@ -216,7 +221,7 @@ async function detail(env, q, me) {
     activityDays: days, readBy: names(val("ms.read")), reviewBy: names(val("ms.review")), studyBy: names(val("ms.study")),
     siteSec: u.siteSec, studySecTotal: u.studySec, limited: true
   } : {
-    ...u, sessions, favorites: count("ms.fav"), read: count("ms.read"), linked: "google",
+    ...u, sessions, favorites: count("ms.fav"), read: count("ms.read"), linked: u.pw ? "password" : "google",
     studentCode: "M" + id,
     review: size(val("ms.review")), studied: size(val("ms.study")),
     tasks: taskList.length, tasksDone: taskList.filter((x) => x && (x.done || x.completed)).length,

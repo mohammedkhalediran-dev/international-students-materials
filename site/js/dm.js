@@ -160,45 +160,94 @@
   window.addEventListener("popstate", route);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { peerId ? poll() : loadList(); } });
 
-  /* ---------- محادثة جديدة: المشرف/الممثل + بحث عن طالب ---------- */
+  /* ---------- محادثة جديدة: المشرف/الممثل + دليل كل الطلاب (كورسي / الكل) + بحث ---------- */
   function closeSheet() { $("sheet").hidden = true; $("dmNew").focus(); }
+  function mySem() { try { var v = Number(JSON.parse(localStorage.getItem("ms.sem"))); return v >= 1 && v <= 3 ? v : null; } catch (x) { return null; } }
+  function semLabel(n) { return t("الكورس") + " " + n; }
   function personRow(p) {
-    var b = el("button", "chat-sheet-row"); b.type = "button";
-    b.appendChild(avatar(p, "dm-av"));
-    var tx = el("span", "chat-sheet-txt"); tx.appendChild(el("strong", "", p.name)); tx.appendChild(el("small", "", ROLE[p.role] ? t(ROLE[p.role]) : t("طالب")));
+    var b = el("button", "chat-sheet-row dm-person"); b.type = "button";
+    b.appendChild(avatar({ id: p.id, name: p.name, av: p.hasAvatar === false ? 0 : p.av }, "dm-av"));
+    var tx = el("span", "chat-sheet-txt");
+    tx.appendChild(el("strong", "", p.name));
+    tx.appendChild(el("small", "", ROLE[p.role] ? t(ROLE[p.role]) : t("طالب")));
     b.appendChild(tx);
+    if (p.sem) b.appendChild(el("span", "dm-chip", semLabel(p.sem)));
     b.addEventListener("click", function () { closeSheet(); go(p.id); });
     return b;
+  }
+  var dir = { sem: null, q: "", next: 0, seq: 0 };
+  function i18n(node) { if (window.I18N && I18N.apply) try { I18N.apply(node); } catch (x) { /* اختياري */ } }
+  function loadDir(reset) {
+    var list = $("dmDir"), more = $("dmMore");
+    if (!list) return;
+    if (reset) { dir.next = 0; list.textContent = ""; }
+    var seq = ++dir.seq;
+    more.hidden = true;
+    var wait = el("p", "chat-sheet-empty", "جارٍ التحميل…"); list.appendChild(wait);
+    var qs = "people?limit=50&offset=" + dir.next + "&q=" + encodeURIComponent(dir.q) + (dir.sem ? "&sem=" + dir.sem : "");
+    api("GET", qs).then(function (r) {
+      if (seq !== dir.seq) return;
+      wait.remove();
+      if (r.status !== 200) { list.appendChild(el("p", "chat-sheet-empty", "حدث خطأ، حاول مرة أخرى.")); i18n(list); return; }
+      if (!r.j.items.length && !dir.next) list.appendChild(el("p", "chat-sheet-empty", dir.q ? "لا يوجد طالب بهذا الاسم." : "لا يوجد طلاب بعد."));
+      r.j.items.forEach(function (p) { list.appendChild(personRow(p)); });
+      dir.next = r.j.next || (dir.next + r.j.items.length);
+      more.hidden = !r.j.more;
+      i18n(list);
+    });
+  }
+  function setScope(sem) {
+    dir.sem = sem;
+    Array.prototype.forEach.call(document.querySelectorAll(".dm-seg button"), function (b) {
+      b.setAttribute("aria-pressed", String((b.dataset.sem ? Number(b.dataset.sem) : null) === sem));
+    });
+    loadDir(true);
   }
   $("dmNew").addEventListener("click", function () {
     $("sheet").hidden = false;
     var list = $("sheetList"); list.textContent = "";
     list.appendChild(el("p", "dm-sheet-h", "المشرف وممثل الدفعة"));
-    var staff = el("div"); list.appendChild(staff);
-    list.appendChild(el("p", "dm-sheet-h", "ابحث عن طالب"));
-    var q = el("input", "field chat-sheet-search"); q.type = "search"; q.placeholder = t("اكتب حرفين من اسمه"); list.appendChild(q);
-    var found = el("div"); list.appendChild(found);
+    var staff = el("div", "dm-staff"); list.appendChild(staff);
+
+    var head = el("div", "dm-dir-head");
+    head.appendChild(el("p", "dm-sheet-h", "كل الطلاب"));
+    var seg = el("div", "dm-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", t("عرض الطلاب"));
+    var sem = mySem();
+    if (sem) {
+      var bMine = el("button", "", "كورسي"); bMine.type = "button"; bMine.dataset.sem = String(sem);
+      bMine.addEventListener("click", function () { setScope(sem); }); seg.appendChild(bMine);
+    }
+    var bAll = el("button", "", "كل الطلاب"); bAll.type = "button";
+    bAll.addEventListener("click", function () { setScope(null); }); seg.appendChild(bAll);
+    head.appendChild(seg);
+    list.appendChild(head);
+
+    var q = el("input", "field chat-sheet-search"); q.type = "search"; q.placeholder = t("ابحث بالاسم"); q.setAttribute("aria-label", t("ابحث بالاسم"));
+    list.appendChild(q);
+    var found = el("div", "dm-dir"); found.id = "dmDir"; list.appendChild(found);
+    var more = el("button", "btn btn-secondary btn-sm dm-more", "عرض المزيد"); more.type = "button"; more.id = "dmMore"; more.hidden = true;
+    more.addEventListener("click", function () { loadDir(false); });
+    list.appendChild(more);
+
     api("GET", "staff").then(function (r) {
       if (r.status !== 200) { fail(r); return; }
       if (!r.j.items.length) staff.appendChild(el("p", "chat-sheet-empty", "لا يوجد شيء للاختيار."));
       r.j.items.forEach(function (p) { staff.appendChild(personRow(p)); });
-      if (window.I18N && I18N.apply) try { I18N.apply($("sheet")); } catch (x) { /* اختياري */ }
+      i18n(staff);
     });
     var tm = null;
     q.addEventListener("input", function () {
       clearTimeout(tm);
       tm = setTimeout(function () {
-        found.textContent = "";
-        if (q.value.trim().length < 2) return;
-        api("GET", "people?q=" + encodeURIComponent(q.value.trim())).then(function (r) {
-          if (r.status !== 200) return;
-          if (!r.j.items.length) found.appendChild(el("p", "chat-sheet-empty", "لا يوجد شيء للاختيار."));
-          r.j.items.forEach(function (p) { found.appendChild(personRow(p)); });
-          if (window.I18N && I18N.apply) try { I18N.apply(found); } catch (x) { /* اختياري */ }
-        });
+        var v = q.value.trim();
+        if (v.length === 1) return;           // البحث يبدأ من حرفين؛ الفارغ يعيد الدليل كاملاً
+        if (v === dir.q) return;
+        dir.q = v; loadDir(true);
       }, 300);
     });
-    if (window.I18N && I18N.apply) try { I18N.apply($("sheet")); } catch (x) { /* اختياري */ }
+    dir.q = "";
+    i18n($("sheet"));
+    setScope(sem);
   });
   $("sheetX").addEventListener("click", closeSheet);
   $("sheet").addEventListener("click", function (e) { if (e.target === $("sheet")) closeSheet(); });
