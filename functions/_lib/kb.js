@@ -240,3 +240,52 @@ export async function searchKb(env, terms, { courses = null, limit = 6 } = {}) {
   for (const x of out) x.number = meta.has(x.docId) ? meta.get(x.docId) : null;
   return out;
 }
+
+/* ---------- ترتيب أدق، وقراءة محاضرة كاملة، وقائمة المحاضرات (أدوات الوكيل) ---------- */
+// نموذج ترتيب صغير على Workers AI يعيد ترتيب نتائج البحث حسب المعنى لا الكلمات فقط (أقل من ثانية ونصف وإلا الترتيب الأصلي).
+export async function rerank(env, query, items, topK = 6) {
+  if (!env.AI || items.length <= 1 || !String(query || "").trim()) return items.slice(0, topK);
+  try {
+    const run = env.AI.run(env.CF_AI_RERANK_MODEL || "@cf/baai/bge-reranker-base", {
+      query: String(query).slice(0, 500),
+      contexts: items.map((x) => ({ text: ((x.title ? x.title + ". " : "") + x.text).slice(0, 900) })),
+      top_k: Math.min(topK, items.length)
+    });
+    const out = await Promise.race([run, new Promise((ok) => setTimeout(() => ok(null), 1500))]);
+    const list = Array.isArray(out) ? out : out && Array.isArray(out.response) ? out.response : null;
+    if (!list || !list.length) return items.slice(0, topK);
+    const seen = new Set(), res = [];
+    for (const r of list.slice().sort((a, b) => b.score - a.score)) {
+      const i = Number(r.id);
+      if (Number.isInteger(i) && items[i] && !seen.has(i)) { seen.add(i); res.push(items[i]); }
+    }
+    for (let i = 0; i < items.length && res.length < topK; i++) if (!seen.has(i)) res.push(items[i]);
+    return res.slice(0, topK);
+  } catch { return items.slice(0, topK); }
+}
+
+export async function docInfo(env, docId) {
+  return env.DB.prepare("SELECT doc_id, course_id, number, title, status, pages FROM kb_docs WHERE doc_id = ?").bind(docId).first();
+}
+
+// نص محاضرة مفهرسة بالترتيب مع أرقام صفحاتها، بين صفحتين اختياريتين.
+export async function readDoc(env, docId, from = null, to = null, maxChars = 9000) {
+  const rows = (await env.DB.prepare("SELECT page, body FROM kb_fts WHERE doc_id = ? ORDER BY rowid").bind(docId).all()).results || [];
+  const out = []; let used = 0, last = null;
+  for (const r of rows) {
+    const p = r.page == null ? null : Number(r.page);
+    if (p != null && ((from && p < from) || (to && p > to))) continue;
+    const piece = String(r.body).slice(0, Math.max(0, maxChars - used));
+    if (!piece) break;
+    out.push((p !== last && p != null ? "[p." + p + "] " : "") + piece);
+    used += piece.length; last = p;
+    if (used >= maxChars) break;
+  }
+  return { text: out.join("\n"), truncated: used >= maxChars, chunks: rows.length };
+}
+
+export async function listDocs(env, courses = null, limit = 80) {
+  let sql = "SELECT doc_id, course_id, number, title, status FROM kb_docs WHERE kind = 'lecture'", args = [];
+  if (Array.isArray(courses) && courses.length) { sql += " AND course_id IN (" + courses.map(() => "?").join(",") + ")"; args = courses; }
+  return (await env.DB.prepare(sql + " ORDER BY course_id, number LIMIT ?").bind(...args, limit).all()).results || [];
+}
