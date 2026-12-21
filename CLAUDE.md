@@ -360,3 +360,11 @@
 - «الإبلاغ عن مشكلة»: رابط في تذييل القائمة الجانبية (nav.js FOOT، href #report) يفتح نافذة js/report-problem.js + css/report.css (للزائر والمسجّل؛ «بلاغاتي» مع رد المشرف). الخادم functions/_lib/reports.js: POST /api/reports (5 كل 10 دقائق لكل حساب/IP، IP بصمة فقط)، GET /api/reports/mine، وللمشرف GET /api/reports/admin وPOST update|delete (audit_log، وإشعار للطالب عند الرد). migrations/0023_problem_reports.sql (تلقائي). صفحة المشرف reports-admin.html (رابط «بلاغات الطلاب» في admin.html). فحص: tests/reports_api_check.mjs (52، ضمن npm test).
 - الرسائل الخاصة: «محادثة جديدة» تعرض كل الطلاب (GET /api/dm/people بلا q: صفحات 50، ?sem= لـ«كورسي»، بلا بريد، يحترم الحظر في الاتجاهين) بصورهم. فحص ai_chat_check (112).
 - الإصدار: i18n.js ?v=rep23، nav/report ?v=rep23، dm ?v=dm23، admin ?v=pw4، وV = "medixa-rep114".
+
+## الدردشة بأسلوب تلغرام وعلامات المشاهدة (2026-12-21، بطلب محمد)
+- دردشة الكورس (chat.html) والرسائل الخاصة (dm.html) بشكل تلغرام: فقاعات بذيل، تجميع المتتالية، فواصل التاريخ، فاصل «رسائل غير مقروءة»، زر نزول بعدّاد، قائمة ضغط مطوّل/زر أيمن، إرسال متفائل. أخذنا الفكرة فقط من مشاريع تلغرام (tweb وغيره GPL): **لا تنسخ منها شيفرة أو أصولاً**.
+- العلامات: ✓ رمادية = أُرسلت، ✓✓ تركوازية = شوهدت. تُسجَّل المشاهدة فقط حين تظهر الرسالة فعلاً والصفحة ظاهرة (IntersectionObserver). الاستعلام الدوري لا يكتب شيئاً.
+- الدردشة الجماعية: جدول chat_reads (migrations/0024، تلقائي)؛ POST /api/chat/read {room, upTo} (للأمام فقط، عضو الغرفة)، وmessages تعيد seen (عدد الآخرين الذين قرؤوا) وticks وlastRead وunread؛ GET /api/chat/seenby?message_id= لصاحب الرسالة والمشرف فقط (الاسم الظاهر بلا بريد). حذف الحساب يمسح chat_reads.
+- الرسائل الخاصة: من dm_reads.last_read؛ POST /api/dm/read {peer, upto?}، وmessages تعيد seen/peerRead/myRead/unread، وthreads تعيد unread/lastMine/lastSeen. dm.css مستقل (أصناف dm-*) ولا يحمّل chat.css. لا حذف للمحادثة كاملة (الرسالة فقط).
+- فحوص: chat_reads_check (41) وdm_reads_check (40) ضمن npm test. لم يُجرَّب على iPad حقيقي (لمس وضغط مطوّل بأحداث مصطنعة). السحب للرد لم يُختبر.
+- الإصدار: chat/dm ?v=tg24، i18n ?v=tg24، وV = "medixa-tg115".

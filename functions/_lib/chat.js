@@ -1,6 +1,7 @@
 // functions/_lib/chat.js — الدردشة: غرفة منفصلة لكل كورس (s1/s2/s3) بعزل كامل في الخادم (2026-12-09).
 // الطالب يرى غرفة كورسه فقط (ms.sem)، وممثل الكورس غرفة كورسه، والمشرف الغرف كلها. أي غرفة أخرى ← 403.
-// المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID (GET) · send · report · delete · mute (POST).
+// المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID (GET) · seenby?message_id=ID (GET) · send · report · delete · mute · read (POST).
+// إيصالات القراءة (0024): read {room, upTo} يحرّك آخر رسالة قرأها العضو للأمام فقط؛ كل رسالة لصاحبها فيها seen = عدد الأعضاء الآخرين الذين قرؤوها (0 ✓ · 1+ ✓✓).
 // الإشراف: rep وadmin يحذفان ويكتمان. الدردشة مفعّلة افتراضياً؛ CHAT_ENABLED=0 يغلقها (404).
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
@@ -55,12 +56,14 @@ const roomOk = async (env, user, roomId) => {
   const q = "SELECT 1 AS x FROM chat_rooms WHERE id=? AND slug IN (" + slugs.map(() => "?").join(",") + ")";
   return !!(await env.DB.prepare(q).bind(roomId, ...slugs).first());
 };
+/* عدد الأعضاء الآخرين (النشطين) الذين قرؤوا الرسالة m: 0 = ✓ ، 1+ = ✓✓ */
+const SEEN_SQL = "(SELECT COUNT(*) FROM chat_reads r JOIN users u ON u.id=r.user_id AND u.active=1 WHERE r.room_id=m.room_id AND r.user_id<>m.user_id AND r.last_read>=m.id)";
 const idOf = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 const shortName = (n) => String(n || "طالب").trim().split(/\s+/).slice(0, 2).join(" ");
 
 export async function handleChat(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute|read|seenby)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.CHAT_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -82,12 +85,40 @@ export async function handleChat(req, env, opts = {}) {
     const after = Number(url.searchParams.get("after")) || 0;
     const since = Number(url.searchParams.get("since")) || 0;
     const rows = (await env.DB.prepare(
-      "SELECT m.id, m.user_id, COALESCE(NULLIF(a.display_name, ''), m.user_name) AS user_name, m.body, m.created_at, CASE WHEN a.avatar IS NULL THEN 0 ELSE a.updated_at END AS av FROM chat_messages m LEFT JOIN user_avatars a ON a.user_id=m.user_id WHERE m.room_id=? AND m.id>? AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 60"
-    ).bind(room, after).all()).results || [];
+      "SELECT m.id, m.user_id, COALESCE(NULLIF(a.display_name, ''), m.user_name) AS user_name, m.body, m.created_at, CASE WHEN a.avatar IS NULL THEN 0 ELSE a.updated_at END AS av, " +
+      "CASE WHEN m.user_id=? THEN " + SEEN_SQL + " ELSE NULL END AS seen " +
+      "FROM chat_messages m LEFT JOIN user_avatars a ON a.user_id=m.user_id WHERE m.room_id=? AND m.id>? AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 60"
+    ).bind(user.id, room, after).all()).results || [];
+    rows.forEach((x) => { if (x.seen == null) delete x.seen; });
     /* المحذوفة منذ آخر استعلام: يزيلها العميل من الشاشة كأنها لم تكن */
     const gone = since ? ((await env.DB.prepare("SELECT id FROM chat_messages WHERE room_id=? AND id>? AND deleted_at>?  LIMIT 100")
       .bind(room, Math.max(after - 1000, 0), since).all()).results || []).map((x) => x.id) : [];
-    return json({ ok: true, items: rows.reverse(), gone, now: Date.now() });
+    /* تحديث العلامات: رسائلي القديمة قد تصير ✓✓ بعد أن قرأها غيري (آخر 40 رسالة لي فقط) */
+    const ticks = {};
+    if (after > 0) {
+      const mine = (await env.DB.prepare("SELECT m.id, " + SEEN_SQL + " AS seen FROM chat_messages m WHERE m.room_id=? AND m.user_id=? AND m.id<=? AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 40")
+        .bind(room, user.id, after).all()).results || [];
+      mine.forEach((x) => { ticks[x.id] = x.seen; });
+    }
+    const rd = await env.DB.prepare("SELECT last_read FROM chat_reads WHERE room_id=? AND user_id=?").bind(room, user.id).first();
+    const lastRead = rd ? rd.last_read : null;
+    const unread = rd ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE room_id=? AND id>? AND user_id<>? AND deleted_at IS NULL").bind(room, rd.last_read, user.id).first()) || {}).n || 0 : 0;
+    return json({ ok: true, items: rows.reverse(), gone, ticks, lastRead, unread, now: Date.now() });
+  }
+  if (op === "seenby" && req.method === "GET") {
+    /* من قرأ رسالتي: لصاحب الرسالة وللمشرف فقط؛ الاسم الظاهر وعلامة الصورة، بلا بريد ولا أرقام */
+    const id = idOf(url.searchParams.get("message_id"));
+    if (!id) return fail("bad_request", 400);
+    const msg = await env.DB.prepare("SELECT user_id, room_id, deleted_at FROM chat_messages WHERE id=?").bind(id).first();
+    if (!msg || msg.deleted_at) return fail("not_found", 404);
+    if (!(await roomOk(env, user, msg.room_id))) return fail("forbidden", 403);
+    if (msg.user_id !== user.id && user.role !== "admin") return fail("forbidden", 403);
+    const rows = (await env.DB.prepare(
+      "SELECT u.id, COALESCE(NULLIF(a.display_name, ''), u.name) AS name, CASE WHEN a.avatar IS NULL THEN 0 ELSE a.updated_at END AS av " +
+      "FROM chat_reads r JOIN users u ON u.id=r.user_id AND u.active=1 LEFT JOIN user_avatars a ON a.user_id=u.id " +
+      "WHERE r.room_id=? AND r.user_id<>? AND r.last_read>=? ORDER BY r.updated_at DESC LIMIT 100"
+    ).bind(msg.room_id, msg.user_id, id).all()).results || [];
+    return json({ ok: true, items: rows.map((x) => ({ id: x.id, name: shortName(x.name), av: x.av })), total: rows.length });
   }
   if (req.method !== "POST") return fail("not_found", 404);
   const origin = req.headers.get("origin");
@@ -125,7 +156,21 @@ export async function handleChat(req, env, opts = {}) {
         const task = notifyUser(env, replyTo, { title: "رد على رسالتك · " + shortName(user.name), body: plainOf(body).slice(0, 120), url: "chat.html", tag: "chat-reply" }).catch(() => null);
         if (opts.waitUntil) opts.waitUntil(task); else await task;
       }
-      return json({ ok: true, item: { id: Number(r.meta.last_row_id), user_id: user.id, user_name: shortName(user.name), body, created_at: now, deleted_at: null } }, 201);
+      return json({ ok: true, item: { id: Number(r.meta.last_row_id), user_id: user.id, user_name: shortName(user.name), body, created_at: now, deleted_at: null, seen: 0 } }, 201);
+    }
+    if (op === "read") {
+      /* آخر رسالة ظهرت فعلاً على شاشة العضو: تتحرك للأمام فقط ولا تتجاوز آخر رقم في الغرفة */
+      const room = idOf(b.room), upTo = idOf(b.upTo);
+      if (!room || !upTo) return fail("bad_request", 400);
+      if (!(await roomOk(env, user, room))) return fail("forbidden", 403);
+      const cur = await env.DB.prepare("SELECT last_read, updated_at FROM chat_reads WHERE room_id=? AND user_id=?").bind(room, user.id).first();
+      const top = await env.DB.prepare("SELECT MAX(id) AS n FROM chat_messages WHERE room_id=?").bind(room).first();
+      const up = Math.min(upTo, (top && top.n) || 0);
+      if (up <= (cur ? cur.last_read : 0)) return json({ ok: true, lastRead: cur ? cur.last_read : 0, moved: false });
+      if (cur && cur.updated_at && now - cur.updated_at < 400) return fail("slow_down", 429);
+      await env.DB.prepare("INSERT INTO chat_reads(room_id,user_id,last_read,updated_at) VALUES(?,?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET last_read=MAX(last_read, excluded.last_read), updated_at=excluded.updated_at")
+        .bind(room, user.id, up, now).run();
+      return json({ ok: true, lastRead: up, moved: true });
     }
     if (op === "report") {
       const id = idOf(b.message_id), reason = clean(b.reason, 300);

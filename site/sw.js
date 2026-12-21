@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-rep114";
+var V = "medixa-tg115";
 var SHELL = [
   "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
@@ -10,8 +10,8 @@ var SHELL = [
   "chat.html",
   "course.html",
   "css/ai-modal.css?v=ai121",
-  "css/chat.css?v=chat110",
-  "css/dm.css?v=dm23",
+  "css/chat.css?v=tg24",
+  "css/dm.css?v=tg24",
   "css/exams.css?v=ex96",
   "css/fonts.css?v=fnt102",
   "css/grades.css?v=del2",
@@ -46,14 +46,14 @@ var SHELL = [
   "js/anki-scheduler.js",
   "js/app.js?v=del101",
   "js/auth.js?v=av110",
-  "js/chat.js?v=chat99",
+  "js/chat.js?v=tg24",
   "js/delete-account.js?v=del2",
-  "js/dm.js?v=dm23",
+  "js/dm.js?v=tg24",
   "js/exams-home.js?v=lz105",
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
   "js/home.js?v=step58",
-  "js/i18n.js?v=rep23",
+  "js/i18n.js?v=tg24",
   "js/login-i18n.js?v=pw5",
   "js/login-i18n.js?v=sa113",
   "js/login.js?v=pw5",
