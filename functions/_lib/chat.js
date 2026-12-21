@@ -2,6 +2,7 @@
 // الطالب يرى غرفة كورسه فقط (ms.sem)، وممثل الكورس غرفة كورسه، والمشرف الغرف كلها. أي غرفة أخرى ← 403.
 // المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID | &before=ID (GET) · seenby?message_id=ID (GET) · send · report · delete · mute · read (POST).
 // السجل (2026-12-21): before=ID يعيد 50 رسالة أقدم (older=true إن بقي أقدم)، وafter=ID يعيد الجديد بالترتيب حتى 100 (more=true إن بقي جديد) فلا تضيع رسائل بين استعلامين.
+// التعديل (0025): edit {message_id, body} لصاحب الرسالة خلال 48 ساعة؛ يبقى سطر الرد/المرفق كما هو، وedited_at يظهر «مُعدَّلة». messages تعيد edited (ما عُدِّل منذ since).
 // الهرمية: المشرف/الممثل يحذف أو يكتم من دوره أدنى فقط (student/uploader < rep < admin)؛ can_mod في كل رسالة للمشرف يخبر الواجهة بما يسمح به الخادم.
 // إيصالات القراءة (0024): read {room, upTo} يحرّك آخر رسالة قرأها العضو للأمام فقط؛ كل رسالة لصاحبها فيها seen = عدد الأعضاء الآخرين الذين قرؤوها (0 ✓ · 1+ ✓✓).
 // الإشراف: rep وadmin يحذفان ويكتمان. الدردشة مفعّلة افتراضياً؛ CHAT_ENABLED=0 يغلقها (404).
@@ -41,6 +42,16 @@ function plainOf(body) {
   }
   return clean(t || title, 80);
 }
+/* سطور [[att]]/[[re]] في أول الرسالة (تبقى عند التعديل) */
+function headOf(body) {
+  let t = String(body || ""), head = "";
+  while (t.startsWith(ATT) || t.startsWith(RE)) {
+    const nl = t.indexOf("\n");
+    if (nl < 0) return head + t + "\n";
+    head += t.slice(0, nl + 1); t = t.slice(nl + 1);
+  }
+  return head;
+}
 /* الكورس المسجَّل في حساب الطالب (ms.sem) أو null */
 async function semesterOf(env, userId) {
   try {
@@ -69,7 +80,7 @@ const shortName = (n) => String(n || "طالب").trim().split(/\s+/).slice(0, 2)
 
 export async function handleChat(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute|read|seenby)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute|read|seenby|edit)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.CHAT_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -86,7 +97,7 @@ export async function handleChat(req, env, opts = {}) {
     for (const r of rows) {
       const sem = Number(String(r.slug).slice(1));
       try {
-        const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM user_data d JOIN users u ON u.id=d.user_id AND u.active=1 WHERE d.k='ms.sem' AND d.v=?").bind(String(sem)).first();
+        const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM user_data d JOIN users u ON u.id=d.user_id AND u.active=1 WHERE d.k='ms.sem' AND CAST(TRIM(d.v, '\"') AS INTEGER)=?").bind(sem).first();
         r.members = c ? c.n : 0;
       } catch { r.members = null; }
     }
@@ -100,10 +111,11 @@ export async function handleChat(req, env, opts = {}) {
     const since = Number(url.searchParams.get("since")) || 0;
     const before = idOf(url.searchParams.get("before"));
     const COLS = "SELECT m.id, m.user_id, COALESCE(NULLIF(a.display_name, ''), m.user_name) AS user_name, m.body, m.created_at, CASE WHEN a.avatar IS NULL THEN 0 ELSE a.updated_at END AS av, " +
-      "CASE WHEN m.user_id=? THEN " + SEEN_SQL + " ELSE NULL END AS seen, u.role AS author_role " +
+      "CASE WHEN m.user_id=? THEN " + SEEN_SQL + " ELSE NULL END AS seen, m.edited_at, u.role AS author_role " +
       "FROM chat_messages m LEFT JOIN user_avatars a ON a.user_id=m.user_id LEFT JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.deleted_at IS NULL ";
     const shape = (rows) => rows.map((x) => {
       if (x.seen == null) delete x.seen;
+      if (x.edited_at == null) delete x.edited_at;
       if (isMod && x.user_id !== user.id) x.can_mod = rankOf(x.author_role) < rankOf(user.role);
       delete x.author_role;
       return x;
@@ -124,6 +136,9 @@ export async function handleChat(req, env, opts = {}) {
     /* المحذوفة منذ آخر استعلام: يزيلها العميل من الشاشة كأنها لم تكن */
     const gone = since ? ((await env.DB.prepare("SELECT id FROM chat_messages WHERE room_id=? AND id>? AND deleted_at>?  LIMIT 100")
       .bind(room, Math.max(after - 1000, 0), since).all()).results || []).map((x) => x.id) : [];
+    /* المعدَّلة منذ آخر استعلام: يحدّث العميل نصها في مكانها */
+    const edited = since ? ((await env.DB.prepare("SELECT id, body, edited_at FROM chat_messages WHERE room_id=? AND edited_at>? AND deleted_at IS NULL ORDER BY edited_at LIMIT 100")
+      .bind(room, since).all()).results || []) : [];
     /* تحديث العلامات: رسائلي القديمة قد تصير ✓✓ بعد أن قرأها غيري (آخر 40 رسالة لي فقط) */
     const ticks = {};
     if (after > 0) {
@@ -134,7 +149,7 @@ export async function handleChat(req, env, opts = {}) {
     const rd = await env.DB.prepare("SELECT last_read FROM chat_reads WHERE room_id=? AND user_id=?").bind(room, user.id).first();
     const lastRead = rd ? rd.last_read : null;
     const unread = rd ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE room_id=? AND id>? AND user_id<>? AND deleted_at IS NULL").bind(room, rd.last_read, user.id).first()) || {}).n || 0 : 0;
-    return json({ ok: true, items: rows, older, more, gone, ticks, lastRead, unread, now: Date.now() });
+    return json({ ok: true, items: rows, older, more, gone, edited, ticks, lastRead, unread, now: Date.now() });
   }
   if (op === "seenby" && req.method === "GET") {
     /* من قرأ رسالتي: لصاحب الرسالة وللمشرف فقط؛ الاسم الظاهر وعلامة الصورة، بلا بريد ولا أرقام */
@@ -188,6 +203,21 @@ export async function handleChat(req, env, opts = {}) {
         if (opts.waitUntil) opts.waitUntil(task); else await task;
       }
       return json({ ok: true, item: { id: Number(r.meta.last_row_id), user_id: user.id, user_name: shortName(user.name), body, created_at: now, deleted_at: null, seen: 0 } }, 201);
+    }
+    if (op === "edit") {
+      /* صاحب الرسالة فقط، خلال 48 ساعة، والنص الجديد غير فارغ. سطور الرد والمرفق تبقى كما هي */
+      const id = idOf(b.message_id), text = clean(b.body, MAX_BODY);
+      if (!id || !text) return fail("bad_request", 400);
+      const msg = await env.DB.prepare("SELECT user_id, room_id, body, created_at, deleted_at FROM chat_messages WHERE id=?").bind(id).first();
+      if (!msg || msg.deleted_at) return fail("not_found", 404);
+      if (!(await roomOk(env, user, msg.room_id))) return fail("forbidden", 403);
+      if (msg.user_id !== user.id || now - msg.created_at > 48 * 3600000) return fail("forbidden", 403);
+      const mute = await env.DB.prepare("SELECT until_at FROM chat_mutes WHERE user_id=?").bind(user.id).first();
+      if (mute && mute.until_at > now) return fail("muted", 403);
+      const body = headOf(msg.body) + text;
+      if (body === msg.body) return json({ ok: true, item: { id, body, edited_at: null } });
+      await env.DB.prepare("UPDATE chat_messages SET body=?, edited_at=? WHERE id=?").bind(body, now, id).run();
+      return json({ ok: true, item: { id, body, edited_at: now } });
     }
     if (op === "read") {
       /* آخر رسالة ظهرت فعلاً على شاشة العضو: تتحرك للأمام فقط ولا تتجاوز آخر رقم في الغرفة */
