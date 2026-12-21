@@ -169,7 +169,7 @@ ok(r.status === 200 && r.body.user.email === "", "register by username");
 r = await pw("/api/auth/login", { login: "sara_01", password: "username-pass1" }, "3.3.3.5");
 ok(r.status === 200, "login by username (case-insensitive)");
 r = await pw("/api/auth/register", { login: "sara_01", name: "Sara2", password: "username-pass1" }, "3.3.3.6");
-ok(r.status === 409, "duplicate username rejected);
+ok(r.status === 409, "duplicate username rejected");
 r = await pw("/api/auth/register", { login: "a b", name: "X", password: "username-pass1" }, "3.3.3.7");
 ok(r.status === 400, "bad username rejected");
 // بريد مطابق لمشرف: لا يصير مشرفاً
