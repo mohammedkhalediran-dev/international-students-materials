@@ -5,9 +5,9 @@
     "reason": "بوت تلغرام لنقل المحاضرات"
   },
   "functions/api/[[path]].js": {
-    "step": "rep23",
-    "sha256": "1a3d0b5fd0bab68495cc8c1006e8f13441d077fd9a316cb8d0935868bbaf1ccc",
-    "reason": "الإبلاغ عن مشكلة (functions/_lib/reports.js)"
+    "step": "ai122",
+    "sha256": "4d81203de7e9fa3038d6fad5335a04ed7aabcc22bf68899f082d31ab9a80b6f0",
+    "reason": "المساعد الأذكى: ذاكرة المحاضرات (functions/_lib/kb.js) تتحدّث بعد الرفع/التعديل/الحذف، وبث الجواب"
   },
   "site/data/courses.js": {
     "step": 68,

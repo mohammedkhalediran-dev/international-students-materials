@@ -294,6 +294,8 @@
 - مختبر التشريح: site/anatomy/assist.js وanatomy.css (?v=ai1)، طبقة MEDIXA فقط.
 - الإصدار i18n.js ?v=ai120 وV = "medixa-ai120". فحوص: tests/assistant_v2_check.mjs (28)، tests/assistant_ui_browser.py (16، يحتاج PDFJS_DIR). baseline-preservation في npm test يفشل قبل هذا التغيير (بصمة functions/api/[[path]].js قديمة).
 
+- (2026-12-21، بطلب محمد: «AI agent يتدرب بنفسه عن المنصة، أقوى وأسرع») ذاكرة المحاضرات functions/_lib/kb.js (D1 FTS5، migrations/0025)، البحث قبل الجواب مع المصادر، والبث SSE. التفاصيل في ASSISTANT.md «الجديد (ai122)». ai-chat.js وai-modal.css وi18n.js ?v=ai122، وV = "medixa-ai122". فحص tests/assistant_kb_check.mjs.
+
 ## ممثل الكورس وعزل الصلاحيات (2026-12-07، بطلب محمد)
 - الممثل (role rep) مسؤول عن كورس واحد يختاره المشرف من admin.html عند تعيين الدور (POST /api/auth/user {id, role:"rep", scope:1..3}). الجدول rep_scopes في migrations/0017_rep_scope.sql (يُطبَّق تلقائياً). ممثل بلا كورس لا يملك أي صلاحية إدارة. تغيير الدور يحذف الكورس.
 - العزل في الخادم (قاعدة D1 واحدة)، والمنطق في functions/_lib/scope.js (repScope، manageSemester، managedSemesters، viewSemester):
