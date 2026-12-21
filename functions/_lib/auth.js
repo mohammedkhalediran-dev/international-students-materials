@@ -172,6 +172,7 @@ async function setPassword(env, userId, pw, now) {
     .bind(userId, salt, hash, PW_ITER, now).run();
 }
 const okEmail = (e) => typeof e === "string" && e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+const okUser = (u) => typeof u === "string" && /^[a-z0-9_.-]{3,30}$/.test(u);
 const okPw = (p) => typeof p === "string" && p.length >= 8 && p.length <= 100;
 const ipOf = (req) => (req.headers.get("cf-connecting-ip") || "").slice(0, 60);
 async function tooMany(env, keys, now) {
@@ -201,20 +202,21 @@ async function finishLogin(env, req, u, now) {
 async function pwRegister(req, env, now) {
   const b = await readJson(req);
   if (!b) return fail("bad_request", 400);
-  const email = String(b.email || "").trim().toLowerCase();
+  const ident = String(b.login || b.email || "").trim().toLowerCase();
+  const isMail = okEmail(ident);
   const name = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 60);
-  if (!okEmail(email)) return fail("bad_email", 400);
+  if (!isMail && !okUser(ident)) return fail("bad_login", 400);
   if (!okPw(b.password)) return fail("weak_password", 400);
   if (name.length < 2) return fail("bad_name", 400);
   const keys = ["r:" + ipOf(req)];
   if (await tooMany(env, keys, now)) return fail("too_many", 429);
   // البريد غير مُتحقَّق منه: لا نسمح بتسجيل بريد يملكه حساب آخر (Google أو كلمة مرور)
-  const exist = await env.DB.prepare("SELECT id FROM users WHERE lower(email) = ? OR google_sub = ?").bind(email, "pw:" + email).first();
+  const exist = await env.DB.prepare("SELECT id FROM users WHERE google_sub = ? OR (? <> '' AND lower(email) = ?)").bind("pw:" + ident, isMail ? ident : "", ident).first();
   if (exist) { await noteFail(env, keys, now); return fail("email_taken", 409); }
   // الدور دائماً student: حساب بريد غير مُتحقَّق لا يصير مشرفاً ولو طابق ADMIN_EMAILS
   const r = await env.DB.prepare("INSERT INTO users (google_sub, email, name, role, active, created_at) VALUES (?, ?, ?, 'student', 1, ?)")
-    .bind("pw:" + email, email, name, now).run();
-  const u = { id: r.meta && r.meta.last_row_id, email, name, role: "student", active: 1 };
+    .bind("pw:" + ident, isMail ? ident : "", name, now).run();
+  const u = { id: r.meta && r.meta.last_row_id, email: isMail ? ident : "", name, role: "student", active: 1 };
   await setPassword(env, u.id, b.password, now);
   await noteFail(env, keys, now); // يحدّ التسجيل الجماعي من عنوان واحد
   return finishLogin(env, req, u, now);
@@ -222,7 +224,7 @@ async function pwRegister(req, env, now) {
 async function pwLogin(req, env, now) {
   const b = await readJson(req);
   if (!b || typeof b.password !== "string") return fail("bad_request", 400);
-  const email = String(b.email || "").trim().toLowerCase();
+  const email = String(b.login || b.email || "").trim().toLowerCase();
   const keys = ["e:" + email, "i:" + ipOf(req)];
   if (await tooMany(env, keys, now)) return fail("too_many", 429);
   const row = await env.DB.prepare("SELECT u.*, c.salt, c.hash, c.iterations FROM users u JOIN password_credentials c ON c.user_id = u.id WHERE u.google_sub = ?")

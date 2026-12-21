@@ -123,8 +123,8 @@
 
   /* ---------- البريد وكلمة المرور ---------- */
   var PWERR = {
-    bad_email: "البريد الإلكتروني غير صالح.", weak_password: "كلمة المرور قصيرة (8 أحرف على الأقل).", bad_name: "اكتب اسمك.",
-    email_taken: "هذا البريد مسجّل مسبقاً. إن كان حسابك عبر Google فاستعمل زر Google.", bad_credentials: "البريد أو كلمة المرور غير صحيحة.",
+    bad_login: "اكتب بريداً صحيحاً أو اسم مستخدم (3 إلى 30 حرفاً إنجليزياً أو أرقاماً).", weak_password: "كلمة المرور قصيرة (8 أحرف على الأقل).", bad_name: "اكتب اسمك.",
+    email_taken: "هذا الاسم أو البريد مسجّل مسبقاً. إن كان حسابك عبر Google فاستعمل زر Google.", bad_credentials: "بيانات الدخول غير صحيحة.",
     too_many: "محاولات كثيرة. حاول بعد ربع ساعة.", disabled: "هذا الحساب موقوف. تواصل معنا."
   };
   var pwForm = $("pwForm"), registering = false;
@@ -139,7 +139,7 @@
   $("pwMode").addEventListener("click", function () { setMode(!registering); say(""); });
   pwForm.addEventListener("submit", function (e) {
     e.preventDefault();
-    var body = { email: $("pwEmail").value.trim(), password: $("pwPass").value };
+    var body = { login: $("pwEmail").value.trim(), password: $("pwPass").value };
     if (registering) body.name = $("pwName").value.trim();
     $("pwGo").disabled = true; say("جارٍ تسجيل الدخول…");
     MSAuth.api("POST", registering ? "auth/register" : "auth/login", body).then(function (r) {
