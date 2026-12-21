@@ -198,5 +198,46 @@ r = await pw("/api/auth/login", { email: "ali@x.com", password: "x" }, "9.9.9.9"
 const ro = await call("POST", "/api/auth/admin/resetpw", { id: uid }, pwCookie);
 ok(ro.status === 401, "non-admin cannot reset");
 
+// ---------- حذف الحساب ----------
+r = await pw("/api/auth/register", { login: "todelete", name: "Del Me", password: "delete-me-123" }, "11.1.1.1");
+const delCookie = r.cookie, delId = r.body.user.id;
+await call("PUT", "/api/sync", { items: { "ms.fav": { v: ["a"], t: Date.now() } } }, delCookie);
+r = await call("GET", "/api/auth/me", null, delCookie);
+ok(r.body.user.method === "password", "me reports method password");
+r = await call("POST", "/api/auth/delete", { confirm: true, password: "wrong" }, delCookie);
+ok(r.status === 401, "delete needs right password");
+r = await call("POST", "/api/auth/delete", { password: "delete-me-123" }, delCookie);
+ok(r.status === 400, "delete needs confirm");
+r = await call("POST", "/api/auth/delete", { confirm: true, password: "delete-me-123" }, delCookie);
+ok(r.status === 200, "delete ok");
+const left = (t, c = "user_id") => env.DB._db.prepare("select count(*) n from " + t + " where " + c + " = ?").get(delId).n;
+ok(env.DB._db.prepare("select count(*) n from users where id = ?").get(delId).n === 0, "user row gone");
+ok(left("sessions") + left("user_data") + left("password_credentials") === 0, "user data gone");
+r = await call("GET", "/api/auth/me", null, delCookie);
+ok(r.status === 401, "session dead after delete");
+r = await pw("/api/auth/login", { login: "todelete", password: "delete-me-123" }, "11.1.1.2");
+ok(r.status === 401, "cannot login after delete");
+r = await pw("/api/auth/register", { login: "todelete", name: "Again", password: "delete-me-123" }, "11.1.1.3");
+ok(r.status === 200, "username reusable after delete");
+r = await call("POST", "/api/auth/delete", { confirm: true }, adm.cookie);
+ok(r.status === 403, "admin cannot self-delete");
+
+// حذف حساب
+const wipe1 = await pw("/api/auth/register", { login: "adminwipe", name: "To Delete", password: "delete-me-123" }, "11.1.1.1");
+const wipeId = wipe1.body.user.id;
+r = await call("POST", "/api/auth/admin/delete", { id: wipeId, confirm: true }, wipe1.cookie);
+ok(r.status === 403 || r.status === 401, "student cannot delete");
+r = await call("POST", "/api/auth/admin/delete", { id: wipeId }, adm.cookie);
+ok(r.status === 400, "delete needs confirm");
+r = await call("POST", "/api/auth/admin/delete", { id: wipeId, confirm: true }, adm.cookie);
+ok(r.status === 200, "admin deletes account");
+ok(!env.DB._db.prepare("select 1 x from users where id = ?").get(wipeId), "user row gone");
+ok(!env.DB._db.prepare("select 1 x from password_credentials where user_id = ?").get(wipeId), "credentials gone");
+r = await pw("/api/auth/login", { login: "adminwipe", password: "delete-me-123" }, "11.1.1.2");
+ok(r.status === 401, "deleted account cannot login");
+const admRow = env.DB._db.prepare("select id from users where email = ?").get("boss@x.com");
+r = await call("POST", "/api/auth/admin/delete", { id: admRow.id, confirm: true }, adm.cookie);
+ok(r.status === 409, "cannot delete admin/self");
+
 console.log(fails ? fails + " failures" : "AUTH API OK");
 process.exit(fails ? 1 : 0);

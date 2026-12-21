@@ -344,6 +344,17 @@
       if (r.status === 200) detail(detailUser.id);
     });
   });
+  $("detailDelete").addEventListener("click", function () {
+    if (!detailUser) return;
+    var w = window.prompt("حذف حساب «" + detailUser.name + "» نهائياً مع كل بياناته (تقدمه وكتابته ورسائله). لا يمكن التراجع.\nاكتب كلمة: حذف", "");
+    if (w === null) return;
+    if (String(w).trim() !== "حذف") { window.alert("لم يُحذف شيء (الكلمة غير مطابقة)."); return; }
+    api("POST", "auth/admin/delete", { id: detailUser.id, confirm: true }).then(function (r) {
+      if (r.status === 200) { window.alert("حُذف الحساب."); location.reload(); return; }
+      var m = { admin_protected: "لا يمكن حذف حساب مشرف.", self_locked: "لا يمكنك حذف حسابك أنت." };
+      window.alert(m[r.data && r.data.error] || "تعذّر الحذف.");
+    });
+  });
   $("detailResetPw").addEventListener("click", function () {
     if (!detailUser || !window.confirm("إنشاء كلمة مرور مؤقتة لـ " + detailUser.name + "؟ (لحسابات البريد وكلمة المرور فقط، وتنتهي كل جلساته.)")) return;
     api("POST", "auth/admin/resetpw", { id: detailUser.id }).then(function (r) {

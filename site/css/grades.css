@@ -84,3 +84,9 @@
 .pf-pub-btns { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .pf-pub-label { font-size: var(--text-sm); color: var(--tt-muted); }
 .pf-pub-status { margin: 0; min-height: 1.4em; font-size: var(--text-sm); color: var(--tt-muted); }
+.pf-danger { margin-top: var(--space-6); padding: var(--space-4); border: 1px solid var(--tt-day-line); border-radius: var(--radius-lg); display: grid; gap: var(--space-3); }
+.pf-danger h2 { margin: 0; font-size: var(--text-lg); color: var(--tt-ink); }
+.pf-danger p { margin: 0; color: var(--tt-muted); font-size: var(--text-sm); }
+.pf-danger input { min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--tt-day-line); border-radius: var(--radius-md); font: inherit; direction: ltr; }
+.pf-danger > div { display: grid; gap: var(--space-2); }
+.pf-danger > div[hidden], .pf-danger input[hidden] { display: none; }

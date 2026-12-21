@@ -11,6 +11,14 @@
   var I18N = (window.I18N = { lang: lang, dir: LANGS[lang], langs: LANGS });
 
   var EN = {
+    "حذف الحساب": "Delete account",
+    "يحذف حسابك وكل بياناتك نهائياً: المفضلة والتقدم وكتابتك على الملفات ورسائلك. لا يمكن التراجع.": "This permanently deletes your account and all your data: favorites, progress, your notes on files and your messages. This cannot be undone.",
+    "حذف حسابي نهائياً": "Delete my account permanently",
+    "كلمة المرور للتأكيد": "Password to confirm",
+    "تأكيد الحذف النهائي": "Confirm permanent deletion",
+    "حساب المشرف لا يُحذف من هنا.": "The admin account cannot be deleted from here.",
+    "كلمة المرور غير صحيحة.": "Incorrect password.",
+    "تعذّر حذف الحساب. حاول مرة أخرى.": "Could not delete the account. Try again.",
     "الدردشة": "Chat",
     "التواصل": "Community",
     "الغرف": "Rooms",

@@ -256,6 +256,70 @@ async function pwAdminReset(req, user, env, now) {
   return json({ ok: true, temp });
 }
 
+
+/* ---------- حذف الحساب نهائياً من طرف صاحبه (بطلب محمد 2026-12-21) ----------
+   يحذف كل ما يخص الحساب. ملف الدرجات الرسمي يبقى للجامعة لكنه يُفكّ عن الحساب. المشرف (ADMIN_EMAILS) لا يحذف نفسه من هنا. */
+async function deleteAccount(req, user, env, now) {
+  const b = await readJson(req);
+  if (!b || b.confirm !== true) return fail("bad_request", 400);
+  if (user.role === "admin") return fail("admin_cannot_delete", 403);
+  const row = await env.DB.prepare("SELECT google_sub FROM users WHERE id = ?").bind(user.id).first();
+  if (!row) return fail("not_found", 404);
+  if (String(row.google_sub).startsWith("pw:")) { // حساب كلمة مرور: نطلبها للتأكيد
+    const c = await env.DB.prepare("SELECT salt, hash, iterations FROM password_credentials WHERE user_id = ?").bind(user.id).first();
+    const got = await pwHash(String(b.password || "").slice(0, 100), c ? c.salt : "00".repeat(16), c ? c.iterations : PW_ITER);
+    if (!c || !sameStr(got, c.hash)) return fail("bad_credentials", 401);
+  }
+  const id = user.id;
+  const run = async (sql, ...args) => { try { await env.DB.prepare(sql).bind(...args).run(); } catch { /* الجدول غير موجود في قاعدة قديمة */ } };
+  for (const t of ["sessions", "user_data", "password_credentials", "profiles", "user_avatars", "pdf_notes", "pdf_assets", "user_activity", "ai_quota",
+    "chat_mutes", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
+  await run("DELETE FROM chat_messages WHERE user_id = ?", id);
+  await run("DELETE FROM chat_reports WHERE reporter_id = ?", id);
+  await run("DELETE FROM dm_messages WHERE a_id = ? OR b_id = ?", id, id);
+  await run("DELETE FROM dm_threads WHERE a_id = ? OR b_id = ?", id, id);
+  await run("DELETE FROM dm_reads WHERE peer_id = ?", id);
+  await run("DELETE FROM dm_blocks WHERE blocker_id = ? OR blocked_id = ?", id, id);
+  await run("DELETE FROM dm_reports WHERE reporter_id = ? OR sender_id = ?", id, id);
+  await run("DELETE FROM grade_people WHERE user_id = ? AND name = ''", id);
+  await run("UPDATE grade_people SET user_id = NULL, linked_at = NULL WHERE user_id = ?", id);
+  await run("DELETE FROM audit_log WHERE (actor_id = ? OR target_id = ?) AND action IN ('user_login', 'user_logout')", id, id);
+  await run("UPDATE audit_log SET actor_name = 'حساب محذوف' WHERE actor_id = ?", id);
+  await run("UPDATE audit_log SET target_name = 'حساب محذوف' WHERE target_id = ?", id);
+  await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
+  return json({ ok: true }, 200, { "set-cookie": cookieHeader("", req, 0) });
+}
+
+
+/* المشرف: حذف حساب نهائياً مع كل بياناته (لا يُحذف المشرفون ولا حسابك). الدرجات المرفوعة تبقى لكن يُفك ربطها بالحساب. */
+const WIPE = [
+  ["sessions", "user_id"], ["user_data", "user_id"], ["push_subs", "user_id"], ["password_credentials", "user_id"],
+  ["profiles", "user_id"], ["pdf_notes", "user_id"], ["pdf_assets", "user_id"], ["user_activity", "user_id"], ["ai_quota", "user_id"],
+  ["chat_messages", "user_id"], ["chat_reports", "reporter_id"], ["chat_mutes", "user_id"], ["user_avatars", "user_id"],
+  ["dm_messages", "a_id"], ["dm_messages", "b_id"], ["dm_threads", "a_id"], ["dm_threads", "b_id"],
+  ["dm_reads", "user_id"], ["dm_reads", "peer_id"], ["dm_blocks", "blocker_id"], ["dm_blocks", "blocked_id"],
+  ["dm_reports", "reporter_id"], ["dm_reports", "sender_id"], ["anatomy_progress", "user_id"], ["rep_scopes", "user_id"], ["grade_attempts", "user_id"]
+];
+async function adminDeleteAccount(req, user, env, now) {
+  const b = await readJson(req);
+  const id = b && Number(b.id);
+  if (!id || b.confirm !== true) return fail("bad_request", 400);
+  if (id === user.id) return fail("self_locked", 409);
+  const t = await env.DB.prepare("SELECT id, name, role FROM users WHERE id = ?").bind(id).first();
+  if (!t) return fail("not_found", 404);
+  if (t.role === "admin") return fail("admin_protected", 409);
+  for (const [tbl, col] of WIPE) {
+    try { await env.DB.prepare("DELETE FROM " + tbl + " WHERE " + col + " = ?").bind(id).run(); } catch { /* جدول غير مطبَّق */ }
+  }
+  try { await env.DB.prepare("UPDATE grade_people SET user_id = NULL WHERE user_id = ?").bind(id).run(); } catch { /* لا شيء */ }
+  await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
+  try {
+    await env.DB.prepare("INSERT INTO audit_log (at, actor_id, actor_name, target_id, target_name, action, detail, result) VALUES (?, ?, ?, ?, ?, 'account_delete', NULL, 'ok')")
+      .bind(now, user.id, String(user.name || "").slice(0, 80), id, String(t.name || "").slice(0, 80)).run();
+  } catch { /* لا شيء */ }
+  return json({ ok: true });
+}
+
 /* حدث في سجل الحساب (يظهر للمشرف في تفاصيل الطالب فقط، لا في السجل العام). قبل 0005 يُتجاهل بلا خطأ. */
 async function userEvent(env, u, action, now) {
   try {
@@ -427,10 +491,16 @@ export async function handleAuth(req, env, opts = {}) {
   if (p === "/api/auth/logout" && req.method === "POST") return logout(req, env);
 
   const user = await currentUser(req, env, now);
-  if (p === "/api/auth/me" && req.method === "GET") return user ? json({ ok: true, user: publicUser(user) }) : fail("unauthorized", 401);
+  if (p === "/api/auth/me" && req.method === "GET") {
+    if (!user) return fail("unauthorized", 401);
+    let method = "google";
+    try { const g = await env.DB.prepare("SELECT google_sub FROM users WHERE id = ?").bind(user.id).first(); if (g && String(g.google_sub).startsWith("pw:")) method = "password"; } catch { /* لا شيء */ }
+    return json({ ok: true, user: { ...publicUser(user), method } });
+  }
   if (!user) return fail("unauthorized", 401);
 
   if (p === "/api/auth/ping" && req.method === "POST") return ping(req, user, env, now);
+  if (p === "/api/auth/delete" && req.method === "POST") return deleteAccount(req, user, env, now);
   if (p === "/api/sync" && req.method === "GET") return syncGet(user, env);
   if (p === "/api/sync" && req.method === "PUT") return syncPut(req, user, env);
 
@@ -446,6 +516,7 @@ export async function handleAuth(req, env, opts = {}) {
   }
   if (user.role !== "admin") return fail("forbidden", 403); // كل ما بعده للمشرف فقط (قراءة وتعديل)
   if (p === "/api/auth/users" && req.method === "GET") return adminUsers(env);
+  if (p === "/api/auth/admin/delete" && req.method === "POST") return adminDeleteAccount(req, user, env, now);
   if (p === "/api/auth/admin/resetpw" && req.method === "POST") return pwAdminReset(req, user, env, now);
   const res = await handleAdmin(req, env, user, p, opts);
   return res || fail("not_found", 404);
