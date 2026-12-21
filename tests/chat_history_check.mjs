@@ -73,4 +73,9 @@ ok((await call(5, "/api/chat/delete", { message_id: adminMsg })).s === 200, "ا�
 ok((await call(2, "/api/chat/report", { message_id: all[0], reason: "سبب" })).s === 404, "لا بلاغ على رسالة محذوفة");
 ok((await call(2, "/api/chat/report", { message_id: all[2], reason: "سبب" })).s === 200, "البلاغ العادي يعمل");
 
+// ---- عدد الأعضاء تحت اسم الغرفة: طلاب الكورس النشطون (1،2،5،7 اختاروا الكورس 3)
+const rooms = await call(1, "/api/chat/rooms");
+ok(rooms.j.items.length === 1 && rooms.j.items[0].members === 4, "rooms: members = عدد من اختاروا الكورس");
+ok(!JSON.stringify(rooms.j).includes("@mail.test"), "rooms بلا بريد");
+
 console.log("CHAT HISTORY OK: " + n + " checks");
