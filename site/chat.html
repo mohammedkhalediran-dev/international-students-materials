@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Medixa">
   <link rel="stylesheet" href="css/style.css?v=sa113"><link rel="stylesheet" href="css/report.css?v=rep23">
-  <link rel="stylesheet" href="css/chat.css?v=tg26">
+  <link rel="stylesheet" href="css/chat.css?v=tg29">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
@@ -75,8 +75,12 @@
       <form class="chat-form" id="form" autocomplete="off" hidden>
         <button class="chat-attach" type="button" id="attachBtn" aria-label="إرفاق" aria-haspopup="dialog"></button>
         <label class="visually-hidden" for="msg">اكتب رسالتك</label>
-        <textarea class="field chat-input" id="msg" rows="1" maxlength="1000" placeholder="اكتب رسالتك"></textarea>
-        <button class="chat-send" type="submit" id="send" aria-label="إرسال" hidden></button>
+        <div class="chat-emoji" id="emojiPanel" role="group" aria-label="إيموجي" hidden></div>
+        <div class="chat-field">
+          <textarea class="field chat-input" id="msg" rows="1" maxlength="1000" placeholder="اكتب رسالتك"></textarea>
+          <button class="chat-emoji-btn" type="button" id="emojiBtn" aria-label="إيموجي"></button>
+        </div>
+        <button class="chat-send is-empty" type="submit" id="send" aria-label="إرسال"></button>
       </form>
     </div>
   </main>
@@ -109,9 +113,9 @@
 
   <script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script>
   <script src="api/uploads.js"></script>
-  <script src="js/i18n.js?v=tg26"></script>
+  <script src="js/i18n.js?v=tg29"></script>
   <script src="js/app.js?v=del101"></script><script src="js/auth.js?v=av110"></script>
   <script src="js/nav.js?v=rep23"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/my-course.js?v=step58"></script>
-  <script src="js/chat.js?v=tg26"></script>
+  <script src="js/chat.js?v=tg29"></script>
 </body>
 </html>
