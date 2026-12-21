@@ -244,16 +244,23 @@ async function pwAdminReset(req, user, env, now) {
   const t = await env.DB.prepare("SELECT id, name, google_sub FROM users WHERE id = ?").bind(id).first();
   if (!t) return fail("not_found", 404);
   if (!String(t.google_sub).startsWith("pw:")) return fail("not_password_account", 400);
-  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
-  const temp = [...bytes].map((x) => alphabet[x % alphabet.length]).join("");
+  let temp;
+  if (b.password !== undefined && b.password !== "") { // المشرف يختار الكلمة بنفسه
+    if (!okPw(b.password)) return fail("weak_password", 400);
+    temp = b.password;
+  } else {
+    const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+    const bytes = crypto.getRandomValues(new Uint8Array(10));
+    temp = [...bytes].map((x) => alphabet[x % alphabet.length]).join("");
+  }
   await setPassword(env, id, temp, now);
   await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  try { await env.DB.prepare("DELETE FROM pw_attempts WHERE k = ?").bind("e:" + String(t.google_sub).slice(3)).run(); } catch { /* لا شيء */ }
   try {
     await env.DB.prepare("INSERT INTO audit_log (at, actor_id, actor_name, target_id, target_name, action, detail, result) VALUES (?, ?, ?, ?, ?, 'pw_reset', NULL, 'ok')")
       .bind(now, user.id, String(user.name || "").slice(0, 80), id, String(t.name || "").slice(0, 80)).run();
   } catch { /* لا شيء */ }
-  return json({ ok: true, temp });
+  return json({ ok: true, temp, login: String(t.google_sub).slice(3) });
 }
 
 

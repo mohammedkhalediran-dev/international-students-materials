@@ -135,6 +135,11 @@
     $("pwGo").textContent = T(reg ? "إنشاء حساب" : "دخول");
     $("pwMode").textContent = T(reg ? "لديك حساب؟ سجّل الدخول" : "ليس لديك حساب؟ أنشئ حساباً");
   }
+  $("pwShow").addEventListener("click", function () {
+    var f = $("pwPass"), show = f.type === "password";
+    f.type = show ? "text" : "password";
+    this.textContent = T(show ? "إخفاء" : "إظهار");
+  });
   $("pwToggle").addEventListener("click", function () { pwForm.hidden = !pwForm.hidden; if (!pwForm.hidden) $("pwEmail").focus(); });
   $("pwMode").addEventListener("click", function () { setMode(!registering); say(""); });
   pwForm.addEventListener("submit", function (e) {

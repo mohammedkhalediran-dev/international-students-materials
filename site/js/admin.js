@@ -148,7 +148,7 @@
     $("rows").innerHTML = rows.map(function (u) {
       var self = u.id === list.me, r = ROLES[u.role] || ROLES.student;
       var lockStatus = self ? "حسابك أنت محمي من الإيقاف هنا" : (u.role === "admin" && u.active && list.activeAdmins <= 1 ? "آخر مشرف فعّال محمي" : "");
-      return '<tr><td class="c-person"><button type="button" class="person personbtn" data-action="detail" data-id="' + u.id + '"><span class="avatar ' + r.color + '">' + esc(initials(u.name)) + "</span><span><strong>" + esc(u.name) + (self ? ' <span class="you">(أنت)</span>' : "") + '</strong><span class="email">' + (u.fullName && u.fullName !== u.name ? esc(u.fullName) + (u.email ? " · " : "") : "") + esc(u.email || "") + "</span></span></button></td>" +
+      return '<tr><td class="c-person"><button type="button" class="person personbtn" data-action="detail" data-id="' + u.id + '"><span class="avatar ' + r.color + '">' + esc(initials(u.name)) + "</span><span><strong>" + esc(u.name) + (self ? ' <span class="you">(أنت)</span>' : "") + '</strong><span class="email">' + (u.pw ? '<span class="pwtag">كلمة مرور</span> ' : "") + (u.fullName && u.fullName !== u.name ? esc(u.fullName) + (u.email ? " · " : "") : "") + esc(u.email || "") + "</span></span></button></td>" +
         '<td class="c-last">' + ago(u.lastActive || u.lastLogin) + "</td>" +
         '<td class="hourscol"><span class="num">' + hrs(u.siteSec) + "</span>" + (u.studySec ? ' <small class="muted">· ' + hrs(u.studySec) + " دراسة</small>" : "") + "</td>" +
         '<td class="stagecol"><span class="muted">' + esc(u.semester ? SEM[u.semester] : "غير محدد") + "</span></td>" +
@@ -254,7 +254,7 @@
         return;
       }
       var over = kv([
-        ["البريد الإلكتروني", '<bdi class="ltr num">' + esc(u.email) + "</bdi>"],
+        [String(u.email || "").charAt(0) === "@" ? "اسم المستخدم" : "البريد الإلكتروني", '<bdi class="ltr num">' + esc(u.email) + "</bdi>"],
         ["رمز الطالب", '<bdi class="ltr num">' + esc(u.studentCode || "") + "</bdi>"],
         ["الاسم الكامل (الملف الشخصي)", u.fullName ? esc(u.fullName) : '<span class="muted">لم يكمله</span>'],
         ["الدور", roleBadge(u.role)], ["الحالة", statusBadge(u)],
@@ -356,10 +356,15 @@
     });
   });
   $("detailResetPw").addEventListener("click", function () {
-    if (!detailUser || !window.confirm("إنشاء كلمة مرور مؤقتة لـ " + detailUser.name + "؟ (لحسابات البريد وكلمة المرور فقط، وتنتهي كل جلساته.)")) return;
-    api("POST", "auth/admin/resetpw", { id: detailUser.id }).then(function (r) {
-      if (r.status === 200) window.prompt("كلمة المرور المؤقتة (أرسلها له بنفسك، لن تظهر مرة أخرى):", r.data.temp);
-      else window.alert(r.data && r.data.error === "not_password_account" ? "هذا الحساب يدخل بـ Google وليس له كلمة مرور." : "تعذّرت العملية.");
+    if (!detailUser) return;
+    if (!detailUser.pw) { window.alert("هذا الحساب يدخل بـ Google وليس له كلمة مرور."); return; }
+    var pw = window.prompt("كلمة المرور الجديدة لـ " + detailUser.name + " (8 أحرف فأكثر).\nاتركها فارغة لتوليد كلمة عشوائية.", "");
+    if (pw === null) return;
+    pw = String(pw).trim();
+    if (pw && pw.length < 8) { window.alert("كلمة المرور قصيرة: 8 أحرف على الأقل."); return; }
+    api("POST", "auth/admin/resetpw", { id: detailUser.id, password: pw }).then(function (r) {
+      if (r.status === 200) window.alert("تم.\n\nاسم الدخول: " + r.data.login + "\nكلمة المرور: " + r.data.temp + "\n\nأُنهيت جلساته القديمة وأُزيل قفل المحاولات.");
+      else window.alert(r.data && r.data.error === "weak_password" ? "كلمة المرور قصيرة: 8 أحرف على الأقل." : "تعذّرت العملية.");
     });
   });
   $("detailEdit").addEventListener("click", function () { var id = detailId; $("detail").close(); if (id) edit(id, document.querySelector('[data-action="edit"][data-id="' + id + '"]')); });

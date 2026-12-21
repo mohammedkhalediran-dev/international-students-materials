@@ -239,5 +239,17 @@ const admRow = env.DB._db.prepare("select id from users where email = ?").get("b
 r = await call("POST", "/api/auth/admin/delete", { id: admRow.id, confirm: true }, adm.cookie);
 ok(r.status === 409, "cannot delete admin/self");
 
+// المشرف يختار كلمة المرور + اسم المستخدم يظهر في القائمة
+const chosen = await pw("/api/auth/register", { login: "chooseme", name: "Choose Me", password: "first-pass-1" }, "12.1.1.1");
+r = await call("POST", "/api/auth/admin/resetpw", { id: chosen.body.user.id, password: "short" }, adm.cookie);
+ok(r.status === 400, "admin chosen password too short");
+r = await call("POST", "/api/auth/admin/resetpw", { id: chosen.body.user.id, password: "Chosen-Pass-9" }, adm.cookie);
+ok(r.status === 200 && r.body.temp === "Chosen-Pass-9" && r.body.login === "chooseme", "admin sets chosen password");
+r = await pw("/api/auth/login", { login: "chooseme", password: "Chosen-Pass-9" }, "12.1.1.2");
+ok(r.status === 200, "login with admin-chosen password");
+r = await call("GET", "/api/auth/admin/users", null, adm.cookie);
+const row = r.body.users && r.body.users.find((u) => u.id === chosen.body.user.id);
+ok(row && row.email === "@chooseme" && row.pw === true, "admin list shows username " + JSON.stringify(row && { e: row.email, pw: row.pw }));
+
 console.log(fails ? fails + " failures" : "AUTH API OK");
 process.exit(fails ? 1 : 0);

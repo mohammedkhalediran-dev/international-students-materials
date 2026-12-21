@@ -318,3 +318,4 @@ textarea.field { resize: vertical; min-height: 84px; }
 
 /* ممثل الكورس: نسخة محصورة بكورسه (الخادم يفرض العزل؛ هذا إخفاء للواجهة فقط) */
 .rep-mode .adm-only, .rep-mode [data-action="edit"], .rep-mode [data-action="status"] { display: none !important; }
+.pwtag{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;background:#eef3ff;color:#2a4cc0;margin-inline-end:4px}

@@ -73,3 +73,6 @@ html[lang=en] .contact{direction:ltr}
 #pwForm .pw-go{border-radius:14px;font-weight:800;font-size:16px}
 #pwForm .pw-link{font-weight:700}
 .actions #pwToggle{margin-bottom:8px}
+#pwForm .pw-wrap{position:relative}
+#pwForm .pw-wrap input{padding-right:84px}
+#pwForm .pw-eye{position:absolute;top:8px;right:8px;width:auto;min-height:38px;margin:0;padding:0 12px;display:block;grid-template-columns:none;border:1px solid #d4e0ef;border-radius:10px;background:#f3f8ff;color:#0869f8;font:700 13px Cairo,Tahoma,sans-serif}

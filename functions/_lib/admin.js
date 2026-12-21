@@ -40,7 +40,7 @@ export function norm(s) {
 
 /* ---------- قراءة الحسابات (مع بدائل قبل تطبيق migrations/0005) ---------- */
 async function allUsers(env) {
-  const base = "SELECT u.id, u.email, u.name, u.role, u.active, u.created_at, " +
+  const base = "SELECT u.id, u.email, u.google_sub, u.name, u.role, u.active, u.created_at, " +
     "(SELECT MAX(expires_at) FROM sessions s WHERE s.user_id = u.id) AS last_exp, " +
     "(SELECT v FROM user_data d WHERE d.user_id = u.id AND d.k = 'ms.sem') AS sem_v";
   const act = ", (SELECT COALESCE(SUM(site_s), 0) FROM user_activity a WHERE a.user_id = u.id) AS site_s, (SELECT COALESCE(SUM(study_s), 0) FROM user_activity a WHERE a.user_id = u.id) AS study_s, " +
@@ -76,7 +76,8 @@ function shape(r) {
   const fromSession = r.last_exp ? r.last_exp - SESSION_MS : null;
   const last = Math.max(r.last_login_at || 0, fromSession || 0) || null;
   const lastActive = Math.max(last || 0, r.act_at || 0, r.synced_at || 0) || null;
-  return { id: r.id, name: r.name, email: r.email, role: ROLES_ALL.includes(r.role) ? r.role : "student", active: !!r.active, created: r.created_at, lastLogin: last, semester: sem, devices: Number(r.push) || 0, fullName: r.full_name || null, siteSec: Number(r.site_s) || 0, studySec: Number(r.study_s) || 0, lastActive };
+  const pwSub = String(r.google_sub || "").startsWith("pw:");
+  return { id: r.id, name: r.name, email: r.email || (pwSub ? "@" + String(r.google_sub).slice(3) : ""), pw: pwSub, role: ROLES_ALL.includes(r.role) ? r.role : "student", active: !!r.active, created: r.created_at, lastLogin: last, semester: sem, devices: Number(r.push) || 0, fullName: r.full_name || null, siteSec: Number(r.site_s) || 0, studySec: Number(r.study_s) || 0, lastActive };
 }
 export function filterUsers(list, q) {
   const text = norm(q.get("q"));
