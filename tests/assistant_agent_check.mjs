@@ -7,7 +7,7 @@ import { syncKb, rerank } from "../functions/_lib/kb.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0013_ai_chat", "0025_assistant_kb", "0026_ai_conversations"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
 DB._db.prepare("INSERT INTO user_data(user_id,k,v,t) VALUES(1,'ms.sem','3',1)").run();
 const U1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", U2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const texts = {

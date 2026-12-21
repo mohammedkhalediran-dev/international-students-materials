@@ -296,7 +296,7 @@
 
 - (2026-12-21، بطلب محمد: «AI agent يتدرب بنفسه عن المنصة، أقوى وأسرع») ذاكرة المحاضرات functions/_lib/kb.js (D1 FTS5، migrations/0025)، البحث قبل الجواب مع المصادر، والبث SSE. التفاصيل في ASSISTANT.md «الجديد (ai122)». ai-chat.js وai-modal.css وi18n.js ?v=ai122، وV = "medixa-ai122". فحص tests/assistant_kb_check.mjs.
 
-- (2026-12-21، بطلب محمد: «بقوة كلود كود») الوكيل functions/_lib/agent.js (أدوات بحث/قراءة/قائمة/اختبار، 4 خطوات)، ترتيب bge-reranker، ذاكرة المحادثات migrations/0026 (تُحذف مع الحساب في auth.js)، وواجهة الخطوات والإيقاف والمحادثات. ASSISTANT.md «الوكيل (ai123)». ai-chat.js وai-modal.css وi18n.js ?v=ai123، وV = "medixa-ai123". فحص tests/assistant_agent_check.mjs.
+- (2026-12-21، بطلب محمد: «بقوة كلود كود») الوكيل functions/_lib/agent.js (أدوات بحث/قراءة/قائمة/اختبار، 4 خطوات)، ترتيب bge-reranker، ذاكرة المحادثات migrations/0027 (تُحذف مع الحساب في auth.js)، وواجهة الخطوات والإيقاف والمحادثات. ASSISTANT.md «الوكيل (ai123)». ai-chat.js وai-modal.css وi18n.js ?v=ai123، وV = "medixa-ai123". فحص tests/assistant_agent_check.mjs.
 
 ## ممثل الكورس وعزل الصلاحيات (2026-12-07، بطلب محمد)
 - الممثل (role rep) مسؤول عن كورس واحد يختاره المشرف من admin.html عند تعيين الدور (POST /api/auth/user {id, role:"rep", scope:1..3}). الجدول rep_scopes في migrations/0017_rep_scope.sql (يُطبَّق تلقائياً). ممثل بلا كورس لا يملك أي صلاحية إدارة. تغيير الدور يحذف الكورس.
