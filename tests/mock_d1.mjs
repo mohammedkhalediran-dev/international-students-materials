@@ -26,5 +26,7 @@ export function createMockD1({ without = [] } = {}) {
     async all() { return { results: db.prepare(sql).all(...args) }; },
     async run() { const r = db.prepare(sql).run(...args); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } }; }
   });
-  return { prepare: (sql) => stmt(sql), async batch(list) { for (const s of list) await s.run(); }, _db: db };
+  /* ترحيل يعدّل جداول قد لا تكون في هذا الفحص (مثل 0025): كل جملة وحدها وتُتجاهل الجداول الغائبة */
+  const applyLoose = (name) => { for (const st of readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8").split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").split(";")) { if (st.trim()) try { db.exec(st); } catch { /* جدول غير موجود هنا */ } } };
+  return { prepare: (sql) => stmt(sql), async batch(list) { for (const s of list) await s.run(); }, _db: db, applyLoose };
 }
