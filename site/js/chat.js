@@ -709,7 +709,7 @@
       }
     });
   });
-  $("msg").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; sendBtnState(); });
+  $("msg").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; this.style.overflowY = this.scrollHeight > 140 ? "auto" : "hidden"; sendBtnState(); });
   $("msg").addEventListener("keydown", function (e) {
     /* الكمبيوتر: Enter يرسل (Shift+Enter سطر جديد). اللمس: Enter سطر جديد والإرسال بالزر */
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !COARSE) { e.preventDefault(); if (this.value.trim() || pend) $("form").requestSubmit(); }

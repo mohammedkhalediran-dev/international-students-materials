@@ -192,7 +192,7 @@
 .chat-send { flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius-pill); background: var(--tg-accent); color: #fff; cursor: pointer; display: grid; place-items: center; transition: transform .15s, background .2s; }
 .chat-send.is-empty { background: var(--color-surface-alt); color: var(--color-muted); }
 .chat-field { position: relative; flex: 1; min-width: 0; display: flex; }
-.chat-field .chat-input { padding-inline-end: 44px; }
+.chat-field .chat-input { padding-inline-end: 44px; overflow-y: hidden; scrollbar-width: thin; }
 .chat-emoji-btn { position: absolute; inset-inline-end: 4px; bottom: 4px; width: 32px; height: 32px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-muted); cursor: pointer; display: grid; place-items: center; }
 .chat-emoji-btn::before { content: ""; width: 24px; height: 24px; background: currentColor; -webkit-mask: var(--sm) center / contain no-repeat; mask: var(--sm) center / contain no-repeat; --sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8.5 14.5a4.5 4.5 0 0 0 7 0'/%3E%3Cpath d='M9 9.5h.01M15 9.5h.01' stroke-width='2.6'/%3E%3C/svg%3E"); }
 .chat-emoji-btn:hover { color: var(--tg-accent); }

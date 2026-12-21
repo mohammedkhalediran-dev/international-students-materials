@@ -359,7 +359,7 @@
   }
 
   /* ---------- حقل الكتابة ---------- */
-  function grow() { var x = $("msg"); x.style.height = "auto"; x.style.height = Math.min(x.scrollHeight, 140) + "px"; $("send").classList.toggle("is-empty", !x.value.trim()); }
+  function grow() { var x = $("msg"); x.style.height = "auto"; x.style.height = Math.min(x.scrollHeight, 140) + "px"; x.style.overflowY = x.scrollHeight > 140 ? "auto" : "hidden"; $("send").classList.toggle("is-empty", !x.value.trim()); }
   /* الرد والتعديل: شريط فوق حقل الكتابة كتلغرام (✕ يلغيه) */
   var replyTo = null, editing = null;
   function paintBar() {
