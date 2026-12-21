@@ -389,6 +389,7 @@
   function startReply(r) { if (editing) { editing = null; $("msg").value = ""; } replyTo = r; paintPending(); $("msg").focus(); }
   function paintPending() {
     var box = $("pending"); box.textContent = ""; box.hidden = !pend && !replyTo && !editing;
+    $("send").classList.toggle("is-edit", !!editing); $("send").setAttribute("aria-label", I18N_t(editing ? "حفظ التعديل" : "إرسال"));
     if (editing) {
       var eb = el("div", "chat-pending-row chat-replying is-edit");
       var eq = el("span", "chat-quote is-static"); eq.appendChild(el("strong", "", "تعديل الرسالة"));

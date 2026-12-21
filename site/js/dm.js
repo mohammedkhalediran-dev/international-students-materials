@@ -364,6 +364,7 @@
   var replyTo = null, editing = null;
   function paintBar() {
     var bar = $("dmBar"); bar.textContent = ""; bar.hidden = !replyTo && !editing;
+    $("send").classList.toggle("is-edit", !!editing); $("send").setAttribute("aria-label", t(editing ? "حفظ التعديل" : "إرسال"));
     if (bar.hidden) return;
     var ic = el("span", "dm-bar-ico" + (editing ? " is-edit" : "")); ic.setAttribute("aria-hidden", "true"); bar.appendChild(ic);
     var q = el("span", "dm-bar-txt");

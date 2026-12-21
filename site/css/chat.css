@@ -190,6 +190,7 @@
 .chat-form[hidden] { display: none; }
 .chat-input { flex: 1; min-height: 40px; max-height: 140px; resize: none; border-radius: 20px; padding: 9px var(--space-4); line-height: 1.4; font-size: 1rem; background: var(--color-surface-alt); border: 1px solid var(--color-border); }
 .chat-send { flex: none; width: 40px; height: 40px; border: 0; border-radius: var(--radius-pill); background: var(--tg-accent); color: #fff; cursor: pointer; display: grid; place-items: center; transition: transform .15s, background .2s; }
+.chat-send.is-edit::before { --send-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); transform: none !important; }
 .chat-send.is-empty { background: var(--color-surface-alt); color: var(--color-muted); }
 .chat-field { position: relative; flex: 1; min-width: 0; display: flex; }
 .chat-field .chat-input { padding-inline-end: 44px; overflow-y: hidden; scrollbar-width: thin; }
@@ -219,7 +220,12 @@
   .chat-back { display: grid; }
   .chat-form { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 640px) { .chat-msg { max-width: 88%; } }
+@media (max-width: 640px) {
+  .chat-msg { max-width: 88%; }
+  /* الهاتف: شريط المجموعة وحده كتلغرام (زر الرجوع فيه يعيد إلى الرئيسية) */
+  .chat-page .site-header { display: none; }
+  .chat-shell { height: 100vh; height: 100dvh; }
+}
 @keyframes chat-in { from { opacity: 0; transform: translateY(10px) scale(.94); } }
 @keyframes chat-menu { from { opacity: 0; transform: scale(.92); } }
 @keyframes chat-send-in { from { opacity: 0; transform: scale(.5) rotate(-30deg); } }
