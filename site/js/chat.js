@@ -8,6 +8,7 @@
   var room = null, last = 0, me = null, timer = null, seen = {}, since = 0, pend = null;
   var items = [];                  // [{id, m, node, mine, tmp, cont, dayNode, divNode, st}] بترتيب الظهور
   var lastRead = null, srvUnread = 0, divId = 0, readAck = 0, readMark = 0, vis = {}, readTimer = null, pollTimer = null, tmpN = 0, fresh = true, busy = false;
+  var hasOlder = false, loadingOlder = false, olderBox = null; // السجل الأقدم: يُحمَّل عند التمرير للأعلى (50 رسالة كل مرة)
   var ERR = { muted: "أنت مكتوم مؤقتاً.", slow_down: "تمهّل قليلاً قبل الرسالة التالية.", unauthorized: "سجّل الدخول للمشاركة في الدردشة.", not_found: "الدردشة غير مفعّلة بعد." };
   var COARSE = window.matchMedia && matchMedia("(pointer: coarse)").matches;
 
@@ -183,10 +184,11 @@
       var why = window.prompt(I18N_t("اكتب سبب البلاغ"));
       if (why) api("POST", "report", { message_id: it.id, reason: why }).then(function (r) { r.status === 200 ? note("تم إرسال البلاغ.") : fail(r); });
     });
-    if (mod && !mine) row("كتم 10 دقائق", function () {
+    if (mod && !mine && it.m.can_mod) row("كتم 10 دقائق", function () {
       api("POST", "mute", { user_id: it.m.user_id, minutes: 10 }).then(function (r) { r.status === 200 ? note("تم الكتم.") : fail(r); });
     });
-    if (mine || mod) row("حذف", function () { api("POST", "delete", { message_id: it.id }).then(function (r) { r.status === 200 ? drop(it.id) : fail(r); }); }, true);
+    var canDel = mine ? (mod || Date.now() - it.m.created_at <= 15 * 60 * 1000) : (mod && it.m.can_mod); // ما يقبله الخادم فقط
+    if (canDel) row("حذف", function () { api("POST", "delete", { message_id: it.id }).then(function (r) { r.status === 200 ? drop(it.id) : fail(r); }); }, true);
     if (window.I18N && I18N.apply) try { I18N.apply(c); } catch (e) { /* ترجمة اختيارية */ }
     c.hidden = false; menuFor = it; it.node.classList.add("is-picked");
     var w = c.offsetWidth, h = c.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
@@ -196,7 +198,7 @@
   }
   document.addEventListener("pointerdown", function (e) { if (!$("ctx").hidden && !e.target.closest("#ctx")) closeMenu(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeMenu(); closeSeen(); } });
-  $("log").addEventListener("scroll", function () { closeMenu(); badgeUpdate(); }, { passive: true });
+  $("log").addEventListener("scroll", function () { closeMenu(); badgeUpdate(); if ($("log").scrollTop < 240) loadOlder(); }, { passive: true });
   window.addEventListener("resize", closeMenu);
 
   function gestures(box, bub, it) {
@@ -341,9 +343,7 @@
     q.appendChild(el("span", "", r.t || ""));
     q.addEventListener("click", function (e) {
       e.stopPropagation();
-      var n = seen[r.id]; if (!n) return;
-      n.scrollIntoView({ block: "center", behavior: "smooth" });
-      n.classList.add("flash"); setTimeout(function () { n.classList.remove("flash"); }, 1200);
+      jumpTo(Number(r.id), 6);
     });
     return q;
   }
@@ -475,6 +475,54 @@
   $("sheet").addEventListener("click", function (e) { if (e.target === $("sheet")) closeSheet(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("sheet").hidden) closeSheet(); });
 
+  /* ---------- السجل الأقدم: عند الاقتراب من أعلى القائمة، مع تثبيت موضع القراءة ---------- */
+  function olderState(on) {
+    if (!olderBox) return;
+    olderBox.hidden = !on;
+  }
+  function prependMsgs(list) { // list بترتيب تصاعدي
+    var log = $("log"), h0 = log.scrollHeight, t0 = log.scrollTop;
+    var anchor = items[0] ? (items[0].dayNode || items[0].divNode || items[0].node) : null;
+    var add = [];
+    list.forEach(function (m) {
+      if (seen[m.id]) return;
+      var it = { id: m.id, m: m, mine: !!(me && m.user_id === me.id), tmp: false, st: "" };
+      it.node = build(m, it);
+      log.insertBefore(it.node, anchor);
+      seen[m.id] = it.node; add.push(it);
+    });
+    items = add.concat(items);
+    layout();
+    add.forEach(function (it) { if (it.mine) setState(it, it.m.seen > 0 ? "seen" : "sent"); if (io) io.observe(it.node); });
+    log.scrollTop = t0 + (log.scrollHeight - h0);
+  }
+  function loadOlder(done) {
+    var first = items.filter(function (x) { return !x.tmp; })[0];
+    if (!room || !hasOlder || loadingOlder || fresh || !first) { if (done) done(false); return; }
+    loadingOlder = true; olderState(true);
+    var mine = room;
+    api("GET", "messages?room=" + room + "&before=" + first.id).then(function (r) {
+      loadingOlder = false; olderState(false);
+      if (mine !== room) return;
+      if (r.status !== 200) { if (r.status !== 0) fail(r); if (done) done(false); return; }
+      hasOlder = !!r.j.older;
+      prependMsgs(r.j.items || []);
+      if (done) done(true);
+      else if (hasOlder && $("log").scrollHeight <= $("log").clientHeight + 40) loadOlder(); // الشاشة لم تمتلئ بعد
+    });
+  }
+  /* الانتقال إلى رسالة مقتبسة: يحمّل الأقدم حتى يجدها (حد أقصى tries صفحات) */
+  function jumpTo(id, tries) {
+    var n = seen[id];
+    if (n) {
+      n.scrollIntoView({ block: "center", behavior: "smooth" });
+      n.classList.add("flash"); setTimeout(function () { n.classList.remove("flash"); }, 1200);
+      return;
+    }
+    if (!hasOlder || tries <= 0) { note("الرسالة الأصلية غير متاحة."); return; }
+    loadOlder(function (ok) { if (ok) jumpTo(id, tries - 1); });
+  }
+
   /* ---------- الاستعلام: كل 15 ثانية، و5 ثوانٍ ما دامت آخر رسالة لي لم تُقرأ ---------- */
   function applySeen(id, n) { var i = items.findIndex(function (x) { return x.id === id; }); if (i >= 0 && items[i].mine && !items[i].tmp) setState(items[i], n > 0 ? "seen" : "sent"); }
   function waitingRead() {
@@ -495,7 +543,7 @@
       if (r.j.now) since = r.j.now;
       (r.j.gone || []).forEach(function (id) { drop(id); });
       var firstLoad = fresh;
-      if (firstLoad) { lastRead = r.j.lastRead; readAck = lastRead || 0; readMark = readAck; srvUnread = r.j.unread || 0; }
+      if (firstLoad) { lastRead = r.j.lastRead; readAck = lastRead || 0; readMark = readAck; srvUnread = r.j.unread || 0; hasOlder = !!r.j.older; }
       else if (r.j.lastRead != null) { lastRead = Math.max(lastRead || 0, r.j.lastRead); }
       if (firstLoad && lastRead != null && srvUnread > 0) {
         var f = r.j.items.filter(function (m) { return m.id > lastRead && !(me && m.user_id === me.id); })[0];
@@ -516,13 +564,21 @@
         if (dn) $("log").scrollTop = Math.max(0, (dn.divNode || dn.node).offsetTop - 12);
         else toEnd(false);
         badgeUpdate();
+        if (hasOlder && $("log").scrollHeight <= $("log").clientHeight + 40) loadOlder();
       }
-      scheduleRead(); schedule();
+      scheduleRead();
+      if (r.j.more) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 300); } // وصل أكثر من صفحة: أكمل فوراً
+      else schedule();
     });
   }
   function open(id) {
     room = id; last = 0; since = 0; seen = {}; items = []; vis = {}; lastRead = null; readAck = 0; readMark = 0; divId = 0; srvUnread = 0; fresh = true;
-    $("log").textContent = ""; badgeUpdate();
+    hasOlder = false; loadingOlder = false;
+    $("log").textContent = "";
+    olderBox = el("div", "chat-older", "جارٍ تحميل الرسائل الأقدم…"); olderBox.hidden = true; olderBox.setAttribute("role", "status");
+    if (window.I18N && I18N.apply) try { I18N.apply(olderBox); } catch (e) { /* ترجمة اختيارية */ }
+    $("log").appendChild(olderBox);
+    badgeUpdate();
     Array.prototype.forEach.call($("rooms").children, function (b) { b.setAttribute("aria-selected", String(Number(b.dataset.id) === id)); });
     var cur = $("rooms").querySelector("[data-id=\"" + id + "\"]");
     if (cur) { $("roomTitle").textContent = cur.textContent; $("roomAv").textContent = cur.textContent.trim().charAt(0).toUpperCase(); }
