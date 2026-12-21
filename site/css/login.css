@@ -69,3 +69,7 @@ html[lang=en] .contact{direction:ltr}
 #pwForm .pw-go{display:block;grid-template-columns:none;min-height:54px;margin:0;background:#086af5;color:#fff;border:0;justify-content:center;text-align:center}
 #pwForm .pw-go:hover{background:#0758cf}
 #pwForm .pw-link{display:block;grid-template-columns:none;min-height:40px;margin:0;border:0;background:none;color:#0869f8;font-size:13px;text-align:center}
+#pwForm{background:#f3f8ff;border:1px solid #d4e0ef;border-radius:18px;padding:14px;margin:0 0 8px}
+#pwForm .pw-go{border-radius:14px;font-weight:800;font-size:16px}
+#pwForm .pw-link{font-weight:700}
+.actions #pwToggle{margin-bottom:8px}
