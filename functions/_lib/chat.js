@@ -1,6 +1,8 @@
 // functions/_lib/chat.js — الدردشة: غرفة منفصلة لكل كورس (s1/s2/s3) بعزل كامل في الخادم (2026-12-09).
 // الطالب يرى غرفة كورسه فقط (ms.sem)، وممثل الكورس غرفة كورسه، والمشرف الغرف كلها. أي غرفة أخرى ← 403.
-// المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID (GET) · seenby?message_id=ID (GET) · send · report · delete · mute · read (POST).
+// المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID | &before=ID (GET) · seenby?message_id=ID (GET) · send · report · delete · mute · read (POST).
+// السجل (2026-12-21): before=ID يعيد 50 رسالة أقدم (older=true إن بقي أقدم)، وafter=ID يعيد الجديد بالترتيب حتى 100 (more=true إن بقي جديد) فلا تضيع رسائل بين استعلامين.
+// الهرمية: المشرف/الممثل يحذف أو يكتم من دوره أدنى فقط (student/uploader < rep < admin)؛ can_mod في كل رسالة للمشرف يخبر الواجهة بما يسمح به الخادم.
 // إيصالات القراءة (0024): read {room, upTo} يحرّك آخر رسالة قرأها العضو للأمام فقط؛ كل رسالة لصاحبها فيها seen = عدد الأعضاء الآخرين الذين قرؤوها (0 ✓ · 1+ ✓✓).
 // الإشراف: rep وadmin يحذفان ويكتمان. الدردشة مفعّلة افتراضياً؛ CHAT_ENABLED=0 يغلقها (404).
 import { currentUser } from "./auth.js";
@@ -11,6 +13,10 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 });
 const fail = (error, status) => json({ ok: false, error }, status);
 const MOD = ["rep", "admin"];
+const RANK = { student: 0, uploader: 1, rep: 2, admin: 3 };
+const rankOf = (role) => RANK[role] ?? 0;
+const roleOf = async (env, id) => { const r = await env.DB.prepare("SELECT role FROM users WHERE id=?").bind(id).first(); return r ? r.role : null; };
+const PAGE = 60, OLDER = 50, NEWER = 100;
 const MAX_BODY = 1000;
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f‎‏‪-‮]/g, "").trim().slice(0, n);
 const ATT = "[[att]]";
@@ -84,12 +90,29 @@ export async function handleChat(req, env, opts = {}) {
     if (!(await roomOk(env, user, room))) return fail("forbidden", 403);
     const after = Number(url.searchParams.get("after")) || 0;
     const since = Number(url.searchParams.get("since")) || 0;
-    const rows = (await env.DB.prepare(
-      "SELECT m.id, m.user_id, COALESCE(NULLIF(a.display_name, ''), m.user_name) AS user_name, m.body, m.created_at, CASE WHEN a.avatar IS NULL THEN 0 ELSE a.updated_at END AS av, " +
-      "CASE WHEN m.user_id=? THEN " + SEEN_SQL + " ELSE NULL END AS seen " +
-      "FROM chat_messages m LEFT JOIN user_avatars a ON a.user_id=m.user_id WHERE m.room_id=? AND m.id>? AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 60"
-    ).bind(user.id, room, after).all()).results || [];
-    rows.forEach((x) => { if (x.seen == null) delete x.seen; });
+    const before = idOf(url.searchParams.get("before"));
+    const COLS = "SELECT m.id, m.user_id, COALESCE(NULLIF(a.display_name, ''), m.user_name) AS user_name, m.body, m.created_at, CASE WHEN a.avatar IS NULL THEN 0 ELSE a.updated_at END AS av, " +
+      "CASE WHEN m.user_id=? THEN " + SEEN_SQL + " ELSE NULL END AS seen, u.role AS author_role " +
+      "FROM chat_messages m LEFT JOIN user_avatars a ON a.user_id=m.user_id LEFT JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.deleted_at IS NULL ";
+    const shape = (rows) => rows.map((x) => {
+      if (x.seen == null) delete x.seen;
+      if (isMod && x.user_id !== user.id) x.can_mod = rankOf(x.author_role) < rankOf(user.role);
+      delete x.author_role;
+      return x;
+    });
+    if (before) { // رسائل أقدم عند التمرير للأعلى
+      const old = (await env.DB.prepare(COLS + "AND m.id<? ORDER BY m.id DESC LIMIT ?").bind(user.id, room, before, OLDER + 1).all()).results || [];
+      return json({ ok: true, items: shape(old.slice(0, OLDER).reverse()), older: old.length > OLDER });
+    }
+    let rows, older = false, more = false;
+    if (after > 0) { // الجديد بالترتيب: لا قفز فوق رسائل إن وصل أكثر من صفحة بين استعلامين
+      rows = (await env.DB.prepare(COLS + "AND m.id>? ORDER BY m.id ASC LIMIT ?").bind(user.id, room, after, NEWER + 1).all()).results || [];
+      more = rows.length > NEWER; rows = rows.slice(0, NEWER);
+    } else {
+      rows = (await env.DB.prepare(COLS + "ORDER BY m.id DESC LIMIT ?").bind(user.id, room, PAGE + 1).all()).results || [];
+      older = rows.length > PAGE; rows = rows.slice(0, PAGE).reverse();
+    }
+    shape(rows);
     /* المحذوفة منذ آخر استعلام: يزيلها العميل من الشاشة كأنها لم تكن */
     const gone = since ? ((await env.DB.prepare("SELECT id FROM chat_messages WHERE room_id=? AND id>? AND deleted_at>?  LIMIT 100")
       .bind(room, Math.max(after - 1000, 0), since).all()).results || []).map((x) => x.id) : [];
@@ -103,7 +126,7 @@ export async function handleChat(req, env, opts = {}) {
     const rd = await env.DB.prepare("SELECT last_read FROM chat_reads WHERE room_id=? AND user_id=?").bind(room, user.id).first();
     const lastRead = rd ? rd.last_read : null;
     const unread = rd ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE room_id=? AND id>? AND user_id<>? AND deleted_at IS NULL").bind(room, rd.last_read, user.id).first()) || {}).n || 0 : 0;
-    return json({ ok: true, items: rows.reverse(), gone, ticks, lastRead, unread, now: Date.now() });
+    return json({ ok: true, items: rows, older, more, gone, ticks, lastRead, unread, now: Date.now() });
   }
   if (op === "seenby" && req.method === "GET") {
     /* من قرأ رسالتي: لصاحب الرسالة وللمشرف فقط؛ الاسم الظاهر وعلامة الصورة، بلا بريد ولا أرقام */
@@ -175,7 +198,8 @@ export async function handleChat(req, env, opts = {}) {
     if (op === "report") {
       const id = idOf(b.message_id), reason = clean(b.reason, 300);
       if (!id || !reason) return fail("bad_request", 400);
-      const rm = await env.DB.prepare("SELECT room_id FROM chat_messages WHERE id=?").bind(id).first();
+      const rm = await env.DB.prepare("SELECT room_id, deleted_at FROM chat_messages WHERE id=?").bind(id).first();
+      if (rm && rm.deleted_at) return fail("not_found", 404);
       if (!rm || !(await roomOk(env, user, rm.room_id))) return fail("forbidden", 403);
       const rc = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_reports WHERE reporter_id=? AND created_at>?").bind(user.id, now - 86400000).first();
       if (rc && rc.n >= 20) return fail("slow_down", 429);
@@ -188,7 +212,8 @@ export async function handleChat(req, env, opts = {}) {
       const msg = await env.DB.prepare("SELECT user_id, created_at, deleted_at, room_id FROM chat_messages WHERE id=?").bind(id).first();
       if (!msg || msg.deleted_at) return fail("not_found", 404);
       if (!(await roomOk(env, user, msg.room_id))) return fail("forbidden", 403);
-      if (!isMod && !(msg.user_id === user.id && now - msg.created_at <= 15 * 60 * 1000)) return fail("forbidden", 403);
+      if (msg.user_id === user.id) { if (!isMod && now - msg.created_at > 15 * 60 * 1000) return fail("forbidden", 403); }
+      else if (!isMod || rankOf(await roleOf(env, msg.user_id)) >= rankOf(user.role)) return fail("forbidden", 403); // لا يحذف الممثل رسالة المشرف
       await env.DB.prepare("INSERT INTO chat_message_archive(message_id,body,reason,created_at) SELECT id,body,'delete',? FROM chat_messages WHERE id=?").bind(now, id).run();
       await env.DB.prepare("UPDATE chat_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
       return json({ ok: true });
@@ -197,6 +222,7 @@ export async function handleChat(req, env, opts = {}) {
       if (!isMod) return fail("forbidden", 403);
       const target = idOf(b.user_id), mins = Math.min(Math.max(Number(b.minutes) || 0, 0), 60 * 24 * 30);
       if (!target || target === user.id) return fail("bad_request", 400);
+      if (rankOf(await roleOf(env, target)) >= rankOf(user.role)) return fail("forbidden", 403); // الممثل لا يكتم ممثلاً ولا مشرفاً
       if (user.role !== "admin") { // الممثل يكتم طلاب كورسه فقط
         const ts = await semesterOf(env, target);
         if (ts === null || "s" + ts !== (await allowedSlugs(env, user))[0]) return fail("forbidden", 403);
