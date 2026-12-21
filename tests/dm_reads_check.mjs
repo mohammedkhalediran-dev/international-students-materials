@@ -7,7 +7,7 @@ import { handleDm } from "../functions/_lib/dm.js";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
 for (const f of ["0013_ai_chat", "0014_avatar", "0015_dm"]) DB._db.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), "utf8"));
-DB.applyLoose("0025_msg_edit");
+DB.applyLoose("0026_msg_edit");
 for (const [id, role] of [[1, "student"], [2, "student"], [3, "student"], [4, "admin"]]) {
   DB._db.prepare("INSERT INTO users(id,google_sub,email,name,role,active,created_at) VALUES(?,?,?,?,?,1,1)").run(id, "g" + id, `secret${id}@mail.test`, "طالب " + id + " اختبار", role);
 }

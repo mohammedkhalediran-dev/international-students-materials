@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createMockD1 } from "./mock_d1.mjs";
 import { readFileSync } from "node:fs";
-const mk = () => { const d = createMockD1(); d._db.exec(readFileSync(new URL("../migrations/0013_ai_chat.sql", import.meta.url), "utf8")); d._db.exec(readFileSync(new URL("../migrations/0014_avatar.sql", import.meta.url), "utf8")); d._db.exec(readFileSync(new URL("../migrations/0015_dm.sql", import.meta.url), "utf8")); d.applyLoose("0025_msg_edit"); return d; };
+const mk = () => { const d = createMockD1(); d._db.exec(readFileSync(new URL("../migrations/0013_ai_chat.sql", import.meta.url), "utf8")); d._db.exec(readFileSync(new URL("../migrations/0014_avatar.sql", import.meta.url), "utf8")); d._db.exec(readFileSync(new URL("../migrations/0015_dm.sql", import.meta.url), "utf8")); d.applyLoose("0026_msg_edit"); return d; };
 import { handleAssistant } from "../functions/_lib/assistant.js";
 import { handleChat } from "../functions/_lib/chat.js";
 import { handleAvatar } from "../functions/_lib/avatar.js";

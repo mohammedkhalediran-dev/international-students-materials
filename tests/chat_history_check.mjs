@@ -8,7 +8,7 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
 DB._db.exec(readFileSync(new URL("../migrations/0013_ai_chat.sql", import.meta.url), "utf8"));
 DB._db.exec(readFileSync(new URL("../migrations/0014_avatar.sql", import.meta.url), "utf8"));
-DB.applyLoose("0025_msg_edit");
+DB.applyLoose("0026_msg_edit");
 // 1،2 طلاب الكورس 3 · 5 مشرف · 6 ممثل الكورس 3 · 7 ممثل آخر للكورس 3
 const roles = { 1: "student", 2: "student", 5: "admin", 6: "rep", 7: "rep" };
 for (const id of Object.keys(roles)) DB._db.prepare("INSERT INTO users(id,google_sub,email,name,role,active,created_at) VALUES(?,?,?,?,?,1,1)").run(Number(id), "g" + id, "u" + id + "@mail.test", "عضو " + id, roles[id]);
