@@ -344,6 +344,13 @@
       if (r.status === 200) detail(detailUser.id);
     });
   });
+  $("detailResetPw").addEventListener("click", function () {
+    if (!detailUser || !window.confirm("إنشاء كلمة مرور مؤقتة لـ " + detailUser.name + "؟ (لحسابات البريد وكلمة المرور فقط، وتنتهي كل جلساته.)")) return;
+    api("POST", "auth/admin/resetpw", { id: detailUser.id }).then(function (r) {
+      if (r.status === 200) window.prompt("كلمة المرور المؤقتة (أرسلها له بنفسك، لن تظهر مرة أخرى):", r.data.temp);
+      else window.alert(r.data && r.data.error === "not_password_account" ? "هذا الحساب يدخل بـ Google وليس له كلمة مرور." : "تعذّرت العملية.");
+    });
+  });
   $("detailEdit").addEventListener("click", function () { var id = detailId; $("detail").close(); if (id) edit(id, document.querySelector('[data-action="edit"][data-id="' + id + '"]')); });
 
   /* ---------- التعديل ---------- */

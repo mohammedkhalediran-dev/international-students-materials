@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-daf107";
+var V = "medixa-pw108";
 var SHELL = [
   "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
@@ -51,8 +51,9 @@ var SHELL = [
   "js/grades.js?v=step66",
   "js/home.js?v=step58",
   "js/i18n.js?v=daf1",
+  "js/login-i18n.js?v=pw1",
   "js/login-i18n.js?v=sa113",
-  "js/login.js?v=rep1",
+  "js/login.js?v=pw1",
   "js/medical-banner.js?v=step58",
   "js/motion.js?v=mv82",
   "js/my-course.js?v=step58",

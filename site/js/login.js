@@ -120,6 +120,39 @@
     }, function () { say("تعذّر الاتصال بـ Google. يمكنك المتابعة كزائر."); });
   }
 
+
+  /* ---------- البريد وكلمة المرور ---------- */
+  var PWERR = {
+    bad_email: "البريد الإلكتروني غير صالح.", weak_password: "كلمة المرور قصيرة (8 أحرف على الأقل).", bad_name: "اكتب اسمك.",
+    email_taken: "هذا البريد مسجّل مسبقاً. إن كان حسابك عبر Google فاستعمل زر Google.", bad_credentials: "البريد أو كلمة المرور غير صحيحة.",
+    too_many: "محاولات كثيرة. حاول بعد ربع ساعة.", disabled: "هذا الحساب موقوف. تواصل معنا."
+  };
+  var pwForm = $("pwForm"), registering = false;
+  function setMode(reg) {
+    registering = reg;
+    $("pwName").hidden = !reg; $("pwName").required = reg;
+    $("pwPass").autocomplete = reg ? "new-password" : "current-password";
+    $("pwGo").textContent = T(reg ? "إنشاء حساب" : "دخول");
+    $("pwMode").textContent = T(reg ? "لديك حساب؟ سجّل الدخول" : "ليس لديك حساب؟ أنشئ حساباً");
+  }
+  $("pwToggle").addEventListener("click", function () { pwForm.hidden = !pwForm.hidden; if (!pwForm.hidden) $("pwEmail").focus(); });
+  $("pwMode").addEventListener("click", function () { setMode(!registering); say(""); });
+  pwForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var body = { email: $("pwEmail").value.trim(), password: $("pwPass").value };
+    if (registering) body.name = $("pwName").value.trim();
+    $("pwGo").disabled = true; say("جارٍ تسجيل الدخول…");
+    MSAuth.api("POST", registering ? "auth/register" : "auth/login", body).then(function (r) {
+      $("pwGo").disabled = false;
+      if (r.status === 200 && r.data.ok) {
+        MSAuth.afterLogin(r.data.user); markAuthed();
+        try { sessionStorage.removeItem("ms.sync.reloaded"); } catch (e2) { /* لا شيء */ }
+        location.href = nextUrl(); return;
+      }
+      say(PWERR[r.data && r.data.error] || "تعذّر تسجيل الدخول. حاول مرة أخرى.");
+    });
+  });
+
   $("googleBtn").addEventListener("click", function () { say("تسجيل الدخول بحساب Google غير مفعّل بعد."); });
 
   MSAuth.me().then(function (u) {

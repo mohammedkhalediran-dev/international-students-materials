@@ -147,5 +147,48 @@ r = await call("POST", "/api/auth/logout", null, cookieB);
 r = await call("GET", "/api/auth/me", null, cookieB);
 ok(r.status === 401, "logout kills session");
 
+
+// ---------- بريد وكلمة مرور ----------
+const pw = (path, body, ip = "1.1.1.1") => call("POST", path, body, null, { "cf-connecting-ip": ip });
+r = await call("GET", "/api/auth/config");
+ok(r.body.password === true, "config password flag");
+r = await pw("/api/auth/register", { email: "bad", name: "Ali", password: "longenough1" });
+ok(r.status === 400 && r.body.error === "bad_email", "register bad email");
+r = await pw("/api/auth/register", { email: "a@x.com", name: "Ali", password: "short" });
+ok(r.status === 400 && r.body.error === "weak_password", "register weak password");
+r = await pw("/api/auth/register", { email: "Ali@X.com", name: "Ali Test", password: "correct-horse" }, "2.2.2.2");
+ok(r.status === 200 && r.cookie && r.body.user.role === "student", "register ok + session");
+const pwCookie = r.cookie;
+r = await call("GET", "/api/auth/me", null, pwCookie);
+ok(r.status === 200 && r.body.user.email === "ali@x.com", "pw session works");
+ok(!env.DB._db.prepare("select hash from password_credentials").get().hash.includes("correct"), "hash not plain");
+r = await pw("/api/auth/register", { email: "ali@x.com", name: "Other", password: "another-pass1" }, "3.3.3.3");
+ok(r.status === 409, "duplicate email rejected");
+// بريد مطابق لمشرف: لا يصير مشرفاً
+r = await pw("/api/auth/register", { email: "boss@x.com", name: "Fake", password: "another-pass1" }, "4.4.4.4");
+ok(r.status === 409 || (r.status === 200 && r.body.user.role === "student"), "admin email via password never admin");
+r = await pw("/api/auth/login", { email: "ali@x.com", password: "wrong-password" }, "5.5.5.5");
+ok(r.status === 401 && r.body.error === "bad_credentials", "wrong password");
+r = await pw("/api/auth/login", { email: "nobody@x.com", password: "whatever123" }, "5.5.5.5");
+ok(r.status === 401 && r.body.error === "bad_credentials", "unknown email same error");
+r = await pw("/api/auth/login", { email: "ali@x.com", password: "correct-horse" }, "6.6.6.6");
+ok(r.status === 200 && r.cookie, "login ok");
+for (let i = 0; i < 8; i++) await pw("/api/auth/login", { email: "ali@x.com", password: "nope-nope-" + i }, "7.7." + i + ".1");
+r = await pw("/api/auth/login", { email: "ali@x.com", password: "correct-horse" }, "8.8.8.8");
+ok(r.status === 429, "locked after repeated failures");
+// إعادة تعيين المشرف
+const adm = await login({ email: "boss@x.com", sub: "boss-sub", name: "Boss" });
+const uid = env.DB._db.prepare("select id from users where email = ?").get("ali@x.com").id;
+r = await call("POST", "/api/auth/admin/resetpw", { id: uid }, adm.cookie);
+ok(r.status === 200 && r.body.temp && r.body.temp.length === 10, "admin reset returns temp");
+r = await call("GET", "/api/auth/me", null, pwCookie);
+ok(r.status === 401, "reset ends sessions");
+env.DB._db.prepare("delete from pw_attempts").run();
+r = await pw("/api/auth/login", { email: "ali@x.com", password: "correct-horse" }, "9.9.9.9");
+ok(r.status === 401, "old password dead after reset");
+r = await pw("/api/auth/login", { email: "ali@x.com", password: "x" }, "9.9.9.9");
+const ro = await call("POST", "/api/auth/admin/resetpw", { id: uid }, pwCookie);
+ok(ro.status === 401, "non-admin cannot reset");
+
 console.log(fails ? fails + " failures" : "AUTH API OK");
 process.exit(fails ? 1 : 0);

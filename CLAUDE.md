@@ -341,3 +341,10 @@
 - site/dafter.html منقولة من universitiesofiraq-web/iraq-platform (site/dafter.html) بتكييف: بلا ReaderStorage ولا boot.js/iq-defer ولا المرشد الذكي، الروابط إلى index.html، خط IBM Plex، وبوابة الدخول في الرأس. صفحة مستقلة داكنة دائماً بأنماطها الداخلية (استثناء مثل صفحات login/القارئ)، عربية فقط.
 - الرئيسية: الدفاتر + المواد (كورس الطالب فقط عبر app.js)، تصفية (المفضلة MS.favs، دفاتري، المواد)، ترتيب، بحث؛ المادة (#s=<id>): محاضراتها ببطاقات معاينة الصفحة الأولى (pdf.js من vendor/، تُحفظ في IndexedDB medixa-dafter-thumbs؛ لا تُرسم الملفات فوق 15 ميغا ولا مع توفير البيانات)، مقروءة/غير مقروءة (MS.progress). البطاقة تفتح pdf-notes.html?file=<رابط الملف بنفس ترميز course.html> فالكتابة نفسها. + ينشئ دفتراً في medixa.notebooks.v1 (مخزن دفاتر القارئ) ويفتح notebook:<id>.
 - رابط «دفتري» في القائمة الجانبية (nav.js، أيقونة quill) مع سطر EN/FA. nav.js وi18n.js ?v=daf1 في كل الصفحات، dafter.html في PAGES بـscripts/gen-sw-shell.py، وV = "medixa-daf107". اختُبر في Chromium (14 مادة، صفحة المادة، معاينة، إنشاء دفتر).
+
+## الدخول بالبريد وكلمة المرور (2026-12-21، بطلب محمد؛ يلغي قرار «لا بريد ولا كلمات مرور» السابق)
+- طريقة ثانية بجانب Google في login.html (زر «الدخول بالبريد وكلمة المرور» يفتح نموذجاً: دخول أو إنشاء حساب). POST /api/auth/register وPOST /api/auth/login في functions/_lib/auth.js؛ الجلسة نفسها (كوكي ms_session).
+- التخزين: password_credentials (تجزئة PBKDF2-SHA256، 100 ألف دورة، ملح عشوائي، مقارنة بزمن ثابت) وpw_attempts (حد 8 محاولات فاشلة/15 دقيقة لكل بريد وعنوان IP، والتسجيل محدود لكل IP) في migrations/0022_password_auth.sql (تلقائي). حساب كلمة المرور له google_sub = "pw:<email>".
+- البريد غير مُتحقَّق منه (لا خدمة بريد): لذلك دور هذه الحسابات student دائماً ولا تصير مشرفاً ولو طابق ADMIN_EMAILS، ولا يُسجَّل بريد يملكه حساب آخر (409 email_taken).
+- لا استعادة بالبريد: المشرف يضغط «كلمة مرور مؤقتة» في تفاصيل الحساب (POST /api/auth/admin/resetpw) فتظهر له مرة واحدة ويرسلها بنفسه، وتُنهى جلسات الحساب. لا تغيير ذاتي لكلمة المرور بعد.
+- الإصدار login.js وlogin-i18n.js وadmin.js ?v=pw1، وV = "medixa-pw108". فحص: auth_api_check (يشمل كلمة المرور).

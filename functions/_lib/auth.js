@@ -150,6 +150,109 @@ async function googleLogin(req, env, now, opts) {
   return json({ ok: true, user: publicUser(u) }, 200, { "set-cookie": cookie });
 }
 
+
+/* ---------- البريد وكلمة المرور (بطلب محمد 2026-12-21) ---------- */
+const PW_ITER = 100000, PW_MAX_FAILS = 8, PW_WINDOW = 15 * 60 * 1000;
+async function pwHash(pw, saltHex, iter) {
+  const salt = unhex(saltHex);
+  const key = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
+  return hex(new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, key, 256)));
+}
+function sameStr(a, b) { // مقارنة بزمن ثابت
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+async function setPassword(env, userId, pw, now) {
+  const salt = rand(16);
+  const hash = await pwHash(pw, salt, PW_ITER);
+  await env.DB.prepare("INSERT INTO password_credentials (user_id, salt, hash, iterations, created_at) VALUES (?, ?, ?, ?, ?) " +
+    "ON CONFLICT(user_id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash, iterations = excluded.iterations, created_at = excluded.created_at")
+    .bind(userId, salt, hash, PW_ITER, now).run();
+}
+const okEmail = (e) => typeof e === "string" && e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+const okPw = (p) => typeof p === "string" && p.length >= 8 && p.length <= 100;
+const ipOf = (req) => (req.headers.get("cf-connecting-ip") || "").slice(0, 60);
+async function tooMany(env, keys, now) {
+  try {
+    for (const k of keys) {
+      const r = await env.DB.prepare("SELECT n, reset_at FROM pw_attempts WHERE k = ?").bind(k).first();
+      if (r && r.reset_at > now && r.n >= PW_MAX_FAILS) return true;
+    }
+  } catch (e) { if (/no such table/i.test(String(e && e.message))) return false; throw e; }
+  return false;
+}
+async function noteFail(env, keys, now) {
+  for (const k of keys) {
+    try {
+      await env.DB.prepare("INSERT INTO pw_attempts (k, n, reset_at) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET " +
+        "n = CASE WHEN pw_attempts.reset_at <= ? THEN 1 ELSE pw_attempts.n + 1 END, reset_at = CASE WHEN pw_attempts.reset_at <= ? THEN excluded.reset_at ELSE pw_attempts.reset_at END")
+        .bind(k, now + PW_WINDOW, now, now).run();
+    } catch { /* لا شيء */ }
+  }
+}
+async function finishLogin(env, req, u, now) {
+  const cookie = await startSession(env, u.id, req, now);
+  try { await env.DB.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").bind(now, u.id).run(); } catch { /* لا شيء */ }
+  await userEvent(env, u, "user_login", now);
+  return json({ ok: true, user: publicUser(u) }, 200, { "set-cookie": cookie });
+}
+async function pwRegister(req, env, now) {
+  const b = await readJson(req);
+  if (!b) return fail("bad_request", 400);
+  const email = String(b.email || "").trim().toLowerCase();
+  const name = String(b.name || "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!okEmail(email)) return fail("bad_email", 400);
+  if (!okPw(b.password)) return fail("weak_password", 400);
+  if (name.length < 2) return fail("bad_name", 400);
+  const keys = ["r:" + ipOf(req)];
+  if (await tooMany(env, keys, now)) return fail("too_many", 429);
+  // البريد غير مُتحقَّق منه: لا نسمح بتسجيل بريد يملكه حساب آخر (Google أو كلمة مرور)
+  const exist = await env.DB.prepare("SELECT id FROM users WHERE lower(email) = ? OR google_sub = ?").bind(email, "pw:" + email).first();
+  if (exist) { await noteFail(env, keys, now); return fail("email_taken", 409); }
+  // الدور دائماً student: حساب بريد غير مُتحقَّق لا يصير مشرفاً ولو طابق ADMIN_EMAILS
+  const r = await env.DB.prepare("INSERT INTO users (google_sub, email, name, role, active, created_at) VALUES (?, ?, ?, 'student', 1, ?)")
+    .bind("pw:" + email, email, name, now).run();
+  const u = { id: r.meta && r.meta.last_row_id, email, name, role: "student", active: 1 };
+  await setPassword(env, u.id, b.password, now);
+  await noteFail(env, keys, now); // يحدّ التسجيل الجماعي من عنوان واحد
+  return finishLogin(env, req, u, now);
+}
+async function pwLogin(req, env, now) {
+  const b = await readJson(req);
+  if (!b || typeof b.password !== "string") return fail("bad_request", 400);
+  const email = String(b.email || "").trim().toLowerCase();
+  const keys = ["e:" + email, "i:" + ipOf(req)];
+  if (await tooMany(env, keys, now)) return fail("too_many", 429);
+  const row = await env.DB.prepare("SELECT u.*, c.salt, c.hash, c.iterations FROM users u JOIN password_credentials c ON c.user_id = u.id WHERE u.google_sub = ?")
+    .bind("pw:" + email).first();
+  // نحسب التجزئة دائماً كي لا يُعرف وجود الحساب من الزمن
+  const got = await pwHash(b.password.slice(0, 100), row ? row.salt : "00".repeat(16), row ? row.iterations : PW_ITER);
+  if (!row || !sameStr(got, row.hash)) { await noteFail(env, keys, now); return fail("bad_credentials", 401); }
+  if (!row.active) return fail("disabled", 403);
+  return finishLogin(env, req, row, now);
+}
+/* المشرف: كلمة مرور مؤقتة لحساب بريد (لا خدمة بريد للاستعادة). تنهي كل جلساته. */
+async function pwAdminReset(req, user, env, now) {
+  const b = await readJson(req);
+  const id = b && Number(b.id);
+  if (!id) return fail("bad_request", 400);
+  const t = await env.DB.prepare("SELECT id, name, google_sub FROM users WHERE id = ?").bind(id).first();
+  if (!t) return fail("not_found", 404);
+  if (!String(t.google_sub).startsWith("pw:")) return fail("not_password_account", 400);
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  const temp = [...bytes].map((x) => alphabet[x % alphabet.length]).join("");
+  await setPassword(env, id, temp, now);
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(id).run();
+  try {
+    await env.DB.prepare("INSERT INTO audit_log (at, actor_id, actor_name, target_id, target_name, action, detail, result) VALUES (?, ?, ?, ?, ?, 'pw_reset', NULL, 'ok')")
+      .bind(now, user.id, String(user.name || "").slice(0, 80), id, String(t.name || "").slice(0, 80)).run();
+  } catch { /* لا شيء */ }
+  return json({ ok: true, temp });
+}
+
 /* حدث في سجل الحساب (يظهر للمشرف في تفاصيل الطالب فقط، لا في السجل العام). قبل 0005 يُتجاهل بلا خطأ. */
 async function userEvent(env, u, action, now) {
   try {
@@ -310,12 +413,14 @@ export async function handleAuth(req, env, opts = {}) {
   if (!p.startsWith("/api/auth/") && p !== "/api/sync" && !isAnn) return null;
   const now = (opts.now || Date.now)();
   if (p === "/api/announcements" && req.method === "GET") return announcementsList(req, env, now);
-  if (p === "/api/auth/config" && req.method === "GET") return json({ ok: true, googleClientId: env.GOOGLE_CLIENT_ID || "", ready: !!(env.DB && env.GOOGLE_CLIENT_ID) });
+  if (p === "/api/auth/config" && req.method === "GET") return json({ ok: true, googleClientId: env.GOOGLE_CLIENT_ID || "", ready: !!(env.DB && env.GOOGLE_CLIENT_ID), password: !!env.DB });
   if (!env.DB) return fail("not_configured", 503);
 
   if (req.method !== "GET" && !sameOrigin(req)) return fail("forbidden", 403);
 
   if (p === "/api/auth/google" && req.method === "POST") return googleLogin(req, env, now, opts);
+  if (p === "/api/auth/register" && req.method === "POST") return pwRegister(req, env, now);
+  if (p === "/api/auth/login" && req.method === "POST") return pwLogin(req, env, now);
   if (p === "/api/auth/logout" && req.method === "POST") return logout(req, env);
 
   const user = await currentUser(req, env, now);
@@ -338,6 +443,7 @@ export async function handleAuth(req, env, opts = {}) {
   }
   if (user.role !== "admin") return fail("forbidden", 403); // كل ما بعده للمشرف فقط (قراءة وتعديل)
   if (p === "/api/auth/users" && req.method === "GET") return adminUsers(env);
+  if (p === "/api/auth/admin/resetpw" && req.method === "POST") return pwAdminReset(req, user, env, now);
   const res = await handleAdmin(req, env, user, p, opts);
   return res || fail("not_found", 404);
 }

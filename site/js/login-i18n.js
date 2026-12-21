@@ -13,6 +13,20 @@
     "المحاضرات": "Lectures", "جميع المواد": "All subjects", "وضع الدراسة": "Study mode", "ذاكر خطوة بخطوة": "Study step by step",
     "المفضلة": "Favorites", "احفظ موادك": "Save your subjects", "تتبع التقدم": "Track progress", "راقب تطورك": "Watch your growth",
     "أهلاً بك في": "Welcome to", "سجّل دخولك لتحفظ تفضيلاتك وتقدمك على أي جهاز، أو تصفح الموقع كزائر.": "Log in to keep your preferences and progress on any device, or browse the site as a guest.",
+    "الدخول بالبريد وكلمة المرور": "Sign in with email and password",
+    "الاسم": "Name",
+    "البريد الإلكتروني": "Email",
+    "كلمة المرور (8 أحرف فأكثر)": "Password (8+ characters)",
+    "دخول": "Sign in",
+    "إنشاء حساب": "Create account",
+    "ليس لديك حساب؟ أنشئ حساباً": "No account? Create one",
+    "لديك حساب؟ سجّل الدخول": "Have an account? Sign in",
+    "البريد الإلكتروني غير صالح.": "Invalid email address.",
+    "كلمة المرور قصيرة (8 أحرف على الأقل).": "Password is too short (8 characters minimum).",
+    "اكتب اسمك.": "Enter your name.",
+    "هذا البريد مسجّل مسبقاً. إن كان حسابك عبر Google فاستعمل زر Google.": "This email is already registered. If you use Google, use the Google button.",
+    "البريد أو كلمة المرور غير صحيحة.": "Incorrect email or password.",
+    "محاولات كثيرة. حاول بعد ربع ساعة.": "Too many attempts. Try again in 15 minutes.",
     "الدخول بحساب Google": "Continue with Google", "أو": "or", "المتابعة كزائر": "Continue as guest",
     "بياناتك آمنة": "Your data is safe", "نحفظ اسمك وبريدك ومفضلتك وتقدمك فقط، ولا نطلب منك أي معلومات حساسة.": "We only keep your name, email, favorites and progress, and never ask for sensitive information.",
     "بالدخول إلى المنصة أنت توافق على": "By entering the platform you agree to the", "سياسة الخصوصية": "Privacy Policy", "و": " and ", "شروط الاستخدام": "Terms of Use",
@@ -60,6 +74,20 @@
     "المحاضرات": "جلسات", "جميع المواد": "همه درس‌ها", "وضع الدراسة": "حالت مطالعه", "ذاكر خطوة بخطوة": "گام‌به‌گام مطالعه کنید",
     "المفضلة": "علاقه‌مندی‌ها", "احفظ موادك": "درس‌هایتان را ذخیره کنید", "تتبع التقدم": "پیگیری پیشرفت", "راقب تطورك": "رشد خود را ببینید",
     "أهلاً بك في": "به این پلتفرم خوش آمدید:", "سجّل دخولك لتحفظ تفضيلاتك وتقدمك على أي جهاز، أو تصفح الموقع كزائر.": "وارد شوید تا ترجیحات و پیشرفتتان در هر دستگاهی حفظ شود، یا به‌عنوان مهمان سایت را ببینید.",
+    "الدخول بالبريد وكلمة المرور": "ورود با ایمیل و رمز عبور",
+    "الاسم": "نام",
+    "البريد الإلكتروني": "ایمیل",
+    "كلمة المرور (8 أحرف فأكثر)": "رمز عبور (حداقل ۸ نویسه)",
+    "دخول": "ورود",
+    "إنشاء حساب": "ساخت حساب",
+    "ليس لديك حساب؟ أنشئ حساباً": "حساب ندارید؟ بسازید",
+    "لديك حساب؟ سجّل الدخول": "حساب دارید؟ وارد شوید",
+    "البريد الإلكتروني غير صالح.": "ایمیل نامعتبر است.",
+    "كلمة المرور قصيرة (8 أحرف على الأقل).": "رمز عبور کوتاه است (حداقل ۸ نویسه).",
+    "اكتب اسمك.": "نام خود را بنویسید.",
+    "هذا البريد مسجّل مسبقاً. إن كان حسابك عبر Google فاستعمل زر Google.": "این ایمیل قبلاً ثبت شده است. اگر با Google وارد می‌شوید از دکمه Google استفاده کنید.",
+    "البريد أو كلمة المرور غير صحيحة.": "ایمیل یا رمز عبور نادرست است.",
+    "محاولات كثيرة. حاول بعد ربع ساعة.": "تلاش‌های زیاد. پس از ۱۵ دقیقه دوباره امتحان کنید.",
     "الدخول بحساب Google": "ورود با حساب Google", "أو": "یا", "المتابعة كزائر": "ادامه به‌عنوان مهمان",
     "بياناتك آمنة": "داده‌های شما ایمن است", "نحفظ اسمك وبريدك ومفضلتك وتقدمك فقط، ولا نطلب منك أي معلومات حساسة.": "ما فقط نام، ایمیل، علاقه‌مندی‌ها و پیشرفت شما را نگه می‌داریم و هیچ اطلاعات حساسی نمی‌خواهیم.",
     "بالدخول إلى المنصة أنت توافق على": "با ورود به پلتفرم، با این موارد موافقت می‌کنید:", "سياسة الخصوصية": "سیاست حریم خصوصی", "و": " و ", "شروط الاستخدام": "شرایط استفاده",
@@ -109,7 +137,7 @@
   function walk(n) {
     if (n.nodeType === 3) { if (n.parentNode && !/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)) n.nodeValue = tr(n.nodeValue); return; }
     if (n.nodeType !== 1 || n.hasAttribute("data-i18n-skip")) return;
-    ["alt", "aria-label", "title"].forEach(function (a) { if (n.hasAttribute(a)) n.setAttribute(a, tr(n.getAttribute(a))); });
+    ["alt", "aria-label", "title", "placeholder"].forEach(function (a) { if (n.hasAttribute(a)) n.setAttribute(a, tr(n.getAttribute(a))); });
     for (var c = n.firstChild; c; c = c.nextSibling) walk(c);
   }
   window.LoginI18N = { t: tr, lang: lang };
