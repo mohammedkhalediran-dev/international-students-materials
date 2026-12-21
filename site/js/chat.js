@@ -118,6 +118,28 @@
     else if (!fresh) badgeUpdate();
     return it;
   }
+  /* نص الرسالة كتلغرام: روابط http/https قابلة للضغط (عناصر DOM فقط)، وإيموجي وحده يظهر كبيراً بلا فقاعة */
+  var URL_RE = /\bhttps?:\/\/[^\s<>"']+/gi;
+  function appendRich(node, text) {
+    var i = 0, m; text = String(text || ""); URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(text))) {
+      var url = m[0].replace(/[)\].,!?؛،:]+$/, "");
+      if (m.index > i) node.appendChild(document.createTextNode(text.slice(i, m.index)));
+      var a = document.createElement("a"); a.href = url; a.textContent = url; a.target = "_blank"; a.rel = "noopener noreferrer nofollow"; a.dir = "ltr";
+      node.appendChild(a);
+      i = m.index + url.length; URL_RE.lastIndex = i;
+    }
+    if (i < text.length) node.appendChild(document.createTextNode(text.slice(i)));
+  }
+  function emojiOnly(t) {
+    t = String(t || "").replace(/\s+/g, "");
+    if (!t || t.length > 24) return false;
+    try {
+      if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f)+$/u.test(t)) return false;
+      var n = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(t)).length : Array.from(t).length;
+      return n <= 3;
+    } catch (e) { return false; }
+  }
   function hue(id) { return 1 + (Math.abs(Number(id) || 0) % 6); }
   function build(m, it) {
     var mine = it.mine;
@@ -141,7 +163,8 @@
     if (parsed.re) bub.appendChild(quoteBox(parsed.re));
     if (parsed.att) bub.appendChild(attCard(parsed.att));
     var body = el("p", "chat-body"); body.setAttribute("dir", "auto"); body.setAttribute("data-i18n-skip", "");
-    body.appendChild(document.createTextNode(parsed.text));
+    appendRich(body, parsed.text);
+    if (!parsed.re && !parsed.att && emojiOnly(parsed.text)) box.classList.add("is-emoji");
     var meta = el("span", "chat-meta");
     meta.appendChild(el("span", "chat-time", new Date(m.created_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })));
     if (mine) { it.ticks = el("span", "chat-ticks"); it.ticks.setAttribute("role", "img"); meta.appendChild(it.ticks); }
@@ -170,25 +193,26 @@
     closeMenu();
     var c = $("ctx"), mine = it.mine, mod = me && me.mod;
     c.textContent = "";
-    function row(label, fn, danger) {
+    function row(label, fn, danger, ico) {
       var b = el("button", "chat-ctx-row" + (danger ? " is-danger" : ""), label); b.type = "button"; b.setAttribute("role", "menuitem");
+      if (ico) b.dataset.ico = ico;
       b.addEventListener("click", function () { closeMenu(); fn(); });
       c.appendChild(b);
     }
-    row("رد", function () { startReply({ id: it.id, n: it.m.user_name, t: replyText(it.parsed) }); });
+    row("رد", function () { startReply({ id: it.id, n: it.m.user_name, t: replyText(it.parsed) }); }, false, "reply");
     var txt = it.parsed.text || (it.parsed.att && it.parsed.att.title) || "";
-    if (txt) row("نسخ الرسالة", function () { copyText(txt); });
-    if (mine || (me && me.mod)) row("شوهدت بواسطة", function () { showSeenBy(it); });
-    if (!mine) row("رسالة خاصة", function () { location.href = "dm.html?u=" + it.m.user_id; });
+    if (txt) row("نسخ الرسالة", function () { copyText(txt); }, false, "copy");
+    if (mine || (me && me.mod)) row("شوهدت بواسطة", function () { showSeenBy(it); }, false, "seen");
+    if (!mine) row("رسالة خاصة", function () { location.href = "dm.html?u=" + it.m.user_id; }, false, "dm");
     if (!mine) row("إبلاغ", function () {
       var why = window.prompt(I18N_t("اكتب سبب البلاغ"));
       if (why) api("POST", "report", { message_id: it.id, reason: why }).then(function (r) { r.status === 200 ? note("تم إرسال البلاغ.") : fail(r); });
-    });
+    }, false, "report");
     if (mod && !mine && it.m.can_mod) row("كتم 10 دقائق", function () {
       api("POST", "mute", { user_id: it.m.user_id, minutes: 10 }).then(function (r) { r.status === 200 ? note("تم الكتم.") : fail(r); });
-    });
+    }, false, "mute");
     var canDel = mine ? (mod || Date.now() - it.m.created_at <= 15 * 60 * 1000) : (mod && it.m.can_mod); // ما يقبله الخادم فقط
-    if (canDel) row("حذف", function () { api("POST", "delete", { message_id: it.id }).then(function (r) { r.status === 200 ? drop(it.id) : fail(r); }); }, true);
+    if (canDel) row("حذف", function () { api("POST", "delete", { message_id: it.id }).then(function (r) { r.status === 200 ? drop(it.id) : fail(r); }); }, true, "delete");
     if (window.I18N && I18N.apply) try { I18N.apply(c); } catch (e) { /* ترجمة اختيارية */ }
     c.hidden = false; menuFor = it; it.node.classList.add("is-picked");
     var w = c.offsetWidth, h = c.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
@@ -581,7 +605,11 @@
     badgeUpdate();
     Array.prototype.forEach.call($("rooms").children, function (b) { b.setAttribute("aria-selected", String(Number(b.dataset.id) === id)); });
     var cur = $("rooms").querySelector("[data-id=\"" + id + "\"]");
-    if (cur) { $("roomTitle").textContent = cur.textContent; $("roomAv").textContent = cur.textContent.trim().charAt(0).toUpperCase(); }
+    if (cur) {
+      $("roomTitle").textContent = cur.textContent; $("roomAv").textContent = cur.textContent.trim().charAt(0).toUpperCase();
+      var mem = Number(cur.dataset.members);
+      $("roomSub").textContent = mem > 0 ? mem.toLocaleString(loc()) + " " + I18N_t("عضو") : I18N_t("مجموعة الدردشة");
+    }
     poll();
   }
 
@@ -642,6 +670,7 @@
     r.j.items.forEach(function (rm) {
       var b = el("button", "chat-room", rm.name);
       b.type = "button"; b.dataset.id = rm.id; b.setAttribute("role", "tab");
+      if (rm.members != null) b.dataset.members = rm.members;
       b.addEventListener("click", function () { open(rm.id); });
       $("rooms").appendChild(b);
     });

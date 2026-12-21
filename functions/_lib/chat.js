@@ -82,6 +82,14 @@ export async function handleChat(req, env, opts = {}) {
   if (op === "rooms" && req.method === "GET") {
     const slugs = await allowedSlugs(env, user);
     const rows = slugs.length ? (await env.DB.prepare("SELECT id, slug, name FROM chat_rooms WHERE slug IN (" + slugs.map(() => "?").join(",") + ") ORDER BY sort, id").bind(...slugs).all()).results || [] : [];
+    /* عدد الأعضاء تحت اسم الغرفة (كتلغرام): الطلاب النشطون الذين اختاروا هذا الكورس. عدد فقط، بلا أسماء */
+    for (const r of rows) {
+      const sem = Number(String(r.slug).slice(1));
+      try {
+        const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM user_data d JOIN users u ON u.id=d.user_id AND u.active=1 WHERE d.k='ms.sem' AND d.v=?").bind(String(sem)).first();
+        r.members = c ? c.n : 0;
+      } catch { r.members = null; }
+    }
     return json({ ok: true, items: rows, me: { id: user.id, mod: isMod }, needCourse: !slugs.length });
   }
   if (op === "messages" && req.method === "GET") {

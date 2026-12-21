@@ -216,13 +216,35 @@
     else log.scrollTop = top;
     observeIncoming();
   }
+  /* نص الرسالة كتلغرام: روابط http/https قابلة للضغط (عناصر DOM فقط)، وإيموجي وحده يظهر كبيراً بلا فقاعة */
+  var URL_RE = /\bhttps?:\/\/[^\s<>"']+/gi;
+  function appendRich(node, text) {
+    var i = 0, mm; text = String(text || ""); URL_RE.lastIndex = 0;
+    while ((mm = URL_RE.exec(text))) {
+      var url = mm[0].replace(/[)\].,!?؛،:]+$/, "");
+      if (mm.index > i) node.appendChild(document.createTextNode(text.slice(i, mm.index)));
+      var a = document.createElement("a"); a.href = url; a.textContent = url; a.target = "_blank"; a.rel = "noopener noreferrer nofollow"; a.dir = "ltr";
+      node.appendChild(a);
+      i = mm.index + url.length; URL_RE.lastIndex = i;
+    }
+    if (i < text.length) node.appendChild(document.createTextNode(text.slice(i)));
+  }
+  function emojiOnly(tx) {
+    tx = String(tx || "").replace(/\s+/g, "");
+    if (!tx || tx.length > 24) return false;
+    try {
+      if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f)+$/u.test(tx)) return false;
+      var n = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(tx)).length : Array.from(tx).length;
+      return n <= 3;
+    } catch (e) { return false; }
+  }
   function bubble(m, first, lastOfGroup) {
     var mine = m.sender_id === (me && me.id);
-    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : ""));
+    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : "") + (emojiOnly(m.body) ? " is-emoji" : ""));
     box.dataset.id = String(m.id);
     var bub = el("div", "dm-bub");
     var txt = el("p", "dm-txt"); txt.setAttribute("dir", "auto");
-    txt.appendChild(document.createTextNode(m.body));
+    appendRich(txt, m.body);
     var meta = el("span", "dm-meta");
     meta.appendChild(el("time", "dm-time", clock(m.created_at)));
     if (mine) meta.appendChild(tick(stOf(m)));
@@ -326,7 +348,8 @@
   function removeMsg(m) { list = list.filter(function (x) { return x !== m; }); render({}); updateDown(); }
   function openCtx(m, mine, x, y) {
     var c = $("dmCtx"); c.textContent = "";
-    function item(label, cls, fn) { var b = el("button", "dm-ctx-item" + (cls ? " " + cls : ""), label); b.type = "button"; b.setAttribute("role", "menuitem"); b.addEventListener("click", function () { closeCtx(); fn(); }); c.appendChild(b); }
+    var ICO = { "نسخ": "copy", "إعادة المحاولة": "retry", "حذف": "delete", "إبلاغ": "report" };
+    function item(label, cls, fn) { var b = el("button", "dm-ctx-item" + (cls ? " " + cls : ""), label); b.type = "button"; b.setAttribute("role", "menuitem"); if (ICO[label]) b.dataset.ico = ICO[label]; b.addEventListener("click", function () { closeCtx(); fn(); }); c.appendChild(b); }
     item("نسخ", "", function () { copyText(m.body); });
     if (m.pending) {
       if (m.failed) item("إعادة المحاولة", "", function () { retry(m); });
