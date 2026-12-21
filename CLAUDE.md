@@ -294,6 +294,8 @@
 - مختبر التشريح: site/anatomy/assist.js وanatomy.css (?v=ai1)، طبقة MEDIXA فقط.
 - الإصدار i18n.js ?v=ai120 وV = "medixa-ai120". فحوص: tests/assistant_v2_check.mjs (28)، tests/assistant_ui_browser.py (16، يحتاج PDFJS_DIR). baseline-preservation في npm test يفشل قبل هذا التغيير (بصمة functions/api/[[path]].js قديمة).
 
+- (2026-12-21، بطلب محمد: «AI agent يتدرب بنفسه عن المنصة، أقوى وأسرع») ذاكرة المحاضرات functions/_lib/kb.js (D1 FTS5، migrations/0025)، البحث قبل الجواب مع المصادر، والبث SSE. التفاصيل في ASSISTANT.md «الجديد (ai122)». ai-chat.js وai-modal.css وi18n.js ?v=ai122، وV = "medixa-ai122". فحص tests/assistant_kb_check.mjs.
+
 ## ممثل الكورس وعزل الصلاحيات (2026-12-07، بطلب محمد)
 - الممثل (role rep) مسؤول عن كورس واحد يختاره المشرف من admin.html عند تعيين الدور (POST /api/auth/user {id, role:"rep", scope:1..3}). الجدول rep_scopes في migrations/0017_rep_scope.sql (يُطبَّق تلقائياً). ممثل بلا كورس لا يملك أي صلاحية إدارة. تغيير الدور يحذف الكورس.
 - العزل في الخادم (قاعدة D1 واحدة)، والمنطق في functions/_lib/scope.js (repScope، manageSemester، managedSemesters، viewSemester):
@@ -390,4 +392,4 @@
 - لوحة إيموجي (رموز النظام فقط) في الدردشة والخاص، وزر الإرسال ظاهر دائماً (رمادي حين يكون الحقل فارغاً)، والوقت تحت الإيموجي الكبير، ومسافة الوقت عن النص في الخاص بـ :dir().
 - ملء الشاشة: داخل محادثة خاصة (≤900px) ودردشة الكورس (≤640px) يختفي رأس الموقع ويبقى رأس المحادثة وحده؛ زر الرجوع فيه.
 - المعاينة بلا خادم: صفحات dev-dm.html وdev-chat.html ببيانات وهمية كانت على فرع preview/chat-harness فقط (لا تُدمج). جُرّبت بمتصفح على 500px (فاتح وداكن) و1180px.
-- الإصدار: chat/dm/i18n ?v=tg29 وV = "medixa-tg120". فحوص: msg_edit_reply_check (21) وcss_comment_check ضمن npm test.
+- الإصدار: chat/dm/i18n ?v=tg30 وV = "medixa-tg123" (بعد دمج المساعد ai122). فحوص: msg_edit_reply_check (21) وcss_comment_check ضمن npm test.

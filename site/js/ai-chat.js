@@ -257,21 +257,82 @@
       }
     }
 
+    /* المصادر: المحاضرات والصفحات التي اعتمد عليها الجواب (روابط تفتح المادة) */
+    function showSources(box, list) {
+      if (!list || !list.length) return;
+      var seen = {}, wrap = el("div", "ai-sources");
+      wrap.appendChild(el("span", "ai-sources-h", T("المصادر:")));
+      list.forEach(function (s) {
+        var label = s.site ? T("دليل Medixa") : s.course + (s.number ? " · " + T("محاضرة") + " " + s.number : "") + (s.page ? " · " + T("ص") + " " + s.page : "");
+        if (seen[label]) return; seen[label] = 1;
+        var a = el("a", "ai-src", label); a.href = s.href; if (s.title) a.title = s.title;
+        wrap.appendChild(a);
+      });
+      box.appendChild(wrap);
+    }
+    function finish(res) {
+      var wait = res.wait || waitNow;
+      if (res.ok && res.j.items) showItems(wait, res.mode || modeNow, res.j.items);
+      else if (res.ok && res.j.answer) {
+        render(wait, String(res.j.answer));
+        showSources(wait, res.j.sources);
+        history.push({ role: "user", content: res.q || qNow }, { role: "assistant", content: String(res.j.answer) });
+        history = history.slice(-6);
+      } else if (res.status === 401) {
+        wait.className = "ai-msg ai-err"; wait.textContent = "";
+        var a = el("a", "", T("سجّل الدخول لتستخدم المساعد الذكي"));
+        a.href = "login.html?next=" + encodeURIComponent(location.pathname.split("/").pop() + location.search);
+        wait.appendChild(a);
+      } else fail(wait, res.j.message || T("حدث خطأ، حاول مرة أخرى."));
+      if (res.j && res.j.quota) note.textContent = T("المتبقي اليوم:") + " " + res.j.quota.remaining + " / " + res.j.quota.limit;
+    }
+    /* البث: نعرض الكلمات فور وصولها (بدل انتظار الجواب كاملاً) */
+    function readStream(r, wait, q) {
+      var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", sources = null, end = null, queued = false, closed = false;
+      function paint() { queued = false; if (closed) return; render(wait, text); log.scrollTop = log.scrollHeight; }
+      function onEvent(o) {
+        if (o.sources) sources = o.sources;
+        else if (typeof o.d === "string") { text += o.d; if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(paint); } }
+        else if (o.reset) text = "";
+        else if (o.done || o.error) end = o;
+      }
+      function pump() {
+        return reader.read().then(function (x) {
+          if (!x.done) {
+            buf += dec.decode(x.value, { stream: true });
+            var i;
+            while ((i = buf.indexOf("\n\n")) !== -1) {
+              var line = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+              if (line.indexOf("data:") === 0) { try { onEvent(JSON.parse(line.slice(5))); } catch (e) { /* سطر ناقص */ } }
+            }
+            return pump();
+          }
+          closed = true; // الرسم النهائي في finish (مع المصادر)
+          if (end && end.done && text) finish({ ok: true, status: 200, j: { answer: text, sources: sources, quota: end.quota }, wait: wait, q: q });
+          else finish({ ok: false, status: 502, j: { message: end && end.message, quota: end && end.quota }, wait: wait });
+        });
+      }
+      return pump();
+    }
+
+    var waitNow = null, modeNow = "ask", qNow = "";
     function ask(q, mode) {
       if (!q || send.disabled) return;
       add("ai-user").appendChild(document.createTextNode(q));
       send.disabled = true;
       var wait = add("ai-bot", current ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
+      waitNow = wait; modeNow = mode; qNow = q;
       var pagesP = current ? pdfText(current.url).then(function (pg) { return pickPages(pg, q, mode !== "ask"); }, function () { return null; }) : Promise.resolve(null);
       pagesP.then(function (pages) {
         if (current && !pages) wait.textContent = T("تعذّرت قراءة الملف؛ سأجيب بلا نصه.");
         else if (current && !pages.length) wait.textContent = T("هذا الملف صور بلا نص قابل للقراءة؛ سأجيب بلا نصه.");
         else wait.textContent = T("جارٍ التفكير…");
+        var streamIt = mode === "ask" && !!(window.ReadableStream && window.TextDecoder);
         return fetch("api/assistant/ask", {
           method: "POST", credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: q, mode: mode, lang: lang(),
+            question: q, mode: mode, lang: lang(), stream: streamIt,
             courseName: current ? current.course : opts.courseName,
             lectureTitle: current ? current.title : opts.lectureTitle,
             pages: pages || [], context: pages && pages.length ? "" : opts.context,
@@ -279,20 +340,9 @@
           })
         });
       })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
-        .then(function (res) {
-          if (res.ok && res.j.items) showItems(wait, mode, res.j.items);
-          else if (res.ok && res.j.answer) {
-            render(wait, String(res.j.answer));
-            history.push({ role: "user", content: q }, { role: "assistant", content: String(res.j.answer) });
-            history = history.slice(-6);
-          } else if (res.status === 401) {
-            wait.className = "ai-msg ai-err"; wait.textContent = "";
-            var a = el("a", "", T("سجّل الدخول لتستخدم المساعد الذكي"));
-            a.href = "login.html?next=" + encodeURIComponent(location.pathname.split("/").pop() + location.search);
-            wait.appendChild(a);
-          } else fail(wait, res.j.message || T("حدث خطأ، حاول مرة أخرى."));
-          if (res.j && res.j.quota) note.textContent = T("المتبقي اليوم:") + " " + res.j.quota.remaining + " / " + res.j.quota.limit;
+        .then(function (r) {
+          if (r.ok && r.body && /event-stream/.test(r.headers.get("content-type") || "")) return readStream(r, wait, q);
+          return r.json().catch(function () { return {}; }).then(function (j) { finish({ ok: r.ok, status: r.status, j: j, wait: wait, mode: mode, q: q }); });
         })
         .catch(function () { fail(wait, T("تعذر الاتصال، تحقق من الإنترنت.")); })
         .then(function () { send.disabled = false; log.scrollTop = log.scrollHeight; });

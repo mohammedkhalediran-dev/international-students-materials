@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Medixa">
   <link rel="stylesheet" href="css/style.css?v=sa113"><link rel="stylesheet" href="css/report.css?v=rep23">
-  <link rel="stylesheet" href="css/dm.css?v=tg29">
+  <link rel="stylesheet" href="css/dm.css?v=tg30">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
@@ -77,15 +77,10 @@
             <button class="dm-down" id="dmDown" type="button" aria-label="الانتقال إلى آخر الرسائل" hidden><span class="dm-ico dm-ico-down" aria-hidden="true"></span><span class="dm-down-n" id="dmDownN" hidden></span></button>
           </div>
           <div class="dm-blocked" id="dmBlocked" hidden>حظرتَ هذا الحساب. ارفع الحظر لتتراسلا.</div>
-          <div class="dm-bar" id="dmBar" hidden></div>
           <form class="dm-form" id="form" autocomplete="off">
-            <div class="dm-emoji" id="dmEmoji" role="group" aria-label="إيموجي" hidden></div>
             <label class="visually-hidden" for="msg">اكتب رسالتك</label>
-            <div class="dm-field">
-              <textarea class="dm-input" id="msg" rows="1" maxlength="1000" placeholder="اكتب رسالتك"></textarea>
-              <button class="dm-emoji-btn" id="dmEmojiBtn" type="button" aria-label="إيموجي"><span class="dm-ico dm-ico-smile" aria-hidden="true"></span></button>
-            </div>
-            <button class="dm-send is-empty" type="submit" id="send" aria-label="إرسال"><span class="dm-ico dm-ico-send" aria-hidden="true"></span></button>
+            <textarea class="dm-input" id="msg" rows="1" maxlength="1000" placeholder="اكتب رسالتك"></textarea>
+            <button class="dm-send" type="submit" id="send" aria-label="إرسال" hidden><span class="dm-ico dm-ico-send" aria-hidden="true"></span></button>
           </form>
         </div>
       </section>
@@ -118,9 +113,9 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script>
-  <script src="js/i18n.js?v=tg29"></script>
+  <script src="js/i18n.js?v=tg30"></script>
   <script src="js/app.js?v=del101"></script><script src="js/auth.js?v=av110"></script>
   <script src="js/nav.js?v=rep23"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/my-course.js?v=step58"></script>
-  <script src="js/dm.js?v=tg29"></script>
+  <script src="js/dm.js?v=tg30"></script>
 </body>
 </html>
