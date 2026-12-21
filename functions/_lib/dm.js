@@ -4,7 +4,8 @@
 //   GET  /api/dm/people?q=&offset=&limit=&sem=   دليل الطلاب (بلا q، مرتب بالاسم) أو بحث (حرفان فأكثر)
 //   GET  /api/dm/staff              المشرفون والممثلون
 //   GET  /api/dm/reports            (مشرف) بلاغات الرسائل الخاصة
-//   POST /api/dm/send {peer, body} · read {peer, upto?} (للأمام فقط) · delete {message_id} · block/unblock {peer} · report {message_id, reason}
+//   POST /api/dm/send {peer, body, reply_to?} · edit {message_id, body} (صاحبها خلال 48 ساعة) · read {peer, upto?} (للأمام فقط) · delete {message_id} · block/unblock {peer} · report {message_id, reason}
+// الرد (2026-12-21): سطر أول [[re]]{"id","n","t"} في body كالدردشة، والمردود عليها من المحادثة نفسها وغير محذوفة. messages تعيد edited (المعدَّلة منذ since).
 // الخصوصية: لا يقرأ أحد محادثة غير محادثته. المشرف يرى نص الرسالة فقط إن أبلغ عنها أحد طرفيها.
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
@@ -25,10 +26,14 @@ const person = (r) => r && ({ id: r.id, name: short(r.name), role: r.role, av: r
 /* كورس الحساب من ms.sem (قيمة JSON مثل 3 أو "3") أو NULL */
 const SEM = "(SELECT CASE WHEN CAST(TRIM(d.v, '\"') AS INTEGER) BETWEEN 1 AND 3 THEN CAST(TRIM(d.v, '\"') AS INTEGER) END FROM user_data d WHERE d.user_id=u.id AND d.k='ms.sem')";
 const entry = (r) => ({ ...person(r), hasAvatar: !!r.av, sem: r.sem || null });
+const RE = "[[re]]";
+/* النص بلا سطر الرد (لمعاينة القائمة والإشعار والاقتباس) */
+const plain = (body) => { let t = String(body || ""); while (t.startsWith(RE)) { const nl = t.indexOf("\n"); t = nl < 0 ? "" : t.slice(nl + 1); } return t; };
+const headOf = (body) => { const t = String(body || ""); return t.startsWith(RE) ? t.slice(0, t.indexOf("\n") + 1) : ""; };
 
 export async function handleDm(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports|edit)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.DM_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -62,18 +67,19 @@ export async function handleDm(req, env, opts = {}) {
         if (!peer || peer === me.id) return fail("bad_request", 400);
         const [a, b] = pair(me.id, peer);
         const after = Number(url.searchParams.get("after")) || 0, since = Number(url.searchParams.get("since")) || 0;
-        const items = ((await db.prepare("SELECT id, sender_id, body, created_at FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at IS NULL ORDER BY id DESC LIMIT 60").bind(a, b, after).all()).results || []).reverse();
+        const items = ((await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at IS NULL ORDER BY id DESC LIMIT 60").bind(a, b, after).all()).results || []).reverse();
         // قراءة الطرفين (استعلام واحد، بلا كتابة): peerRead = ما رآه الطرف الآخر، myRead = ما رأيتُه
         const rd = (await db.prepare("SELECT user_id, last_read FROM dm_reads WHERE (user_id=?1 AND peer_id=?2) OR (user_id=?2 AND peer_id=?1)").bind(me.id, peer).all()).results || [];
         let myRead = 0, peerRead = 0;
         for (const x of rd) { if (x.user_id === me.id) myRead = x.last_read || 0; else peerRead = x.last_read || 0; }
         const unreadRow = await db.prepare("SELECT COUNT(*) AS n FROM dm_messages WHERE a_id=? AND b_id=? AND sender_id!=? AND deleted_at IS NULL AND id>?").bind(a, b, me.id, myRead).first();
         const gone = since ? ((await db.prepare("SELECT id FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at>? LIMIT 100").bind(a, b, Math.max(after - 1000, 0), since).all()).results || []).map((x) => x.id) : [];
+        const edited = since ? ((await db.prepare("SELECT id, body, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND edited_at>? AND deleted_at IS NULL ORDER BY edited_at LIMIT 100").bind(a, b, since).all()).results || []) : [];
         const p = await getUser(peer);
         if (!p) return fail("not_found", 404);
         const blocked = !!(await db.prepare("SELECT 1 AS x FROM dm_blocks WHERE blocker_id=? AND blocked_id=?").bind(me.id, peer).first());
-        const out = items.map((x) => (x.sender_id === me.id ? { ...x, seen: peerRead >= x.id } : x));
-        return json({ ok: true, items: out, gone, now: Date.now(), peer: person(p), blocked, me: me.id, peerRead, myRead, unread: (unreadRow && unreadRow.n) || 0 });
+        const out = items.map((x) => { const y = x.sender_id === me.id ? { ...x, seen: peerRead >= x.id } : { ...x }; if (y.edited_at == null) delete y.edited_at; return y; });
+        return json({ ok: true, items: out, gone, edited, now: Date.now(), peer: person(p), blocked, me: me.id, peerRead, myRead, unread: (unreadRow && unreadRow.n) || 0 });
       }
       if (op === "staff") {
         const rows = (await db.prepare(`SELECT ${PERSON} FROM users u LEFT JOIN user_avatars av ON av.user_id=u.id WHERE u.active=1 AND u.role IN ('admin','rep') AND u.id!=? ORDER BY CASE u.role WHEN 'admin' THEN 0 ELSE 1 END, u.id LIMIT 30`).bind(me.id).all()).results || [];
@@ -119,7 +125,8 @@ export async function handleDm(req, env, opts = {}) {
     if (!b) return fail("bad_request", 400);
 
     if (op === "send") {
-      const peer = idOf(b.peer), body = clean(b.body, MAX_BODY);
+      const peer = idOf(b.peer);
+      let body = clean(b.body, MAX_BODY);
       if (!peer || peer === me.id || !body) return fail("bad_request", 400);
       const p = await getUser(peer);
       if (!p || !p.active) return fail("not_found", 404);
@@ -134,6 +141,12 @@ export async function handleDm(req, env, opts = {}) {
       const hourly = await db.prepare("SELECT COUNT(*) AS n FROM dm_messages WHERE sender_id=? AND created_at>?").bind(me.id, now - 3600000).first();
       if (hourly && hourly.n >= 60) return fail("slow_down", 429);
       const [a, c] = pair(me.id, peer);
+      if (b.reply_to) { // الرد: الرسالة الأصلية من هذه المحادثة نفسها وغير محذوفة
+        const rid = idOf(b.reply_to);
+        const src = rid && await db.prepare("SELECT d.id, d.sender_id, d.body, " + NAME + " AS name FROM dm_messages d JOIN users u ON u.id=d.sender_id LEFT JOIN user_avatars av ON av.user_id=u.id WHERE d.id=? AND d.a_id=? AND d.b_id=? AND d.deleted_at IS NULL").bind(rid, a, c).first();
+        if (!src) return fail("bad_request", 400);
+        body = RE + JSON.stringify({ id: src.id, n: short(src.name), t: clean(plain(src.body).replace(/\s+/g, " "), 80) }) + "\n" + body;
+      }
       const exists = await db.prepare("SELECT 1 AS x FROM dm_threads WHERE a_id=? AND b_id=?").bind(a, c).first();
       if (!exists && me.role === "student") { // منع الإزعاج: عدد المحادثات الجديدة يومياً للطالب
         const fresh = await db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM dm_messages WHERE sender_id=? AND created_at>? GROUP BY a_id, b_id)").bind(me.id, now - 86400000).first();
@@ -142,10 +155,10 @@ export async function handleDm(req, env, opts = {}) {
       const r = await db.prepare("INSERT INTO dm_messages(a_id,b_id,sender_id,body,created_at) VALUES(?,?,?,?,?)").bind(a, c, me.id, body, now).run();
       const id = Number(r.meta.last_row_id);
       await db.prepare("INSERT INTO dm_threads(a_id,b_id,last_id,last_at,last_sender,last_body) VALUES(?,?,?,?,?,?) ON CONFLICT(a_id,b_id) DO UPDATE SET last_id=excluded.last_id,last_at=excluded.last_at,last_sender=excluded.last_sender,last_body=excluded.last_body")
-        .bind(a, c, id, now, me.id, body.slice(0, 80)).run();
+        .bind(a, c, id, now, me.id, plain(body).slice(0, 80)).run();
       await db.prepare("INSERT INTO dm_reads(user_id,peer_id,last_read) VALUES(?,?,?) ON CONFLICT(user_id,peer_id) DO UPDATE SET last_read=MAX(last_read, excluded.last_read)").bind(me.id, peer, id).run();
       // إشعار للمستلم وحده (لا يؤخّر الرد؛ الوسم لكل مرسل فيحلّ الجديد محل القديم)
-      const task = notifyUser(env, peer, { title: "رسالة خاصة · " + short(me.name), body: body.slice(0, 120), url: "dm.html?u=" + me.id, tag: "dm-" + me.id }).catch(() => null);
+      const task = notifyUser(env, peer, { title: "رسالة خاصة · " + short(me.name), body: plain(body).slice(0, 120), url: "dm.html?u=" + me.id, tag: "dm-" + me.id }).catch(() => null);
       if (opts.waitUntil) opts.waitUntil(task); else await task;
       return json({ ok: true, item: { id, sender_id: me.id, body, created_at: now } }, 201);
     }
@@ -159,6 +172,19 @@ export async function handleDm(req, env, opts = {}) {
       const target = upto ? Math.min(upto, top) : top;
       if (target > 0) await db.prepare("INSERT INTO dm_reads(user_id,peer_id,last_read) VALUES(?,?,?) ON CONFLICT(user_id,peer_id) DO UPDATE SET last_read=MAX(last_read, excluded.last_read)").bind(me.id, peer, target).run();
       return json({ ok: true, read: target });
+    }
+    if (op === "edit") {
+      // صاحب الرسالة فقط، خلال 48 ساعة؛ سطر الرد يبقى. يحدّث معاينة القائمة إن كانت آخر رسالة
+      const id = idOf(b.message_id), text = clean(b.body, MAX_BODY);
+      if (!id || !text) return fail("bad_request", 400);
+      const msg = await db.prepare("SELECT a_id, b_id, sender_id, body, created_at, deleted_at FROM dm_messages WHERE id=?").bind(id).first();
+      if (!msg || msg.deleted_at) return fail("not_found", 404);
+      if (msg.sender_id !== me.id || now - msg.created_at > 48 * 3600000) return fail("forbidden", 403);
+      const body = headOf(msg.body) + text;
+      if (body === msg.body) return json({ ok: true, item: { id, body, edited_at: null } });
+      await db.prepare("UPDATE dm_messages SET body=?, edited_at=? WHERE id=?").bind(body, now, id).run();
+      await db.prepare("UPDATE dm_threads SET last_body=? WHERE a_id=? AND b_id=? AND last_id=?").bind(text.slice(0, 80), msg.a_id, msg.b_id, id).run();
+      return json({ ok: true, item: { id, body, edited_at: now } });
     }
     if (op === "block" || op === "unblock") {
       const peer = idOf(b.peer); if (!peer || peer === me.id) return fail("bad_request", 400);
