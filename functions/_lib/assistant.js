@@ -10,7 +10,8 @@ import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
-import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, GUIDE_HREF, SITE_COURSE } from "./kb.js";
+import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, GUIDE_HREF, SITE_COURSE } from "./kb.js";
+import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -49,6 +50,11 @@ export function systemPrompt(mode, o) {
       "إن لم يكن الجواب في النص فابدأ بـ «لا أعرف — لم أجد هذا في ملف المحاضرة.» ثم يمكنك إضافة سطر واحد يبدأ بـ «معلومة عامة:» إن كنت متأكداً منها.");
   } else if (o.hasContext) {
     base.push("لديك «سياق المحاضرة». اعتمد عليه أولاً. إن لم يكن الجواب فيه فقل «لا أعرف — هذا ليس في ملخص المحاضرة.» ثم معلومة عامة موسومة بـ «معلومة عامة:» إن كنت متأكداً.");
+  } else if (mode === "ask" && o.agent) {
+    base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz).",
+      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل أو التلخيص، واستعمل make_quiz إن طلب اختباراً أو بطاقات أو مراجعة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
+      "اذكر المصدر بعد كل معلومة من الملفات هكذا: (م2، ص 5)، فقط بأرقام [مN] التي ظهرت لك. لا تخترع محاضرة أو صفحة. ما ليس في الملفات اكتب قبله «معلومة عامة (ليست من ملفاتك):».",
+      "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
   } else if (mode === "ask" && o.hasSources) {
     base.push("لديك «مقتطفات من محاضرات المنصة» مرقّمة [م1] [م2]… وجدها البحث في ملفات المحاضرات المرفوعة لهذا السؤال (قد لا يكون كلها مناسباً).",
       "إن كان الجواب فيها فأجب منها أولاً واذكر المصدر بعد كل معلومة هكذا: (م2، ص 5). لا تنسب إلى مقتطف ما ليس فيه.",
@@ -106,7 +112,7 @@ export function providerChain(env) {
 }
 
 // تفكير أقصر = جواب أسرع: لنماذج gpt-oss على Groq ونماذج Gemini فقط (يمكن إيقافه بـ AI_REASONING=default).
-function extraParams(p, env) {
+export function extraParams(p, env) {
   if (String(env.AI_REASONING || "") === "default") return {};
   if ((p.name === "groq" && /gpt-oss/.test(p.model)) || (p.name === "gemini" && /gemini/.test(p.model))) return { reasoning_effort: "low" };
   return {};
@@ -235,7 +241,7 @@ export async function streamChain(env, messages, maxTokens, fetchImpl, emit, res
 const withTimeout = (pr, ms) => Promise.race([pr, new Promise((ok) => setTimeout(() => ok(null), ms))]);
 
 // سؤال عربي بلا مصطلحات إنجليزية: نموذج صغير سريع على Workers AI يحوّله إلى كلمات بحث إنجليزية (أقل من ثانية عادةً).
-async function englishTerms(env, question) {
+export async function englishTerms(env, question) {
   if (!env.AI) return [];
   try {
     const out = await withTimeout(env.AI.run(env.CF_AI_FAST_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast", {
@@ -248,7 +254,7 @@ async function englishTerms(env, question) {
   } catch { return []; }
 }
 
-const courseIdsOf = (sem) => Object.keys(COURSE_SEMESTERS).filter((id) => COURSE_SEMESTERS[id].semester === sem);
+export const courseIdsOf = (sem) => Object.keys(COURSE_SEMESTERS).filter((id) => COURSE_SEMESTERS[id].semester === sem);
 
 export async function findSources(env, question, history, sem, isAdmin) {
   if (!(await hasIndexed(env))) return [];
@@ -257,30 +263,9 @@ export async function findSources(env, question, history, sem, isAdmin) {
   if (words.length < 2 && prev) words = [...words, ...keywords(prev)];
   if (latinCount(words) < 2) words = [...(await englishTerms(env, question + (prev ? " (" + prev + ")" : ""))), ...words];
   if (!words.length) return [];
-  let found = sem && !isAdmin ? await searchKb(env, words, { courses: courseIdsOf(sem) }) : [];
-  if (!found.length) found = await searchKb(env, words);
-  return found;
-}
-
-export function sourceCards(found) {
-  return found.map((x, i) => {
-    const site = x.courseId === SITE_COURSE;
-    const c = COURSE_SEMESTERS[x.courseId];
-    const href = site ? (GUIDE_HREF[x.page] || "index.html")
-      : "course.html?id=" + encodeURIComponent(x.courseId) + (Number.isInteger(x.number) && x.number > 0 ? "#lec-" + x.number : "");
-    return {
-      n: i + 1, site, courseId: x.courseId, course: site ? "دليل Medixa" : (c && c.name) || x.courseId,
-      number: site ? null : x.number, title: clip(x.title, 120), page: site ? null : x.page, href
-    };
-  });
-}
-
-function sourcesBlock(found, cards) {
-  return "مقتطفات من محاضرات المنصة:\n" + found.map((x, i) => {
-    const c = cards[i];
-    const head = c.site ? "دليل Medixa" : c.course + (c.number ? " — محاضرة " + c.number : "") + (c.title ? ": " + c.title : "") + (c.page ? " (ص " + c.page + ")" : "");
-    return "[م" + (i + 1) + "] " + head + "\n" + clip(x.text, 1200);
-  }).join("\n\n");
+  let found = sem && !isAdmin ? await searchKb(env, words, { courses: courseIdsOf(sem), limit: 14 }) : [];
+  if (!found.length) found = await searchKb(env, words, { limit: 14 });
+  return rerank(env, words.filter((w) => /^[a-z]/.test(w)).join(" ") || question, found, 6);
 }
 
 /* ---------- سياق المنصة ---------- */
@@ -396,6 +381,55 @@ export function parseItems(text, mode) {
   return out;
 }
 
+/* ---------- ذاكرة المحادثات (لكل طالب محادثاته فقط، 50 محادثة على الأكثر) ---------- */
+const CONV_RE = /^[A-Za-z0-9-]{8,40}$/;
+async function convHistory(env, user, id) {
+  if (!CONV_RE.test(String(id || ""))) return null;
+  try {
+    const c = await env.DB.prepare("SELECT id FROM ai_conversations WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+    if (!c) return null;
+    const rows = (await env.DB.prepare("SELECT role, content FROM ai_messages WHERE conv_id = ? ORDER BY id DESC LIMIT 10").bind(id).all()).results || [];
+    return rows.reverse().map((r) => ({ role: r.role, content: clip(r.content, 1500) }));
+  } catch { return null; }
+}
+async function saveTurn(env, user, conv, isNew, question, answer, meta, now) {
+  const stmts = [];
+  if (isNew) stmts.push(env.DB.prepare("INSERT INTO ai_conversations(id, user_id, title, created_at, updated_at) VALUES(?,?,?,?,?)").bind(conv, user.id, clip(question.replace(/\s+/g, " "), 70), now, now));
+  else stmts.push(env.DB.prepare("UPDATE ai_conversations SET updated_at = ? WHERE id = ? AND user_id = ?").bind(now, conv, user.id));
+  stmts.push(env.DB.prepare("INSERT INTO ai_messages(conv_id, user_id, role, content, meta, created_at) VALUES(?,?,?,?,?,?)").bind(conv, user.id, "user", clip(question, 2000), null, now));
+  stmts.push(env.DB.prepare("INSERT INTO ai_messages(conv_id, user_id, role, content, meta, created_at) VALUES(?,?,?,?,?,?)").bind(conv, user.id, "assistant", clip(answer, 12000), meta ? JSON.stringify(meta).slice(0, 20000) : null, now + 1));
+  await env.DB.batch(stmts);
+  if (isNew) {
+    const old = (await env.DB.prepare("SELECT id FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT -1 OFFSET 50").bind(user.id).all()).results || [];
+    for (const o of old) await env.DB.batch([env.DB.prepare("DELETE FROM ai_messages WHERE conv_id = ?").bind(o.id), env.DB.prepare("DELETE FROM ai_conversations WHERE id = ?").bind(o.id)]);
+  }
+  return conv;
+}
+async function handleConversations(p, req, env, user) {
+  const m = /^\/api\/assistant\/conversations(?:\/([A-Za-z0-9-]{8,40}))?$/.exec(p);
+  if (!m) return null;
+  try {
+    if (!m[1] && req.method === "GET") {
+      const rows = (await env.DB.prepare("SELECT id, title, updated_at FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 30").bind(user.id).all()).results || [];
+      return json({ ok: true, items: rows });
+    }
+    if (!m[1]) return fail("not_found", 404);
+    const own = await env.DB.prepare("SELECT id, title FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id).first();
+    if (!own) return fail("not_found", 404);
+    if (req.method === "GET") {
+      const rows = (await env.DB.prepare("SELECT role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || [];
+      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { role: r.role, content: r.content, sources: meta && meta.sources || [] }; }) });
+    }
+    if (req.method === "DELETE") {
+      const origin = req.headers.get("origin");
+      if (origin && origin !== new URL(req.url).origin) return fail("forbidden", 403);
+      await env.DB.batch([env.DB.prepare("DELETE FROM ai_messages WHERE conv_id = ? AND user_id = ?").bind(m[1], user.id), env.DB.prepare("DELETE FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id)]);
+      return json({ ok: true });
+    }
+    return fail("not_found", 404);
+  } catch { return fail("not_ready", 503, "ذاكرة المحادثات غير جاهزة بعد."); }
+}
+
 const sse = (o) => "data: " + JSON.stringify(o) + "\n\n";
 
 export async function handleAssistant(req, env, opts = {}) {
@@ -421,6 +455,8 @@ export async function handleAssistant(req, env, opts = {}) {
     }
     try { return json({ ok: true, status: await kbStatus(env), ai: !!env.AI }); } catch { return fail("not_ready", 503, "الفهرس لم يُنشأ بعد."); }
   }
+  const cvRes = await handleConversations(p, req, env, user);
+  if (cvRes) return cvRes;
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
   if (opts.waitUntil) opts.waitUntil(syncKb(env, { now, deps: opts.kbDeps }).catch(() => null));
 
@@ -463,33 +499,41 @@ export async function handleAssistant(req, env, opts = {}) {
   const refund = () => env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
-  const history = mode === "ask" || mode === "anatomy" ? (Array.isArray(b.history) ? b.history : []).slice(-6)
-    .filter((m) => m && (m.role === "user" || m.role === "assistant"))
-    .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : [];
   const json_ = mode === "quiz" || mode === "cards";
   const fetchImpl = opts.fetch || fetch;
+  // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
+  const remembered = mode === "ask" && b.conversation ? await convHistory(env, user, b.conversation) : null;
+  const history = remembered || (mode === "ask" || mode === "anatomy" ? (Array.isArray(b.history) ? b.history : []).slice(-6)
+    .filter((m) => m && (m.role === "user" || m.role === "assistant"))
+    .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : []);
+  // الوكيل (أدوات على المنصة) للسؤال العام مع البث؛ سؤال عن ملف مختار يبقى مباشراً وسريعاً
+  const agentOn = b.stream === true && mode === "ask" && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
+  const reg = makeRegistry();
+  let courses = null;
 
   // يبني الرسائل: سياق المنصة والبحث في المحاضرات يجريان معاً
   const prepare = async () => {
     let platform = "", found = [];
     if (mode === "ask") {
       const k = await studentKeys(env, user);
+      const sem = semOf(k);
+      courses = sem && user.role !== "admin" ? courseIdsOf(sem) : null;
       const searchIt = !pages.length && !context.trim();
       [platform, found] = await Promise.all([
         platformContext(env, user, now, k),
-        searchIt ? findSources(env, question, history, semOf(k), user.role === "admin").catch(() => []) : []
+        searchIt ? findSources(env, question, history, sem, user.role === "admin").catch(() => []) : []
       ]);
     }
-    const cards = sourceCards(found);
-    const parts = [systemPrompt(mode, { lang: b.lang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0 })];
+    const parts = [systemPrompt(mode, { lang: b.lang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn })];
     if (mode === "ask") parts.push("بيانات المنصة:\n" + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("المادة: " + course);
     if (lecture) parts.push("المحاضرة: " + lecture);
     if (pages.length) parts.push("نص ملف المحاضرة:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n"));
     else if (context) parts.push("سياق المحاضرة:\n" + context);
-    else if (found.length) parts.push(sourcesBlock(found, cards));
-    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, { role: "user", content: question }], cards };
+    else if (found.length) parts.push("مقتطفات من محاضرات المنصة:\n" + formatResults(reg, found, 1100));
+    else if (agentOn) parts.push("مقتطفات من محاضرات المنصة: لم يجد البحث التلقائي شيئاً؛ استعمل الأدوات إن كان السؤال عن محتوى المحاضرات.");
+    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, { role: "user", content: question }], cards: reg.cards() };
   };
 
   // البث: الكلمات تصل للطالب فور كتابتها بدل انتظار الجواب كاملاً
@@ -499,10 +543,21 @@ export async function handleAssistant(req, env, opts = {}) {
     const send = (o) => w.write(enc.encode(sse(o))).catch(() => null);
     const run = (async () => {
       try {
-        const { messages, cards } = await prepare();
-        if (cards.length) send({ sources: cards });
-        const r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }));
-        send({ done: 1, via: r.via, quota: await quotaNow() });
+        const { messages } = await prepare();
+        if (reg.size) send({ sources: reg.cards() });
+        let r = null;
+        if (agentOn) {
+          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, parseItems, aiText, extraParams, providerChain }); }
+          catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
+        }
+        if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }));
+        let conversation = null;
+        if (mode === "ask") {
+          const isNew = !remembered;
+          const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
+          conversation = await saveTurn(env, user, id, isNew, question, r.text, reg.size ? { sources: reg.cards() } : null, now).catch(() => null);
+        }
+        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         await refund().catch(() => null);
