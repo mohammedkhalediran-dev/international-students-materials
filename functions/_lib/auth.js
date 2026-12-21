@@ -152,7 +152,7 @@ async function googleLogin(req, env, now, opts) {
 
 
 /* ---------- البريد وكلمة المرور (بطلب محمد 2026-12-21) ---------- */
-const PW_ITER = 100000, PW_MAX_FAILS = 8, PW_WINDOW = 15 * 60 * 1000;
+const PW_ITER = 100000, PW_MAX_FAILS = 8, PW_MAX_IP = 60, PW_WINDOW = 15 * 60 * 1000;
 async function pwHash(pw, saltHex, iter) {
   const salt = unhex(saltHex);
   const key = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveBits"]);
@@ -179,7 +179,7 @@ async function tooMany(env, keys, now) {
   try {
     for (const k of keys) {
       const r = await env.DB.prepare("SELECT n, reset_at FROM pw_attempts WHERE k = ?").bind(k).first();
-      if (r && r.reset_at > now && r.n >= PW_MAX_FAILS) return true;
+      if (r && r.reset_at > now && r.n >= (k[0] === "e" ? PW_MAX_FAILS : PW_MAX_IP)) return true; // الـIP أوسع: عدة طلاب خلف شبكة واحدة (VPN/جوال)
     }
   } catch (e) { if (/no such table/i.test(String(e && e.message))) return false; throw e; }
   return false;
@@ -233,6 +233,7 @@ async function pwLogin(req, env, now) {
   const got = await pwHash(b.password.slice(0, 100), row ? row.salt : "00".repeat(16), row ? row.iterations : PW_ITER);
   if (!row || !sameStr(got, row.hash)) { await noteFail(env, keys, now); return fail("bad_credentials", 401); }
   if (!row.active) return fail("disabled", 403);
+  try { await env.DB.prepare("DELETE FROM pw_attempts WHERE k = ?").bind("e:" + email).run(); } catch { /* لا شيء */ }
   return finishLogin(env, req, row, now);
 }
 /* المشرف: كلمة مرور مؤقتة لحساب بريد (لا خدمة بريد للاستعادة). تنهي كل جلساته. */
