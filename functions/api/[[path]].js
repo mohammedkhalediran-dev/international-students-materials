@@ -15,6 +15,8 @@ import { handleAssistant } from "../_lib/assistant.js";
 import { handleChat } from "../_lib/chat.js";
 import { handleAvatar } from "../_lib/avatar.js";
 import { handleDm } from "../_lib/dm.js";
+import { handleMsg } from "../_lib/msg.js";
+import { handleMsgx } from "../_lib/msgx.js";
 import { handleSubjects } from "../_lib/subjects.js";
 import { loadCustomSubjects } from "../_lib/custom-subjects.js";
 import { handleTelegram } from "../_lib/telegram.js";
@@ -49,6 +51,10 @@ export async function onRequest({ request, env, waitUntil }) {
   if (rpRes) return rpRes;
   const dmRes = await handleDm(request, env, { currentUser, waitUntil }); // الرسائل الخاصة بين الحسابات
   if (dmRes) return dmRes;
+  const msgRes = await handleMsg(request, env, { currentUser, waitUntil }); // المراسلة: تزامن لحظي وكتابة وحضور
+  if (msgRes) return msgRes;
+  const msgxRes = await handleMsgx(request, env, { currentUser, waitUntil }); // المراسلة: وسائط وتفاعلات وتثبيت
+  if (msgxRes) return msgxRes;
   const chatRes = await handleChat(request, env, { waitUntil }); // الدردشة: غرف الكورسات (CHAT_ENABLED=1)
   if (chatRes) return chatRes;
   const pushRes = await handlePush(request, env, { currentUser });
