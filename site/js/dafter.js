@@ -1,0 +1,330 @@
+/* دفتري: دفاتر الطالب + مواد كورسه كمجلدات + محاضرات كل مادة ببطاقات معاينة.
+   إعادة بناء 2026-12-22 على مكوّنات الموقع (style.css، MS.icon، nav.js) بدل الصفحة المستقلة الداكنة. الروابط: #s=<معرّف المادة>. */
+(function () {
+  "use strict";
+  if (!window.MS) return;
+  MS.initHeader(); MS.initShared();
+  var $ = MS.$, el = MS.el, LANG = MS.lang || "ar", NBKEY = "medixa.notebooks.v1";   // نفس مخزن دفاتر قارئ PDF
+  var LIST = COURSES.map(function (c) { return Object.assign({}, c, { lectures: (c.lectures || []).filter(function (l) { return !l.draft; }) }); });
+  function lastAdded(l) { return (l.files || []).reduce(function (m, f) { return (f.added || "") > m ? f.added : m; }, ""); }
+  function urlOf(f) { return f.url || (f.path ? ((typeof SITE !== "undefined" && SITE.filesBase) || "files/") + String(f.path).split("/").map(encodeURIComponent).join("/") : ""); }
+  function isPdf(f) { var u = urlOf(f); return !f.external && !!u && (/(^|\/)api\/file\//.test(u) || /\.pdf($|\?)/i.test(u)); }
+  function filesOf(l) { return (l.files || []).filter(function (f) { return !f.draft && urlOf(f); }); }
+  function openHref(f) { return isPdf(f) ? readerHref(urlOf(f)) : urlOf(f); }
+  function pdfOf(l) {
+    var f = filesOf(l).filter(isPdf)[0];
+    return f ? { url: urlOf(f), size: f.size, added: f.added } : null;
+  }
+
+  function readerHref(u) { return "pdf-notes.html?file=" + encodeURIComponent(u); }
+  function lectureHref(c, l) { return "course.html?id=" + encodeURIComponent(c.id) + "#lec-" + l.number; }
+  function day(v) {
+    var d = v ? new Date(v) : null; if (!d || isNaN(d)) return "";
+    var o = { day: "numeric", month: "long" }; if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+    return d.toLocaleDateString(LANG === "en" ? "en-GB" : LANG === "fa" ? "fa-IR-u-ca-gregory-nu-latn" : "ar-u-nu-latn", o);
+  }
+  function notebooks() {
+    try { var v = JSON.parse(localStorage.getItem(NBKEY) || "[]"); return Array.isArray(v) ? v.filter(function (n) { return n && typeof n.id === "string" && /^[a-z0-9]{3,20}$/.test(n.id); }) : []; }
+    catch (e) { return []; }
+  }
+  function byId(id) { return LIST.filter(function (c) { return c.id === id; })[0] || null; }
+  function nameOf(c) { return LANG === "en" ? c.name : LANG === "fa" ? (c.nameFa || c.nameAr || c.name) : (c.nameAr || c.name); }
+  function pref(k, d) { try { return localStorage.getItem("dafter." + k) || d; } catch (e) { return d; } }
+  function setPref(k, v) { try { localStorage.setItem("dafter." + k, v); } catch (e) { /* تفضيل جهاز فقط */ } }
+  function nbLabel(n) { return n === 1 ? "دفتر واحد" : n === 2 ? "دفتران" : n + (n <= 10 ? " دفاتر" : " دفتراً"); }
+  function qLabel(n) { return n === 1 ? "ملف أسئلة واحد" : n === 2 ? "ملفا أسئلة" : n + (n <= 10 ? " ملفات أسئلة" : " ملف أسئلة"); }
+
+  /* ---------- معاينة الصفحة الأولى: تُرسم مرة واحدة على الجهاز وتُحفظ (IndexedDB) ---------- */
+  var Thumbs = (function () {
+    var dbp = null, queue = [], busy = false, lib = null, io = null, memo = {};
+    function db() {
+      if (dbp) return dbp;
+      dbp = new Promise(function (res) {
+        try {
+          var r = indexedDB.open("medixa-dafter-thumbs", 1);
+          r.onupgradeneeded = function () { r.result.createObjectStore("img"); };
+          r.onsuccess = function () { res(r.result); };
+          r.onerror = function () { res(null); };
+        } catch (e) { res(null); }
+      });
+      return dbp;
+    }
+    function get(key) {
+      return db().then(function (d) {
+        if (!d) return null;
+        return new Promise(function (res) { try { var q = d.transaction("img").objectStore("img").get(key); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; } catch (e) { res(null); } });
+      });
+    }
+    function put(key, blob) {
+      return db().then(function (d) { if (!d) return; try { d.transaction("img", "readwrite").objectStore("img").put(blob, key); } catch (e) { /* مساحة الجهاز ممتلئة: لا بأس */ } });
+    }
+    function loadLib() {
+      if (lib) return lib;
+      lib = new Promise(function (res, rej) {
+        if (window.pdfjsLib) return res(window.pdfjsLib);
+        var s = document.createElement("script"); s.src = "vendor/pdfjs/pdf.min.js";
+        s.onload = function () { if (!window.pdfjsLib) return rej(Error("pdfjs")); pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs/pdf.worker.min.js", location.href).href; res(pdfjsLib); };
+        s.onerror = function () { lib = null; rej(Error("pdfjs")); };
+        document.head.appendChild(s);
+      });
+      return lib;
+    }
+    /* تنزيل الملف كاملاً ثقيل على بيانات الهاتف: نرسم فوراً ما هو محفوظ على الجهاز، وغيره حتى 15 ميغا ما لم يُفعَّل توفير البيانات */
+    function allowed(f) {
+      var abs = new URL(f.url, location.href).href;
+      var cached = window.caches ? caches.match(abs).then(function (r) { return !!r; }).catch(function () { return false; }) : Promise.resolve(false);
+      return cached.then(function (hit) {
+        if (hit) return true;
+        var c = navigator.connection; if (c && c.saveData) return false;
+        return !(Number(f.size) > 15 * 1048576);
+      });
+    }
+    function render(f) {
+      return loadLib().then(function (L) {
+        return fetch(f.url, { credentials: "same-origin" }).then(function (r) { if (!r.ok) throw Error("HTTP " + r.status); return r.arrayBuffer(); }).then(function (buf) {
+          return L.getDocument({ data: buf, disableFontFace: true, isEvalSupported: false, standardFontDataUrl: new URL("vendor/pdfjs/standard_fonts/", location.href).href }).promise;
+        }).then(function (doc) {
+          return doc.getPage(1).then(function (page) {
+            var v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 460 / v1.width });
+            var cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+            cv.style.direction = "ltr";
+            var ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+            return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+              return new Promise(function (res) { cv.toBlob(function (b) { cv.width = cv.height = 0; res(b); }, "image/jpeg", 0.8); });
+            });
+          }).then(function (b) { doc.destroy(); return b; }, function (e) { doc.destroy(); throw e; });
+        });
+      });
+    }
+    function show(box, blob) {
+      if (!blob || !box.isConnected) return;
+      var img = new Image(); img.alt = ""; img.decoding = "async";
+      img.onload = function () { var ph = box.querySelector(".daf-ph"); if (ph) ph.remove(); };
+      img.src = URL.createObjectURL(blob);
+      box.insertBefore(img, box.firstChild);
+    }
+    function pump() {
+      if (busy) return;
+      var job = queue.shift(); if (!job) return;
+      busy = true;
+      var done = function () { busy = false; setTimeout(pump, 30); };
+      allowed(job.f).then(function (ok) {
+        if (!ok) return null;
+        return render(job.f).then(function (b) { if (b) { put(job.key, b); memo[job.key] = b; } return b; });
+      }).then(function (b) { if (b) job.boxes.forEach(function (x) { show(x, b); }); }).catch(function () { /* ملف تالف أو بلا اتصال: تبقى المعاينة البديلة */ }).then(done);
+    }
+    function want(box) {
+      var key = box.dataset.key, f = box._file; if (!key || !f) return;
+      if (memo[key]) return show(box, memo[key]);
+      get(key).then(function (b) {
+        if (b) { memo[key] = b; return show(box, b); }
+        var j = queue.filter(function (q) { return q.key === key; })[0];
+        if (j) j.boxes.push(box); else queue.push({ key: key, f: f, boxes: [box] });
+        pump();
+      });
+    }
+    function watch(box, f) {
+      box._file = f; box.dataset.key = f.url + "|" + (f.size || "");
+      if (!("IntersectionObserver" in window)) return want(box);
+      io = io || new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); want(e.target); } }); }, { rootMargin: "300px 0px" });
+      io.observe(box);
+    }
+    function reset() { queue.length = 0; if (io) io.disconnect(); }
+    return { watch: watch, reset: reset };
+  })();
+
+
+  /* ---------- أجزاء البطاقة ---------- */
+  function title(text, skip) {
+    var h = el("h3", "daf-name", text.replace(/([a-z]{3})([A-Z][a-z]{2})/g, "$1\u200b$2"));   // FemaleReproductive ينكسر بين الكلمتين
+    if (!/[\u0600-\u06FF]/.test(text)) h.lang = "en";
+    if (skip) h.setAttribute("data-i18n-skip", "");   // نص كتبه الطالب أو عنوان ملف: لا يُترجم
+    return h;
+  }
+  function dots(o) {
+    var b = el("button", "daf-dots"); b.type = "button"; b.setAttribute("aria-label", "خيارات"); b.setAttribute("aria-haspopup", "menu"); b.appendChild(MS.icon("more", 20));
+    b.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); openMenu(b, o.menu()); });
+    return b;
+  }
+  function hit(o) {
+    var a = el("a", "daf-hit"); a.href = o.href; a.setAttribute("aria-label", o.label);
+    if (o.external) { a.target = "_blank"; a.rel = "noopener"; }
+    if (o.choose) { a.setAttribute("aria-haspopup", "menu"); a.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); openMenu(a, o.choose); }); }   // أكثر من ملف: أيها يفتح؟
+    return a;
+  }
+  /* بطاقة واحدة للمواد والمحاضرات: صورة ← سطر صغير ← عنوان ← سطر ثانوي ← تذييل (معلومة + خيارات) */
+  function card(o) {
+    var a = el("article", "daf-card card" + (o.cls || "")), md = el("div", "daf-media"), bd = el("div", "daf-main"), ft = el("div", "daf-foot");
+    md.appendChild(o.media); a.appendChild(hit(o)); a.appendChild(md);
+    if (o.kicker) bd.appendChild(el("span", "daf-kicker", o.kicker));
+    bd.appendChild(title(o.title, true));
+    if (o.second) { var s = el("p", "daf-second", o.second); s.setAttribute("data-i18n-skip", ""); if (!/[\u0600-\u06FF]/.test(o.second)) s.lang = "en"; bd.appendChild(s); }
+    a.appendChild(bd);
+    var info = el("div", "daf-info"); (o.info || []).forEach(function (t) { if (t) info.appendChild(typeof t === "string" ? el("span", "", t) : t); });
+    ft.appendChild(info); ft.appendChild(dots(o)); a.appendChild(ft);
+    if (o.mark) md.appendChild(o.mark);
+    if (o.file) Thumbs.watch(md, o.file);
+    return a;
+  }
+  function mark(cls, icon) { var s = el("span", "daf-mark " + cls); s.setAttribute("aria-hidden", "true"); s.appendChild(MS.icon(icon, 16)); return s; }   // علامة في زاوية الصورة
+  function paper(text) {
+    var p = el("div", "daf-ph"); p.setAttribute("aria-hidden", "true"); var b = el("b", "", text); b.dir = "auto"; b.setAttribute("data-i18n-skip", ""); p.appendChild(b);
+    for (var i = 0; i < 4; i++) p.appendChild(el("i")); return p;
+  }
+
+  /* ---------- القائمة المنبثقة ---------- */
+  var menu = $("dfMenu"), from = null;
+  function closeMenu(refocus) { if (menu.hidden) return; menu.hidden = true; if (from) { from.setAttribute("aria-expanded", "false"); if (refocus) from.focus(); } from = null; }
+  function openMenu(btn, items) {
+    menu.textContent = "";
+    items.forEach(function (it) {
+      if (it === "-") return menu.appendChild(el("hr"));
+      var n = el(it.href ? "a" : "button", "", it.label); n.setAttribute("role", "menuitem");
+      if (it.raw) { n.setAttribute("data-i18n-skip", ""); n.dir = "auto"; }
+      if (it.href) { n.href = it.href; if (it.external) { n.target = "_blank"; n.rel = "noopener"; } n.addEventListener("click", function () { closeMenu(); }); }
+      else { n.type = "button"; n.addEventListener("click", function () { closeMenu(); it.run(); }); }
+      menu.appendChild(n);
+    });
+    menu.hidden = false; from = btn; btn.setAttribute("aria-expanded", "true");
+    var r = btn.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight, top = r.bottom + 4, tall = r.height > 100;
+    if (tall) top = r.top + r.height / 2 - h / 2;
+    if (top + h > innerHeight - 80) top = r.top - h - 4;
+    menu.style.left = Math.min(Math.max(8, tall ? r.left + (r.width - w) / 2 : r.left), innerWidth - w - 8) + "px"; menu.style.top = Math.max(8, tall ? Math.min(top, innerHeight - h - 80) : top) + "px";
+    menu.querySelector("a,button").focus({ preventScroll: true });
+  }
+  document.addEventListener("click", function (e) { if (!menu.contains(e.target)) closeMenu(); });
+  document.addEventListener("keydown", function (e) {
+    if (menu.hidden) return;
+    if (e.key === "Escape") return closeMenu(true);
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    var all = [].slice.call(menu.querySelectorAll("a,button")), i = all.indexOf(document.activeElement); e.preventDefault();
+    all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length].focus();
+  });
+  addEventListener("scroll", function () { closeMenu(); }, { passive: true });
+
+  /* ---------- العناصر ---------- */
+  var st = { c: null, filter: "all", q: "" };
+  function nbItems() {
+    return notebooks().map(function (n) {
+      var t = String(n.title || "دفتر"), href = readerHref("notebook:" + n.id);
+      return { group: "nb", tags: ["nb"], t: Number(n.created) || 0, name: t, build: function () {
+        var a = el("a", "daf-nb card"), m = el("span", "daf-nb-main"), ic = el("span", "tile"); a.href = href; ic.appendChild(MS.icon("quill", 22));
+        a.appendChild(ic); m.appendChild(title(t, true)); if (n.created) m.appendChild(el("span", "daf-date", day(Number(n.created)))); a.appendChild(m); a.appendChild(MS.icon("arrow", 20)); return a;
+      } };
+    });
+  }
+  function subjectItems() {
+    return LIST.map(function (c) {
+      var n = c.lectures.length, x = (c.extras || []).length, done = MS.progress.done(c), nm = nameOf(c), fav = MS.favs.has(c.id);
+      var t = c.lectures.reduce(function (m, l) { var a = lastAdded(l); return a > m ? a : m; }, "");
+      return { group: "subj", tags: fav ? ["subj", "fav"] : ["subj"], t: t ? new Date(t).getTime() || 0 : 0, name: nm + " " + (c.nameAr || "") + " " + c.name, sort: nm, build: function () {
+        var media = el("div", "daf-cover"), href = "#s=" + encodeURIComponent(c.id), count = n ? MS.lecturesLabel(n) : x ? qLabel(x) : "لا محاضرات بعد";
+        media.appendChild(MS.icon(c.icon || "book", 40));
+        if (c.image) { var im = new Image(); im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = c.image; media.appendChild(im); }
+        var a = card({ mark: fav ? mark("is-fav", "star") : null, cls: " daf-folder" + (n || x ? "" : " is-empty"), media: media, title: nm, second: LANG === "en" ? "" : c.name, href: href, label: nm + "، " + I18N.t(count),
+          info: [el("strong", "", count), done ? el("span", "", done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n) : ""],
+          menu: function () {
+            return [{ label: "فتح المادة", href: href }, { label: "صفحة المادة في الموقع", href: "course.html?id=" + encodeURIComponent(c.id) }, "-",
+              { label: fav ? "إزالة من المفضلة" : "إضافة إلى المفضلة", run: function () { MS.favs.toggle(c.id); paint(); } }];
+          } });
+        if (done) { var bar = el("div", "bar daf-bar"), i = el("i"); i.style.setProperty("--p", Math.round(done / n * 100) + "%"); bar.setAttribute("aria-hidden", "true"); bar.appendChild(i); a.appendChild(bar); }
+        return a;
+      } };
+    });
+  }
+  function lectureItems(c) {
+    var items = c.lectures.map(function (l) {
+      var t = String(lastAdded(l)).slice(0, 10), fs = filesOf(l), pdf = pdfOf(l), read = MS.progress.isRead(c.id, l.number), num = "المحاضرة " + l.number, nm = l.title || num;
+      var links = fs.map(function (f, i) { return { label: f.label || "PDF " + (i + 1), raw: true, href: openHref(f), external: !isPdf(f) }; });
+      return { group: "lec", tags: [read ? "read" : "unread"], n: l.number, t: t ? new Date(t).getTime() || 0 : 0, name: nm + " " + num, build: function () {
+        var href = links.length ? links[0].href : lectureHref(c, l);
+        return card({ media: paper(nm), file: pdf, kicker: l.title ? num : "", title: nm, href: href, label: num + (l.title ? ": " + nm : "") + (read ? "، " + I18N.t("مقروءة") : ""), mark: read ? mark("is-read", "check") : null,
+          external: links.length === 1 && links[0].external, choose: links.length > 1 ? links : null,
+          info: [links.length > 1 ? el("strong", "", MS.filesLabel(links.length)) : links.length ? "" : "بلا ملف بعد", t ? el("span", "", day(t)) : ""],
+          menu: function () {
+            var m = links.length === 1 ? [{ label: links[0].external ? "فتح الرابط" : "اكتب وظلّل", href: href, external: links[0].external }] : links.length ? links.concat("-") : [];
+            return m.concat({ label: "صفحة المحاضرة", href: lectureHref(c, l) }, "-", { label: read ? "تعليمها غير مقروءة" : "تعليمها مقروءة", run: function () { MS.progress.toggle(c.id, l.number); paint(); } });
+          } });
+      } };
+    });
+    (c.extras || []).forEach(function (x, i) {
+      if (x.draft || !urlOf(x)) return;
+      var kind = x.type === "exam" ? "أسئلة السنوات السابقة" : x.type === "quiz" ? "اختبار" : "ملف للمادة", nm = x.label || x.title || kind, pdf = isPdf(x), href = openHref(x), t = String(x.added || "").slice(0, 10);
+      items.push({ group: "extra", tags: ["extra"], n: i, t: t ? new Date(t).getTime() || 0 : 0, name: nm, build: function () {
+        return card({ media: paper(nm), file: pdf ? { url: urlOf(x), size: x.size } : null, kicker: kind, title: nm, href: href, external: !pdf, label: kind + ": " + nm,
+          info: [pdf ? "" : el("strong", "", "رابط"), t ? el("span", "", day(t)) : ""],
+          menu: function () { return [{ label: pdf ? "اكتب وظلّل" : "فتح الرابط", href: href, external: !pdf }, { label: "صفحة المادة في الموقع", href: "course.html?id=" + encodeURIComponent(c.id) }]; } });
+      } });
+    });
+    return items;
+  }
+
+  /* ---------- الرسم ---------- */
+  function paint() {
+    closeMenu(); Thumbs.reset();
+    var c = st.c, items = c ? lectureItems(c) : nbItems().concat(subjectItems()), key = c ? "sortSubj" : "sortHome";
+    var sorts = c ? [["number", "حسب الرقم"], ["recent", "الأحدث أولاً"]] : [["recent", "الأحدث أولاً"], ["name", "حسب الاسم"]], sort = pref(key, sorts[0][0]);
+    var sel = $("dfSort"); sel.textContent = ""; sorts.forEach(function (s) { var o = el("option", "", s[1]); o.value = s[0]; sel.appendChild(o); }); sel.value = sort; sel.onchange = function () { setPref(key, sel.value); paint(); };
+
+    // التصفية: بنفس أزرار صفحة الكورس، والعدد على كل زر
+    var box = $("dfChips"), groups = c ? [["all", "الكل"], ["unread", "غير المقروءة"], ["read", "المقروءة"], ["extra", "الأسئلة"]] : [["all", "الكل"], ["subj", "المواد"], ["nb", "دفاتري"], ["fav", "المفضلة"]];
+    box.textContent = "";
+    groups.forEach(function (g) {
+      var n = g[0] === "all" ? items.length : items.filter(function (i) { return i.tags.indexOf(g[0]) !== -1; }).length;
+      if (g[0] === "extra" && !n) return;
+      var b = el("button", "chip" + (st.filter === g[0] ? " is-on" : "")); b.type = "button"; b.setAttribute("aria-pressed", String(st.filter === g[0]));
+      b.appendChild(el("span", "", g[1])); b.appendChild(el("small", "", String(n))); b.addEventListener("click", function () { st.filter = g[0]; paint(); }); box.appendChild(b);
+    });
+
+    if (st.filter !== "all") items = items.filter(function (i) { return i.tags.indexOf(st.filter) !== -1; });
+    var q = MS.norm(st.q.trim()); if (q) items = items.filter(function (i) { return MS.norm(i.name).indexOf(q) !== -1; });
+    items.sort(sort === "name" ? function (a, b) { return String(a.sort || a.name).localeCompare(String(b.sort || b.name), LANG); } : sort === "number" ? function (a, b) { return a.n - b.n; } : function (a, b) { return b.t - a.t || (a.n || 0) - (b.n || 0); });
+
+    var list = $("dfList"); list.textContent = "";
+    (c ? [["lec", "المحاضرات", MS.lecturesLabel], ["extra", "الاختبارات وأسئلة السنوات السابقة", MS.filesLabel]] : [["nb", "دفاتري", nbLabel], ["subj", "المواد الدراسية", MS.subjectsLabel]]).forEach(function (s) {
+      var part = items.filter(function (i) { return i.group === s[0]; }), nb = s[0] === "nb" && !q && (st.filter === "all" || st.filter === "nb");
+      if (!part.length && !nb) return;
+      var sec = el("section", "daf-sec"), hd = el("div", "section-head"), h = el("h2", "", s[1]), g = el("div", s[0] === "nb" ? "daf-nbs" : "daf-grid");
+      if (part.length) { h.appendChild(document.createTextNode(" ")); h.appendChild(el("small", "", s[2](part.length))); } hd.appendChild(h);
+      if (s[0] === "nb") { var add = el("button", "section-link daf-add"); add.type = "button"; add.appendChild(MS.icon("plus", 18)); add.appendChild(el("span", "", "دفتر جديد")); add.addEventListener("click", newNb); hd.appendChild(add); }
+      part.forEach(function (i) { g.appendChild(i.build()); });
+      if (!part.length) g.appendChild(el("p", "daf-hint", "دفتر فارغ تكتب فيه ملاحظاتك بخط يدك."));
+      sec.appendChild(hd); sec.appendChild(g); list.appendChild(sec);
+    });
+    var em = $("dfEmpty"); em.hidden = !!list.childNodes.length; em.textContent = "";
+    if (!em.hidden) em.appendChild(el("strong", "", q ? "لا نتائج لهذا البحث." : c ? (st.filter === "read" ? "لم تعلّم أي محاضرة مقروءة بعد." : st.filter === "unread" ? "قرأت كل محاضرات هذه المادة." : "لا توجد محاضرات بعد.") : st.filter === "fav" ? "لا مواد في المفضلة. أضفها من زر الخيارات في البطاقة." : "لا توجد مواد بعد."));
+  }
+
+  function route(e) {
+    var m = /^#s=(.+)$/.exec(location.hash || ""), c = null; try { c = m ? byId(decodeURIComponent(m[1])) : null; } catch (er) { /* رابط تالف: الرئيسية */ }
+    if (c !== st.c) { st.filter = "all"; st.q = ""; $("dfQ").value = ""; }
+    st.c = c;
+    var cr = $("dfCrumb"); cr.textContent = "";
+    [["الرئيسية", "index.html"], ["دفتري", c ? "dafter.html#" : ""], c ? [nameOf(c), "", true] : null].forEach(function (x) {
+      if (!x) return; var li = el("li"), n = el(x[1] ? "a" : "span", "", x[0]); if (x[1]) n.href = x[1]; else n.setAttribute("aria-current", "page"); if (x[2]) n.setAttribute("data-i18n-skip", ""); li.appendChild(n); cr.appendChild(li);
+    });
+    var t = $("dfTitle"); t.textContent = ""; var tt = el("span", "", c ? nameOf(c) : "دفتري"); if (c) tt.setAttribute("data-i18n-skip", ""); t.appendChild(tt);
+    var sub = $("dfSub"); sub.textContent = ""; if (!c) sub.textContent = "مواد كورسك ودفاترك في مكان واحد"; else if (LANG !== "en" && c.name !== nameOf(c)) { var b = el("bdi", "", c.name); b.lang = "en"; sub.appendChild(b); }
+    $("dfQ").placeholder = I18N.t(c ? "ابحث في محاضرات المادة" : "ابحث في دفتري"); $("dfQ").setAttribute("aria-label", $("dfQ").placeholder);
+    $("dfQ")["i18nplaceholder"] = $("dfQ")["i18naria-label"] = $("dfQ").placeholder;   // مُترجم هنا، فلا يترجمه i18n مرة ثانية
+    document.title = (c ? nameOf(c) + " | " : "") + I18N.t("دفتري") + " | Medixa";
+    paint(); if (e) scrollTo(0, 0);
+  }
+  $("dfQ").addEventListener("input", function () { st.q = this.value; paint(); });
+
+  /* ---------- دفتر جديد (نفس مخزن دفاتر «اكتب وظلّل») ---------- */
+  var dlg = $("dfDlg");
+  function newNb() { $("dfName").value = ""; if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); $("dfName").focus(); }
+  $("dfNo").addEventListener("click", function () { dlg.close(); });
+  $("dfForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var id = "n" + Math.random().toString(36).slice(2, 9), list = notebooks();
+    list.push({ id: id, title: $("dfName").value.trim().slice(0, 60) || "دفتر", created: Date.now() });
+    try { localStorage.setItem(NBKEY, JSON.stringify(list)); } catch (err) { dlg.close(); if (MS.toast) MS.toast("تعذّر الحفظ على هذا الجهاز"); return; }
+    dlg.close(); location.href = readerHref("notebook:" + id);
+  });
+
+  addEventListener("hashchange", route);
+  addEventListener("pageshow", function (e) { if (e.persisted) paint(); });
+  route();
+})();
