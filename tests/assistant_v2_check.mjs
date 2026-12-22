@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, providerChain, parseItems, cleanPages } from "../functions/_lib/assistant.js";
+import { handleAssistant, providerChain, parseItems, cleanPages, resetCooling } from "../functions/_lib/assistant.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
@@ -46,11 +46,25 @@ ok(providerChain({ ...env, GEMINI_MODEL: "gemini-2.5-pro" })[0].model === "gemin
 ok((await call(1, { question: "x" }, { DB })).s === 503, "بلا أي نموذج: 503");
 
 // ---- سؤال عام: Gemini يفشل (حصة) ← Groq يجيب
-plan = [{ status: 429 }, { status: 200, text: "امتحانك القادم Head & Neck يوم 2026-12-10" }]; sent = [];
+// حصة Flash انتهت (429) ← Flash-Lite بالمفتاح نفسه، وانتهت أيضاً ← Groq
+plan = [{ status: 429 }, { status: 429 }, { status: 200, text: "امتحانك القادم Head & Neck يوم 2026-12-10" }]; sent = [];
 let r = await call(1, { question: "متى امتحاني القادم؟", lang: "ar" }, env);
 ok(r.s === 200 && r.j.via === "groq" && /Head & Neck/.test(r.j.answer), "الانتقال التلقائي من Gemini إلى Groq");
-ok(sent[0].url.includes("generativelanguage.googleapis.com") && sent[0].auth === "Bearer gk" && sent[1].url.includes("api.groq.com"), "عناوين ومفاتيح المزوّدين");
-const sys = sent[1].body.messages[0].content;
+ok(sent[0].body.model === "gemini-flash-latest" && sent[1].body.model === "gemini-flash-lite-latest" && sent[1].url.includes("generativelanguage"), "429 على Flash ← Flash-Lite قبل المزوّد التالي");
+ok(sent[0].body.temperature === undefined && sent[0].body.max_tokens >= 4096 && sent[2].body.temperature === 0.3, "Gemini بحرارته الافتراضية وحدّ يتسع للتفكير");
+ok(sent[0].url.includes("generativelanguage.googleapis.com") && sent[0].auth === "Bearer gk" && sent[2].url.includes("api.groq.com"), "عناوين ومفاتيح المزوّدين");
+plan = [{ status: 200, text: "x" }]; sent = [];
+await call(1, { question: "سؤال آخر" }, env);
+ok(sent.length === 1 && sent[0].url.includes("api.groq.com"), "نموذجا Gemini المنتهيان يُتخطّيان بضع دقائق فلا يتأخر السؤال التالي");
+resetCooling();
+plan = [{ status: 429 }, { status: 200, text: "من Lite" }]; sent = [];
+r = await call(1, { question: "ثالث" }, env);
+ok(r.j.via === "gemini" && r.j.answer === "من Lite" && sent[1].body.model === "gemini-flash-lite-latest", "Lite يجيب حين تنتهي حصة Flash");
+resetCooling();
+plan = [{ status: 429 }, { status: 429 }, { status: 200, text: "امتحانك القادم Head & Neck يوم 2026-12-10" }]; sent = [];
+r = await call(1, { question: "متى امتحاني القادم؟", lang: "ar" }, env);
+resetCooling();
+const sys = sent[2].body.messages[0].content;
 ok(sys.includes("الكورس 3") && sys.includes("Physiology") && sys.includes("Kidney") && sys.includes("Hall 4"), "الجدول المنشور في السياق");
 ok(!sys.includes("DraftSubject"), "المسودات لا تظهر");
 ok(sys.includes("Head & Neck") && sys.includes("2026-12-10") && !sys.includes("Old exam"), "الامتحانات القادمة فقط");

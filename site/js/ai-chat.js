@@ -274,7 +274,9 @@
     root.hidden = false;
     var history = [];
     var current = opts.file ? { url: opts.file, course: opts.courseName || "", title: opts.lectureTitle || "" } : null;
-    var conv = null, busy = false, ctl = null, picked = null, convs = [], convsLoaded = false;
+    var conv = null, busy = false, ctl = null, picked = null, convs = [], convsLoaded = false, gen = 0;
+    // جواب جارٍ ثم «محادثة جديدة» أو فتح محادثة أخرى: نوقفه ولا نترك نتيجته تدخل المحادثة الجديدة
+    function dropCurrent() { if (!busy) return; gen++; if (ctl) ctl.abort(); ctl = null; setBusy(false); }
 
     /* ===== الهيكل: قائمة المحادثات + المحادثة ===== */
     var app = el("div", "ai-app" + (opts.full ? " ai-full" : ""));
@@ -462,17 +464,18 @@
       window.history.replaceState(null, "", u.pathname.split("/").pop() + u.search + u.hash);
     }
     function newChat() {
-      if (busy) return;
+      dropCurrent();
       conv = null; history = []; log.textContent = ""; titleEl.textContent = "";
       showHero(true); markOn(); setUrl(); openSide(false);
       input.focus();
     }
     newBtn.addEventListener("click", newChat); newTop.addEventListener("click", newChat);
     function openConv(id, title) {
-      if (busy) return;
+      dropCurrent();
+      var mine = ++gen;
       openSide(false);
       return fetch("api/assistant/conversations/" + encodeURIComponent(id), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
-        if (!j.ok) return;
+        if (!j.ok || mine !== gen) return;
         conv = id; history = []; log.textContent = ""; titleEl.textContent = j.title || title || "";
         var ms = j.messages || [], lastQ = "", lastU = null;
         ms.forEach(function (m, i) {
@@ -871,8 +874,12 @@
     }
 
     /* البث: الخطوات والكلمات تظهر فور وصولها */
-    function readStream(r, wait, q, hadPic) {
+    function readStream(r, wait, q, hadPic, mine) {
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", sources = null, end = null, queued = false, closed = false;
+      // دقيقة بلا أي بيانات (الخادم يرسل نبضة كل 15 ثانية) = الاتصال معلّق: نوقفه ونقول ذلك بدل الانتظار بلا نهاية
+      var slow = false, idle = null, myCtl = ctl;
+      function arm() { clearTimeout(idle); idle = setTimeout(function () { slow = true; try { reader.cancel(); } catch (e) { /* مغلق */ } if (myCtl) myCtl.abort(); }, opts.idleMs || 60000); }
+      arm();
       wait.textContent = "";
       var stepsBox = el("div", "ai-steps"); stepsBox.hidden = true; wait.appendChild(stepsBox);
       var body = el("div", "ai-body ai-typing"); wait.appendChild(body);
@@ -897,7 +904,9 @@
       }
       function pump() {
         return reader.read().then(function (x) {
+          if (mine !== gen) { clearTimeout(idle); return; } // المستخدم انتقل إلى محادثة أخرى
           if (!x.done) {
+            arm();
             buf += dec.decode(x.value, { stream: true });
             var i;
             while ((i = buf.indexOf("\n\n")) !== -1) {
@@ -906,7 +915,8 @@
             }
             return pump();
           }
-          closed = true; body.classList.remove("ai-typing");
+          closed = true; clearTimeout(idle); body.classList.remove("ai-typing");
+          if (slow) { fail(wait, T("تأخر الجواب كثيراً. حاول مرة أخرى.")); return; }
           if (end && end.done && text) {
             render(body, text); showSources(wait, sources);
             if (end.conversation) onConv(end.conversation, q);
@@ -915,7 +925,9 @@
           } else fail(wait, (end && end.message) || T("حدث خطأ، حاول مرة أخرى."));
           if (end && end.quota) setQuota(end.quota);
         }, function (err) {
-          closed = true; body.classList.remove("ai-typing");
+          closed = true; clearTimeout(idle); body.classList.remove("ai-typing");
+          if (mine !== gen) return;
+          if (slow) { fail(wait, T("تأخر الجواب كثيراً. حاول مرة أخرى.")); return; }
           if (err && err.name === "AbortError") { render(body, text); body.appendChild(el("p", "ai-note", T("أوقفتَ الجواب."))); }
           else throw err;
         });
@@ -926,7 +938,7 @@
 
     function setBusy(on) {
       busy = on; send.hidden = on; stop.hidden = !on;
-      toolsBtn.disabled = newBtn.disabled = newTop.disabled = on;
+      toolsBtn.disabled = on;
     }
     function ask(q, mode, how) {
       if (busy) return;
@@ -942,6 +954,7 @@
       [].forEach.call(log.querySelectorAll(".ai-edit, .ai-regen"), function (b) { b.remove(); });
       var replaceLast = !!(how && how.replaceLast) && mode === "ask";
       setBusy(true);
+      var mine = ++gen;
       var wait = add("ai-bot", file ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
       toEnd();
       ctl = window.AbortController ? new AbortController() : null;
@@ -968,14 +981,17 @@
         });
       })
         .then(function (r) {
-          if (r.ok && r.body && /event-stream/.test(r.headers.get("content-type") || "")) return readStream(r, wait, q, !!img);
-          return r.json().catch(function () { return {}; }).then(function (j) { finishJson({ ok: r.ok, status: r.status, j: j }, wait, mode, q); });
+          if (mine !== gen) return;
+          if (r.ok && r.body && /event-stream/.test(r.headers.get("content-type") || "")) return readStream(r, wait, q, !!img, mine);
+          return r.json().catch(function () { return {}; }).then(function (j) { if (mine === gen) finishJson({ ok: r.ok, status: r.status, j: j }, wait, mode, q); });
         })
         .catch(function (err) {
+          if (mine !== gen) return;
           if (err && err.name === "AbortError") { if (!wait.querySelector(".ai-body")) fail(wait, T("أوقفتَ الجواب.")); }
           else fail(wait, T("تعذر الاتصال، تحقق من الإنترنت."));
         })
         .then(function () {
+          if (mine !== gen) return;
           ctl = null; setBusy(false);
           if (mode === "ask" && !img && wait.querySelector(".ai-tools") && ub.parentNode) editable(ub, q);
           toEnd();
