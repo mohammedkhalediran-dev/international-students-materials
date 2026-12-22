@@ -52,7 +52,7 @@ try:
     g.goto(B + 'dafter.html#s=medical-immunology'); g.wait_for_timeout(1300); shot(g, 'subj0'); g.click('#dfAdd'); chk(g.locator('#dfMenu button').count() == 2, 'subject offers both ways to add')
     g.click('#dfMenu button:has-text("دفتر")'); g.fill('#dfName', 'ملخص المناعة'); g.click('#dfForm .btn-primary'); g.wait_for_url('**/pdf-notes.html*'); g.wait_for_timeout(2500); nurl = g.url
     g.evaluate("() => { MedixaStudio.addItem({id:'N1',v:2,rev:1,page:100001,tool:'pen',points:[[.1,.1],[.5,.5]],color:'#e43d56',width:3}); MedixaStudio.markDirty(); }"); g.wait_for_timeout(8000)
-    g.goto(B + 'dafter.html#s=medical-immunology'); g.wait_for_timeout(1300); chk(g.locator('.daf-row').count() == 1 and g.locator('.daf-nb').count() == 0, 'lectures come first'); g.click('#dfAdd')
+    g.goto(B + 'dafter.html#s=medical-immunology'); g.wait_for_timeout(1300); chk(g.locator('.daf-lec').count() == 1 and g.locator('.daf-nb').count() == 0, 'lectures come first'); g.click('#dfAdd')
     with g.expect_file_chooser() as fc: g.click('#dfMenu button:has-text("PDF")')
     fc.value.set_files(pdf); g.wait_for_selector('.is-file'); g.wait_for_timeout(2000); shot(g, 'subj'); chk(nbs(g) == ['ملخص المناعة'] and 'ملخص الكيمياء' in files(g), 'both are inside the subject: %s %s' % (nbs(g), files(g)))
     chk(g.evaluate('document.documentElement.scrollWidth-innerWidth') == 0, 'no overflow in the subject')

@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="Medixa">
   <link rel="stylesheet" href="css/style.css?v=cp158"><link rel="stylesheet" href="css/report.css?v=rep23">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
-  <link rel="stylesheet" href="css/dafter.css?v=crs150">
+  <link rel="stylesheet" href="css/dafter.css?v=crs162">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
     try { var l = JSON.parse(localStorage.getItem("ms.lang")); if (l === "en" || l === "fa") { document.documentElement.lang = l; document.documentElement.dir = l === "en" ? "ltr" : "rtl"; } } catch (e) {}
@@ -47,8 +47,10 @@
       <nav class="breadcrumb" aria-label="مسار التنقل"><ol id="dfCrumb"></ol></nav>
       <div class="daf-acts" id="dfActs" hidden><button class="daf-dots" id="dfMore" type="button" aria-haspopup="menu" aria-expanded="false"></button><button class="btn btn-secondary btn-sm" id="dfAdd" type="button" aria-haspopup="menu" aria-expanded="false"></button></div>
     </div>
-    <h1 class="daf-title" id="dfTitle">دفتري</h1>
-    <p class="daf-sub" id="dfSub"></p>
+    <div class="daf-id">
+      <div class="daf-art" id="dfArt" aria-hidden="true" hidden></div>
+      <div class="daf-id-t"><h1 class="daf-title" id="dfTitle">دفتري</h1><p class="daf-sub" id="dfSub"></p></div>
+    </div>
   </header>
   <div class="daf-tools" id="dfTools">
     <input class="field" type="search" id="dfQ" placeholder="ابحث في دفتري" aria-label="ابحث في دفتري" autocomplete="off">
@@ -59,6 +61,7 @@
   <div class="empty" id="dfEmpty" hidden></div>
 </main>
 <footer class="footer"><div class="container footer-inner"><a class="brand" href="index.html">Medixa</a><nav class="footer-links" aria-label="روابط التذييل"><a href="workspace.html?view=help">المساعدة</a><a href="workspace.html?view=settings">الإعدادات</a></nav></div></footer>
+<div class="daf-veil" id="dfVeil" hidden></div>
 <div class="daf-menu" id="dfMenu" role="menu" hidden></div>
 <dialog class="daf-dlg" id="dfDlg" aria-labelledby="dfDlgT">
   <form method="dialog" id="dfForm">
@@ -69,5 +72,5 @@
   </form>
 </dialog>
 <noscript><p class="empty">هذه الصفحة تحتاج إلى تفعيل JavaScript.</p></noscript>
-<script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script><script src="api/uploads.js"></script><script src="js/i18n.js?v=up161"></script><script src="js/app.js?v=my136"></script><script src="js/auth.js?v=ai156"></script><script src="js/nav.js?v=up161"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/my-course.js?v=step58"></script><script src="js/pdf-sync-core.js?v=step63"></script><script src="js/dafter.js?v=crs150"></script>
+<script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script><script src="api/uploads.js"></script><script src="js/i18n.js?v=up161"></script><script src="js/app.js?v=my136"></script><script src="js/auth.js?v=ai156"></script><script src="js/nav.js?v=up161"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/my-course.js?v=step58"></script><script src="js/pdf-sync-core.js?v=step63"></script><script src="js/dafter.js?v=crs162"></script>
 </body></html>
