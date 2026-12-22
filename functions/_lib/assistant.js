@@ -26,13 +26,56 @@ const MODES = ["ask", "quiz", "cards", "anatomy", "sheet"];
 const PAGES_CHARS = 14000;
 
 const STYLE_AR = [
-  "قواعد الكتابة بالعربية (شاشة الطالب تخلط العربية بالإنجليزية):",
-  "- كل مصطلح إنجليزي يُكتب في سطر مستقل (بخط غامق)، ثم تحته الشرح العربي. لا تخلط الإنجليزية داخل الجملة العربية.",
+  "قواعد الجواب (اتبعها في كل جواب طبي، فهي أهم من كل ما سبق):",
+  "- الشرح بالعربية، والمصطلحات الطبية بالإنجليزية كما في المحاضرة. الطالب يدرس بالإنجليزية ويُمتحن بها، فلا يخلو جواب طبي من المصطلحات الإنجليزية: اذكر الإنجليزية لكل مفهوم مهم.",
+  "- كل مصطلح إنجليزي يُكتب وحده في سطر مستقل بخط غامق، ثم تحته سطر الشرح العربي. لا تضع كلمة إنجليزية داخل جملة عربية، ولا تبدأ سطراً عربياً بكلمة إنجليزية.",
   "- بعد كل مصطلح صعب اكتب نطقه بحروف عربية في جزأين أو ثلاثة بشرطة، مثل: هايبو-ثالاموس.",
   "- لا تستعمل اختصاراً أو رقماً روميّاً وحده؛ اكتب الاسم الكامل.",
   "- لكل معلومة طبية مهمة أضف حيلة حفظ قصيرة. لا حيل حفظ ولا نطق في أسئلة المواعيد والجدول والامتحانات والتبليغات: أجب عنها مباشرة في سطر لكل موعد.",
-  "- الجواب قصير ومنظم بنقاط."
+  "- الطول حسب الطلب: سؤال قصير ← جواب قصير. «اشرح بعمق» أو «بالتفصيل» أو صورة صفحة ← اشرح كل نقطة بالترتيب حتى آخرها ولا تتوقف في المنتصف.",
+  "- النقطة الفرعية تُكتب تحت أصلها بمسافتين قبل الشرطة."
 ].join("\n");
+// الجواب بالإنجليزية: سؤال مكتوب بالإنجليزية أو طلب صريح «بالإنجليزي»
+const STYLE_EN = [
+  "ANSWER RULES (these override everything above):",
+  "- Reply language: English. Write the whole answer in English, even though the instructions above are in Arabic.",
+  "- Where the instructions above give a fixed Arabic sentence, use the English one instead: «I couldn't find this in your uploaded lectures.» and «General info (not from your files):».",
+  "- Keep source references exactly as (م2، ص 5).",
+  "- Use the lecture's English medical terms in bold, give full names instead of bare abbreviations, and add a short memory trick for key facts.",
+  "- Length follows the request: short question, short answer; «explain in depth» or a page photo: cover every point in order to the end."
+].join("\n");
+// رسالة متابعة («أكمل»، «أضف المصطلحات الإنجليزية»، «اشرح أكثر»): تعليمات على الجواب السابق لا سؤال جديد
+export const FOLLOW_UP = /^(?:\s*(?:و|طيب|زين|ممكن|رجاءً?|لو سمحت|please)\s*)?(?:ك[ـ]?م[ّ]?ل|أكمل|اكمل|كملي|تابع|استمر|continue|go on|more|اشرح(?:لي)? (?:أكثر|اكثر|بتفصيل|بالتفصيل|بعمق|بشكل)|وض[ّ]?ح|بس[ّ]?ط|أعد|اعد|عيد|لخ[ّ]?صه|اختصر|طو[ّ]?ل|أضف|اضف|ضيف|زيد|ترجم|بالإنجليزي|بالانجليزي|بالانكليزي|بالإنكليزي|بالعربي|in english|in arabic|اريد مصطلحات|أريد مصطلحات|مع المصطلحات|المصطلحات|translate|explain more|elaborate|rewrite|again|ادامه|از همان)/i;
+export function isFollowUp(q, history) {
+  if (!Array.isArray(history) || !history.some((m) => m && m.role === "assistant")) return false;
+  const s = String(q || "").trim();
+  return s.length <= 140 && FOLLOW_UP.test(s);
+}
+// لغة الجواب: طلب صريح أولاً، ثم لغة السؤال (حروف لاتينية غالبة = إنجليزية)، ثم لغة الواجهة
+export function replyLangOf(q, uiLang, history) {
+  const s = String(q || "");
+  if (/(?:ب|بال)(?:ا|إ)?(?:نجليزي|نكليزي)(?:ة)?(?!\s*(?:طبية|طبي))|\bin english\b|\benglish (?:please|only)\b/i.test(s) && !/مصطلح/.test(s)) return "en";
+  if (/(?:بالعربي|بالعربية|\bin arabic\b)/i.test(s)) return "ar";
+  const lat = (s.match(/[A-Za-z]/g) || []).length, ar = (s.match(/[\u0600-\u06FF]/g) || []).length;
+  if (lat >= 3 && lat > ar * 2) return "en";
+  if (ar > 0) return "ar";
+  const prev = (Array.isArray(history) ? history : []).filter((m) => m && m.role === "user").slice(-1)[0];
+  if (prev && prev.content && prev.content !== s) return replyLangOf(prev.content, uiLang, []);
+  return uiLang === "en" ? "en" : "ar";
+}
+const CONT_RE = /^(?:ك[ـ]?م[ّ]?ل|أكمل|اكمل|تابع|استمر|continue|go on|از همان)/i;
+function lastBotLang(history) {
+  const m = (Array.isArray(history) ? history : []).filter((x) => x && x.role === "assistant").slice(-1)[0];
+  if (!m) return null;
+  const t = String(m.content || ""), lat = (t.match(/[A-Za-z]/g) || []).length, ar = (t.match(/[\u0600-\u06FF]/g) || []).length;
+  return ar * 2 >= lat ? "ar" : "en";
+}
+export const answerRules = (lang) => lang === "en" ? STYLE_EN : STYLE_AR;
+const FOLLOW_NOTE_AR = "رسالة الطالب الأخيرة تعليمات على جوابك السابق وليست سؤالاً جديداً عن المحاضرات: نفّذها على الموضوع نفسه (إن قال «كمل» فأكمل من حيث توقف الجواب السابق بلا تكرار؛ إن طلب المصطلحات الإنجليزية أو الربط فأعد الشرح كاملاً مع المصطلح الإنجليزي لكل مفهوم). لا تقل «لم أجد هذا في محاضراتك المرفوعة» لمجرد أن كلمات الرسالة ليست في المحاضرات.";
+const FOLLOW_NOTE_EN = "The student's last message is an instruction about your previous answer, not a new lecture question: apply it to the same topic (\"continue\" = go on from where the previous answer stopped without repeating it). Don't reply that it isn't in the lectures just because these words aren't.";
+const followNote = (lang) => lang === "en" ? FOLLOW_NOTE_EN : FOLLOW_NOTE_AR;
+// «اشرح بعمق»، «بالتفصيل»، صورة صفحة، أو «كمل»: جواب أطول
+export const DEEP_RE = /عميق|بعمق|تفصيل|بالتفصيل|مفص[ّ]?ل|كامل|كل شي|كل شيء|ك[ـ]?م[ّ]?ل|أكمل|اكمل|in depth|detailed|in detail|whole|continue/i;
 
 // ورقة المذاكرة: على طريقة الطالب المفضلة (المصطلح الإنجليزي عنواناً، النطق بالعربية، شرح عربي، حيلة حفظ)
 export const SHEET_PROMPT = [
@@ -49,8 +92,9 @@ export const SHEET_PROMPT = [
 
 // يقول بوضوح إن المحاضرات لا تغطي السؤال بدل أن يخترع (فكرة الرفض عند ضعف الدليل من Typed Agentic RAG في awesome-llm-apps)
 export const TOOL_INTENT = /اختبر|امتحن[ي]|كويز|quiz|test me|بطاق|flash ?card|ورق[ةه]|sheet|لخ[ّ]?ص|ملخص|summar|خط[ةه]|plan|جدول مذاكرة|أخطائ|اخطائ|ضعف|mistake|weak|الأساتذة|الاساتذة|الدكتور|السنوات السابقة|past|محاضرات(ي| الكورس| المادة)|list|اقرأ|read|صفح[ةه] ?\d|page ?\d|كل(ها| المحاضرة)|whole lecture/i;
+export const WEAK_NOTE_EN = "Note: the search found no closely matching passage in the uploaded lectures. If the excerpts don't literally answer the question, start your answer with exactly «I couldn't find this in your uploaded lectures.», then, if you are sure, add a short explanation starting with «General info (not from your files):» and no source number after it.";
 export const WEAK_NOTE = "تنبيه: البحث لم يجد في المحاضرات المرفوعة مقطعاً وثيق الصلة بهذا السؤال (حتى بعد إعادة البحث بكلمات أخرى). إن لم تجب المقتطفات عن السؤال حرفياً فابدأ جوابك بهذه الجملة بالضبط: «لم أجد هذا في محاضراتك المرفوعة.» ثم إن كنت متأكداً أضف شرحاً قصيراً يبدأ بـ «معلومة عامة (ليست من ملفاتك):» ولا تضع بعده أي رقم مصدر.";
-const VISION_NOTE = "أرفق الطالب صورة (صفحة محاضرة أو سؤال امتحان أو شكل أو جدول). اقرأ ما فيها بدقة: النص والجداول والأشكال والأسهم والتسميات. إن كانت سؤال اختيار من متعدد فاذكر الجواب الصحيح وسببه باختصار. لا تخترع ما لا يظهر في الصورة، وإن كانت غير واضحة فقل ذلك واطلب صورة أوضح.";
+const VISION_NOTE = "أرفق الطالب صورة (صفحة محاضرة أو سؤال امتحان أو شكل أو جدول). اقرأ ما فيها بدقة: النص والجداول والأشكال والأسهم والتسميات. إن كانت صفحة محاضرة فاشرح كل عنوان ونقطة فيها بالترتيب حتى آخر الصفحة، وانقل مصطلحاتها الإنجليزية كما هي مكتوبة. إن كانت سؤال اختيار من متعدد فاذكر الجواب الصحيح وسببه باختصار. لا تخترع ما لا يظهر في الصورة، وإن كانت غير واضحة فقل ذلك واطلب صورة أوضح. مقتطفات المحاضرات أدناه (إن وُجدت) مساعدة فقط: الصورة هي موضوع السؤال.";
 const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 export function systemPrompt(mode, o) {
@@ -93,7 +137,7 @@ export function systemPrompt(mode, o) {
     base.push("المطلوب: بطاقات مراجعة (سؤال/جواب قصير) من نص المحاضرة فقط. أعد JSON فقط بلا أي نص آخر بهذا الشكل:",
       '{"items":[{"q":"سؤال قصير","a":"جواب قصير","page":3}]}',
       "سؤال واحد لكل معلومة مهمة، الجواب سطر أو سطران، page رقم الصفحة (أو null). اكتب بلغة الملف ومع الجواب ترجمة عربية قصيرة بين قوسين إن أمكن.");
-  } else if (lang !== "en") base.push(STYLE_AR);
+  } else if (!o.rulesLast) base.push(answerRules(lang)); // في السؤال العادي تأتي القواعد في آخر الرسالة (أقرب إلى الجواب)
   return base.join("\n");
 }
 
@@ -150,6 +194,7 @@ export async function providerFetch(p, fetchImpl, messages, maxTokens, env, extr
   for (const m of live) {
     const r = await fetchImpl(p.url, { method: "POST", signal, headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify(bodyFor(p, m, messages, maxTokens, env, extra)) });
     if (r.status === 429) { COOL.set(p.name + "|" + m, Date.now() + COOL_MS); continue; }
+    try { r.medixaModel = m; } catch { /* كائن مجمّد في الاختبار */ }
     return r;
   }
   throw new Error(p.name + " 429");
@@ -233,7 +278,7 @@ export function deltaOf(o) {
 }
 
 // مزوّد واحد بالبث. مهلة 12 ثانية بلا أي بيانات = ننتقل للتالي.
-async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
+async function streamOne(p, env, messages, maxTokens, fetchImpl, emit, info = {}) {
   let text = "";
   const push = (d) => { if (d) { text += d; emit(d); } };
   if (p.name === "workers") {
@@ -242,7 +287,7 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
     let last = new Error("empty_response");
     for (const model of models) {
       try {
-        let out;
+        let out; info.model = model;
         try { out = await aiRun(env, model, { messages, max_tokens: maxTokens, stream: true }, 15000); }
         catch { out = await aiRun(env, model, { messages, max_tokens: maxTokens }); } // نموذج لا يدعم البث: جواب كامل دفعة واحدة
         if (out && typeof out.getReader === "function") await readSse(out, (o) => push(deltaOf(o)));
@@ -258,8 +303,9 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
   try {
     const r = await providerFetch(p, fetchImpl, messages, maxTokens, env, { stream: true }, ctl.signal);
     if (!r.ok) throw new Error(p.name + " " + r.status);
+    info.model = r.medixaModel || p.model;
     if (/event-stream/.test(r.headers.get("content-type") || "") && r.body) {
-      await readSse(r.body, (o) => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 20000); push(deltaOf(o)); });
+      await readSse(r.body, (o) => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 20000); push(deltaOf(o)); if (o && o.choices && o.choices[0] && o.choices[0].finish_reason === "length") info.cut = true; });
     } else push(aiText(await r.json()));
     return text;
   } finally { clearTimeout(idle); clearTimeout(total); }
@@ -278,10 +324,10 @@ export async function streamChain(env, messages, maxTokens, fetchImpl, emit, res
   for (const p0 of providerChain(env)) {
     if (vision && !visionCapable(p0)) continue;
     const p = vision ? { ...p0, vision: true } : p0;
-    let started = false;
+    let started = false; const info = {};
     try {
-      const text = await streamOne(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); });
-      if (text && text.trim()) return { text, via: p.name };
+      const text = await streamOne(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); }, info);
+      if (text && text.trim()) return { text, via: p.name, model: info.model || null, cut: !!info.cut };
       last = new Error(p.name + " empty");
     } catch (e) { last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
     if (started) reset();
@@ -618,13 +664,27 @@ export async function handleAssistant(req, env, opts = {}) {
   const fetchImpl = opts.fetch || fetch;
   // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
   let remembered = mode === "ask" && b.conversation ? await convHistory(env, user, b.conversation) : null;
+  // جواب أوقفه الطالب أو انقطع لا يُحفظ، والواجهة ترسله (ينتهي بـ «…»): نضيفه إلى الذاكرة كي يفهم «كمل» ما قبله
+  if (remembered && Array.isArray(b.history)) {
+    const h = b.history.slice(-2);
+    if (h.length === 2 && h[0] && h[1] && h[0].role === "user" && h[1].role === "assistant" && /\n…$/.test(String(h[1].content || "")))
+      remembered = [...remembered, { role: "user", content: clip(h[0].content, 1200) }, { role: "assistant", content: clip(h[1].content, 3000) }];
+  }
   const replaceLast = b.replaceLast === true && !!remembered;
   if (replaceLast && remembered.length >= 2 && remembered[remembered.length - 1].role === "assistant") remembered = remembered.slice(0, -2);
   const history = remembered || (mode === "ask" || mode === "anatomy" ? (Array.isArray(b.history) ? b.history : []).slice(-6)
     .filter((m) => m && (m.role === "user" || m.role === "assistant"))
-    .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : []);
+    .map((m) => ({ role: m.role, content: clip(m.content, m.role === "assistant" ? 3000 : 1200) })) : []);
   // الوكيل (أدوات على المنصة) للسؤال العام مع البث؛ سؤال عن ملف مختار يبقى مباشراً وسريعاً
-  let agentOn = b.stream === true && mode === "ask" && !image && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
+  // متابعة للجواب السابق («كمل»، «أضف المصطلحات الإنجليزية»): بلا وكيل ولا تعليمات «لم أجد»، والبحث بموضوع السؤال السابق
+  const follow = mode === "ask" && !image && isFollowUp(question, history);
+  // «كمل» وحدها تكمل بلغة الجواب السابق
+  const replyLang = follow && CONT_RE.test(question.trim()) && lastBotLang(history) ? lastBotLang(history) : replyLangOf(question, b.lang, history);
+  const deep = !!image || follow || DEEP_RE.test(question);
+  const maxOut = deep ? 3000 : 1800;
+  const lastUser = history.filter((m) => m.role === "user").slice(-1)[0], lastBot = history.filter((m) => m.role === "assistant").slice(-1)[0];
+  const searchQ = follow ? clip(((lastUser && lastUser.content) || "") + " " + ((lastBot && lastBot.content) || ""), 500) : question;
+  let agentOn = b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
   const reg = makeRegistry();
   let courses = null;
 
@@ -642,13 +702,14 @@ export async function handleAssistant(req, env, opts = {}) {
       const searchIt = !pages.length && !context.trim();
       [platform, found] = await Promise.all([
         platformContext(env, user, now, k),
-        searchIt ? findSources(env, question, history, sem, user.role === "admin").catch(() => []) : []
+        searchIt ? findSources(env, searchQ, follow ? [] : history, sem, user.role === "admin").catch(() => []) : []
       ]);
     }
     // أسرع وأوفر: سؤال شرح عادي وجد له البحث مقاطع قوية ← جواب مباشر بطلب واحد يبدأ فوراً،
     // والوكيل (طلبان أو أكثر) لما يحتاج أداة: اختبار، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة، أو بحث ضعيف
     if (agentOn && found.length && !found.weak && !TOOL_INTENT.test(question)) agentOn = false;
-    const parts = [systemPrompt(mode, { lang: b.lang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn })];
+    const rulesLast = mode === "ask" || mode === "anatomy";
+    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast })];
     if (mode === "ask") parts.push("بيانات المنصة:\n" + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("المادة: " + course);
@@ -657,10 +718,12 @@ export async function handleAssistant(req, env, opts = {}) {
     else if (context) parts.push("سياق المحاضرة:\n" + context);
     else if (found.length) {
       parts.push("مقتطفات من محاضرات المنصة:\n" + formatResults(reg, found, 1100));
-      if (found.weak) parts.push(WEAK_NOTE);
+      if (found.weak && !image && !follow) parts.push(replyLang === "en" ? WEAK_NOTE_EN : WEAK_NOTE);
     }
     else if (agentOn) parts.push("مقتطفات من محاضرات المنصة: لم يجد البحث التلقائي شيئاً؛ استعمل الأدوات إن كان السؤال عن محتوى المحاضرات.");
     if (image) parts.push(VISION_NOTE);
+    if (follow) parts.push(followNote(replyLang));
+    if (rulesLast) parts.push(answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال: يلتزم به النموذج الصغير أكثر
     const userMsg = image ? { role: "user", content: [{ type: "text", text: question }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: question };
     return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
   };
@@ -669,7 +732,9 @@ export async function handleAssistant(req, env, opts = {}) {
   if (b.stream === true && !json_) {
     const ts = new TransformStream();
     const w = ts.writable.getWriter(), enc = new TextEncoder();
-    const send = (o) => w.write(enc.encode(sse(o))).catch(() => null);
+    // الطالب أوقف الجواب أو أغلق الصفحة: لا نحفظ جواباً لم يصله (الواجهة تحتفظ بما وصل ويستطيع أن يقول «كمل»)
+    let gone = false;
+    const send = (o) => w.write(enc.encode(sse(o))).catch(() => { gone = true; return null; });
     // نبضة كل 15 ثانية أثناء التفكير الطويل حتى لا يُقطع الاتصال ويعرف المتصفح أن الجواب ما زال قادماً
     const beat = setInterval(() => { w.write(enc.encode(": ping\n\n")).catch(() => null); }, 15000);
     const run = (async () => {
@@ -681,25 +746,25 @@ export async function handleAssistant(req, env, opts = {}) {
           try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: SHEET_PROMPT, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
-        if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
+        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
         if (reg.size) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
           if (chk.cited.size) send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) });
         }
         let conversation = null, msg = null;
-        if (mode === "ask" && !evalRun) {
+        if (mode === "ask" && !evalRun && !gone) {
           const isNew = !remembered;
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards;
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, keep.length ? { sources: keep } : null, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
           }
         }
-        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, quota: await quotaNow() });
+        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         await refund().catch(() => null);
@@ -712,7 +777,7 @@ export async function handleAssistant(req, env, opts = {}) {
 
   try {
     const { messages, cards } = await prepare();
-    const r = image ? await streamChain(env, messages, 1800, fetchImpl, () => {}, () => {}, { vision: true }) : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : 1800, fetchImpl);
+    const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true }) : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : maxOut, fetchImpl);
     const quota = await quotaNow();
     if (json_) {
       const items = parseItems(r.text, mode);

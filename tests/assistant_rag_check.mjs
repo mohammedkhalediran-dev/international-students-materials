@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, checkCitations, WEAK_NOTE } from "../functions/_lib/assistant.js";
+import { handleAssistant, checkCitations, WEAK_NOTE, WEAK_NOTE_EN } from "../functions/_lib/assistant.js";
 import { syncKb, kbStatus, vectorSearch, hybridSearch, retrieve, toBits, bitSim } from "../functions/_lib/kb.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -99,12 +99,12 @@ const envH = { DB, GROQ_API_KEY: "k", DAILY_QUOTA_UNITS: "50", AGENT: "0", AI: r
 
 plan = [{ sse: [{ content: "لم أجد هذا في محاضراتك المرفوعة." }] }];
 await ask({ question: "what is the treatment of kidney stones phagocytosis" }, envH);
-ok(sent[0].body.messages[0].content.includes(WEAK_NOTE), "الدليل ضعيف ← تعليمات «لم أجد هذا في محاضراتك المرفوعة»");
+ok(sent[0].body.messages[0].content.includes(WEAK_NOTE_EN) && !sent[0].body.messages[0].content.includes(WEAK_NOTE), "الدليل ضعيف وسؤال إنجليزي ← تعليمات الرفض بالإنجليزية");
 
 envH.AI = rerankAI(/complement/i); sent = [];
 plan = [{ sse: [{ content: "يكوّن C5b-9 معقد الهجوم (م1، ص 2) " }, { content: "ويثبّته C8 (م5، ص 9)." }] }];
 let ev = await ask({ question: "what forms the membrane attack complex complement" }, envH);
-ok(!sent[0].body.messages[0].content.includes(WEAK_NOTE), "دليل قوي ← بلا تعليمات الرفض");
+ok(!sent[0].body.messages[0].content.includes(WEAK_NOTE) && !sent[0].body.messages[0].content.includes(WEAK_NOTE_EN), "دليل قوي ← بلا تعليمات الرفض");
 const finalSrc = ev.filter((e) => e.sources).at(-1).sources;
 ok(!/م5/.test(answer(ev)) && /\(م1، ص 2\)/.test(answer(ev)) && finalSrc.length === 1 && finalSrc[0].n === 1, "الرقم المختلق يُحذف والمصادر المعروضة هي المذكورة فقط");
 const saved = DB._db.prepare("SELECT content, meta FROM ai_messages WHERE role='assistant' ORDER BY rowid DESC LIMIT 1").get();
