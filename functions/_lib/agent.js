@@ -336,7 +336,8 @@ export async function runAgent(c) {
           return r;
         }));
         if (c.reg.size) c.emit({ sources: c.reg.cards() });
-        todo.forEach((t, k) => msgs.push({ role: "tool", tool_call_id: t.id, content: clip(outs[k].out, 12000) }));
+        // Groq المجاني: 8 آلاف كلمة في الدقيقة لكل الطلبات، فنتائج الأدوات أقصر عنده
+        todo.forEach((t, k) => msgs.push({ role: "tool", tool_call_id: t.id, content: clip(outs[k].out, p.name === "groq" ? 4000 : 12000) }));
       }
       throw new Error("too_many_steps");
     } catch (e) {
