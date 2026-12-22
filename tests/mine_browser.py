@@ -49,11 +49,11 @@ try:
     d.goto(B + 'dafter.html'); d.wait_for_timeout(1200); d.click('.daf-files .daf-dots'); shot(d, 'menu'); d.click('#dfMenu button >> nth=0'); d.fill('#dfName', 'ملخص جديد'); d.click('#dfForm .btn-primary'); d.wait_for_timeout(500); chk(files(d) == ['ملخص جديد'], 'rename')
     d.on('dialog', lambda x: x.accept()); d.locator('.daf-files .daf-dots').scroll_into_view_if_needed(); d.wait_for_timeout(900); d.click('.daf-files .daf-dots'); d.click('#dfMenu .is-danger'); d.wait_for_timeout(700); chk(files(d) == [], 'delete')
     # الدفاتر داخل المواد، ثم النقل والتسمية والحذف
-    g.goto(B + 'dafter.html#s=medical-immunology'); g.wait_for_timeout(1300); shot(g, 'subj0'); chk(g.locator('.is-new .daf-new').count() == 2, 'subject offers both add buttons')
-    g.click('.daf-new:has-text("دفتر")'); g.fill('#dfName', 'ملخص المناعة'); g.click('#dfForm .btn-primary'); g.wait_for_url('**/pdf-notes.html*'); g.wait_for_timeout(2500); nurl = g.url
+    g.goto(B + 'dafter.html#s=medical-immunology'); g.wait_for_timeout(1300); shot(g, 'subj0'); g.click('#dfAdd'); chk(g.locator('#dfMenu button').count() == 2, 'subject offers both ways to add')
+    g.click('#dfMenu button:has-text("دفتر")'); g.fill('#dfName', 'ملخص المناعة'); g.click('#dfForm .btn-primary'); g.wait_for_url('**/pdf-notes.html*'); g.wait_for_timeout(2500); nurl = g.url
     g.evaluate("() => { MedixaStudio.addItem({id:'N1',v:2,rev:1,page:100001,tool:'pen',points:[[.1,.1],[.5,.5]],color:'#e43d56',width:3}); MedixaStudio.markDirty(); }"); g.wait_for_timeout(8000)
-    g.goto(B + 'dafter.html#s=medical-immunology'); g.wait_for_timeout(1300)
-    with g.expect_file_chooser() as fc: g.click('.daf-new:has-text("PDF")')
+    g.goto(B + 'dafter.html#s=medical-immunology'); g.wait_for_timeout(1300); chk(g.locator('.daf-row').count() == 1 and g.locator('.daf-nb').count() == 0, 'lectures come first'); g.click('#dfAdd')
+    with g.expect_file_chooser() as fc: g.click('#dfMenu button:has-text("PDF")')
     fc.value.set_files(pdf); g.wait_for_selector('.is-file'); g.wait_for_timeout(2000); shot(g, 'subj'); chk(nbs(g) == ['ملخص المناعة'] and 'ملخص الكيمياء' in files(g), 'both are inside the subject: %s %s' % (nbs(g), files(g)))
     chk(g.evaluate('document.documentElement.scrollWidth-innerWidth') == 0, 'no overflow in the subject')
     g.goto(B + 'dafter.html#s=anatomy-urogenital'); g.wait_for_timeout(900); chk(nbs(g) == [] and g.locator('.is-file').count() == 0, 'other subjects do not show them')
