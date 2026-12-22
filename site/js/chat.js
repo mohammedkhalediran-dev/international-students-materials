@@ -719,24 +719,34 @@
     delete seen[tp.id]; items.splice(i, 1); layout();
   }
   /* صورة أو صوت: فقاعة فورية بالملف المحلي ريثما يُرفع. line(id) ← سطر الملف في نص الرسالة */
+  /* الخادم يقبل رسالة كل 1.2 ثانية: كل ما يُرسل يمرّ في دور واحد بترتيبه، وما يُرفض للسرعة يُعاد مرة واحدة.
+     prep() وعد يعيد جسم الطلب (بعد رفع الصورة إن وُجدت) */
+  var sendQ = Promise.resolve(), sentAt = 0;
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, Math.max(0, ms)); }); }
+  function postMsg(prep) {
+    var go = function (pl) { return api("POST", "send", pl).then(function (r) { sentAt = Date.now(); return r; }); };
+    var job = sendQ.then(prep).then(function (pl) {
+      return wait(sentAt + 1250 - Date.now()).then(function () { return go(pl); }).then(function (r) { return r.status === 429 ? wait(1400).then(function () { return go(pl); }) : r; });
+    });
+    sendQ = job.catch(function () { /* يعالجه صاحبه */ });
+    return job;
+  }
   function sendMedia(line, url, cap, upload) {
     var rt = replyTo, to = room, head = rt ? RE + JSON.stringify({ id: rt.id, n: rt.n, t: rt.t }) + "\n" : "", tail = cap ? "\n" + cap : "";
     var tp = addMsg({ id: "tmp" + (++tmpN), user_id: me.id, user_name: "", body: head + line(url) + tail, created_at: Date.now() }, true);
     replyTo = null; pend = null; paintPending(); note("");
-    upload().then(function (pid) {
-      tp.m.body = head + line(pid) + tail;
-      var pl = { room: to, body: cap, media: pid }; if (rt) pl.reply_to = rt.id;
-      return api("POST", "send", pl).then(function (r) {
-        if (r.status !== 201) { removeTmp(tp); fail(r); return; }
-        if (to !== room) return;
-        if (items.indexOf(tp) >= 0) settle(tp, r.j.item);
-        last = Math.max(last, r.j.item.id); schedule();
-      });
+    postMsg(function () {
+      return upload().then(function (pid) { tp.m.body = head + line(pid) + tail; var pl = { room: to, body: cap, media: pid }; if (rt) pl.reply_to = rt.id; return pl; });
+    }).then(function (r) {
+      if (r.status !== 201) { removeTmp(tp); fail(r); return; }
+      if (to !== room) return;
+      if (items.indexOf(tp) >= 0) settle(tp, r.j.item);
+      last = Math.max(last, r.j.item.id); schedule();
     }).catch(function (e) { removeTmp(tp); note(e.message); });
   }
-  function photo(file) {
+  function photo(files) {
     if (!room || editing) return;
-    MsgX.compose(file, $("msg").value.trim(), function (p, cap) {
+    MsgX.compose(files, $("msg").value.trim(), function (p, cap) {
       clearMsg();
       sendMedia(function (id) { return MsgX.IMG + JSON.stringify({ id: id, w: p.w, h: p.h }); }, p.url, cap, function () { return MsgX.upload(p); });
     }, note);
@@ -775,7 +785,8 @@
     var shown = (who.length ? "[[at]]" + JSON.stringify({ u: who }) + "\n" : "") + (rt ? RE + JSON.stringify({ id: rt.id, n: rt.n, t: rt.t }) + "\n" : "") + (pa ? ATT + JSON.stringify(pa) + (body ? "\n" : "") : "") + body;
     var tp = addMsg({ id: "tmp" + (++tmpN), user_id: me.id, user_name: "", body: shown, created_at: Date.now() }, true);
     pend = null; replyTo = null; paintPending(); clearMsg(); note(""); if (typer) typer.reset();
-    api("POST", "send", payload).then(function (r) {
+    postMsg(function () { return payload; }).then(function (r) {
+      if (payload.room !== room) { if (r.status !== 201) fail(r); return; } // انتقل إلى غرفة أخرى أثناء الإرسال
       if (r.status === 201) {
         var real = r.j.item;
         if (tp && items.indexOf(tp) >= 0) settle(tp, real);
