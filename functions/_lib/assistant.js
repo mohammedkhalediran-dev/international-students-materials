@@ -114,7 +114,7 @@ export function aiText(out) {
 
 // مزوّدون بواجهة متوافقة مع OpenAI، كلها بخطط مجانية. المفاتيح أسرار في Cloudflare فقط.
 const PROVIDERS = {
-  gemini: { key: "GEMINI_API_KEY", model: "GEMINI_MODEL", def: "gemini-flash-latest", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" },
+  gemini: { key: "GEMINI_API_KEY", model: "GEMINI_MODEL", def: "gemini-flash-latest", lite: "GEMINI_LITE_MODEL", liteDef: "gemini-flash-lite-latest", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" },
   groq: { key: "GROQ_API_KEY", model: "GROQ_MODEL", def: "openai/gpt-oss-120b", url: "https://api.groq.com/openai/v1/chat/completions" },
   openrouter: { key: "OPENROUTER_API_KEY", model: "OPENROUTER_MODEL", def: "deepseek/deepseek-chat-v3-0324:free", url: "https://openrouter.ai/api/v1/chat/completions" }
 };
@@ -125,16 +125,44 @@ export function providerChain(env) {
   for (const name of order) {
     if (name === "workers") { if (env.AI) out.push({ name: "workers" }); continue; }
     const p = PROVIDERS[name];
-    if (p && env[p.key]) out.push({ name, url: p.url, key: env[p.key], model: env[p.model] || p.def });
+    if (p && env[p.key]) out.push({ name, url: p.url, key: env[p.key], model: env[p.model] || p.def, ...(p.lite ? { lite: env[p.lite] || p.liteDef } : {}) });
   }
   if (env.AI && !out.some((x) => x.name === "workers")) out.push({ name: "workers" });
   return out;
 }
 
+// حدود الخطة المجانية: Gemini Flash نحو 20 طلباً في اليوم، وFlash-Lite نحو 500. عند 429 (انتهت الحصة) ننتقل إلى Lite
+// بالمفتاح نفسه، ونتجنّب النموذج المنتهي بضع دقائق فلا يُضيّع كل سؤال محاولةً فاشلة.
+const COOL = new Map();
+const COOL_MS = 5 * 60 * 1000;
+const cooling = (name, model) => (COOL.get(name + "|" + model) || 0) > Date.now();
+export function resetCooling() { COOL.clear(); }
+// نماذج Gemini 3: الحرارة الافتراضية 1.0 (أقل منها قد يدخلها في تكرار)، والتفكير يُحسب من حد الكلمات فنرفعه كي لا يُقطع الجواب
+export function bodyFor(p, model, messages, maxTokens, env, extra = {}) {
+  const gem = /^gemini/.test(p.name);
+  return { model, messages, max_tokens: gem ? Math.max(maxTokens, 4096) : maxTokens, ...(gem ? {} : { temperature: 0.3 }), ...extraParams(p, env), ...extra };
+}
+export async function providerFetch(p, fetchImpl, messages, maxTokens, env, extra, signal) {
+  const models = [p.model, p.lite].filter((m, i, a) => m && a.indexOf(m) === i);
+  const live = models.filter((m) => !cooling(p.name, m));
+  for (const m of live) {
+    const r = await fetchImpl(p.url, { method: "POST", signal, headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify(bodyFor(p, m, messages, maxTokens, env, extra)) });
+    if (r.status === 429) { COOL.set(p.name + "|" + m, Date.now() + COOL_MS); continue; }
+    return r;
+  }
+  throw new Error(p.name + " 429");
+}
+// Workers AI بلا مهلة قد يعلّق الجواب دقائق؛ 25 ثانية ثم ننتقل
+export const aiRun = (env, model, input, ms = 25000) => {
+  let t;
+  const lim = Math.min(ms, Number(env.AI_TIMEOUT_MS) || ms);
+  return Promise.race([env.AI.run(model, input), new Promise((_, bad) => { t = setTimeout(() => bad(new Error("workers timeout")), lim); })]).finally(() => clearTimeout(t));
+};
+
 // تفكير أقصر = جواب أسرع: لنماذج gpt-oss على Groq ونماذج Gemini فقط (يمكن إيقافه بـ AI_REASONING=default).
 export function extraParams(p, env) {
   if (String(env.AI_REASONING || "") === "default") return {};
-  if ((p.name === "groq" && /gpt-oss/.test(p.model)) || (p.name === "gemini" && /gemini/.test(p.model))) return { reasoning_effort: "low" };
+  if ((p.name === "groq" && /gpt-oss/.test(p.model)) || (p.name === "gemini" && /gemini/.test(p.model || ""))) return { reasoning_effort: "low" };
   return {};
 }
 
@@ -142,11 +170,7 @@ async function callOpenAI(p, messages, maxTokens, fetchImpl, env = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 28000);
   try {
-    const r = await fetchImpl(p.url, {
-      method: "POST", signal: ctl.signal,
-      headers: { "content-type": "application/json", authorization: "Bearer " + p.key },
-      body: JSON.stringify({ model: p.model, messages, max_tokens: maxTokens, temperature: 0.3, ...extraParams(p, env) })
-    });
+    const r = await providerFetch(p, fetchImpl, messages, maxTokens, env, {}, ctl.signal);
     if (!r.ok) throw new Error(p.name + " " + r.status);
     return aiText(await r.json());
   } finally { clearTimeout(timer); }
@@ -158,7 +182,7 @@ async function runWorkers(env, messages, maxTokens) {
   let last;
   for (const model of models) {
     try {
-      const text = aiText(await env.AI.run(model, { messages, max_tokens: maxTokens }));
+      const text = aiText(await aiRun(env, model, { messages, max_tokens: maxTokens }));
       if (text) return text;
       last = new Error("empty_response");
     } catch (e) { last = e; }
@@ -217,8 +241,8 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
     for (const model of models) {
       try {
         let out;
-        try { out = await env.AI.run(model, { messages, max_tokens: maxTokens, stream: true }); }
-        catch { out = await env.AI.run(model, { messages, max_tokens: maxTokens }); } // نموذج لا يدعم البث: جواب كامل دفعة واحدة
+        try { out = await aiRun(env, model, { messages, max_tokens: maxTokens, stream: true }, 15000); }
+        catch { out = await aiRun(env, model, { messages, max_tokens: maxTokens }); } // نموذج لا يدعم البث: جواب كامل دفعة واحدة
         if (out && typeof out.getReader === "function") await readSse(out, (o) => push(deltaOf(o)));
         else push(aiText(out));
         if (text) return text;
@@ -230,11 +254,7 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
   let idle = setTimeout(() => ctl.abort(), 12000);
   const total = setTimeout(() => ctl.abort(), 90000);
   try {
-    const r = await fetchImpl(p.url, {
-      method: "POST", signal: ctl.signal,
-      headers: { "content-type": "application/json", authorization: "Bearer " + p.key },
-      body: JSON.stringify({ model: p.model, messages, max_tokens: maxTokens, temperature: 0.3, stream: true, ...extraParams(p, env) })
-    });
+    const r = await providerFetch(p, fetchImpl, messages, maxTokens, env, { stream: true }, ctl.signal);
     if (!r.ok) throw new Error(p.name + " " + r.status);
     if (/event-stream/.test(r.headers.get("content-type") || "") && r.body) {
       await readSse(r.body, (o) => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 20000); push(deltaOf(o)); });
@@ -645,13 +665,15 @@ export async function handleAssistant(req, env, opts = {}) {
     const ts = new TransformStream();
     const w = ts.writable.getWriter(), enc = new TextEncoder();
     const send = (o) => w.write(enc.encode(sse(o))).catch(() => null);
+    // نبضة كل 15 ثانية أثناء التفكير الطويل حتى لا يُقطع الاتصال ويعرف المتصفح أن الجواب ما زال قادماً
+    const beat = setInterval(() => { w.write(enc.encode(": ping\n\n")).catch(() => null); }, 15000);
     const run = (async () => {
       try {
         const { messages } = await prepare();
         if (reg.size) send({ sources: reg.cards() });
         let r = null;
         if (agentOn) {
-          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: SHEET_PROMPT, parseItems, aiText, extraParams, providerChain, userId: user.id }); }
+          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: SHEET_PROMPT, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
         if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
@@ -677,7 +699,7 @@ export async function handleAssistant(req, env, opts = {}) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         await refund().catch(() => null);
         send({ error: "ai_failed", message: "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
-      } finally { await w.close().catch(() => null); }
+      } finally { clearInterval(beat); await w.close().catch(() => null); }
     })();
     if (opts.waitUntil) opts.waitUntil(run);
     return new Response(ts.readable, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });

@@ -231,7 +231,8 @@ export async function chatStep(p, c, msgs, tools, onDelta) {
   let content = "";
   const calls = [];
   if (p.name === "workers") {
-    const out = await c.env.AI.run(env.CF_AI_TOOL_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+    const run = c.aiRun || ((e, m, i) => e.AI.run(m, i));
+    const out = await run(c.env, env.CF_AI_TOOL_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
       messages: plainMessages(msgs), max_tokens: 1800, ...(tools ? { tools: tools.map((t) => t.function) } : {})
     });
     for (const t of (out && out.tool_calls) || []) calls.push({ id: "w" + calls.length, name: t.name || (t.function && t.function.name), args: parseArgs(t.arguments || (t.function && t.function.arguments)) });
@@ -243,9 +244,9 @@ export async function chatStep(p, c, msgs, tools, onDelta) {
   let idle = setTimeout(() => ctl.abort(), 12000);
   const total = setTimeout(() => ctl.abort(), 90000);
   try {
-    const body = { model: p.model, messages: msgs, max_tokens: 1800, temperature: 0.3, stream: true, ...c.extraParams(p, env) };
-    if (tools) { body.tools = tools; body.tool_choice = "auto"; }
-    const r = await c.fetchImpl(p.url, { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify(body) });
+    const extra = { stream: true, ...(tools ? { tools, tool_choice: "auto" } : {}) };
+    const r = c.providerFetch ? await c.providerFetch(p, c.fetchImpl, msgs, 1800, env, extra, ctl.signal)
+      : await c.fetchImpl(p.url, { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify({ model: p.model, messages: msgs, max_tokens: 1800, temperature: 0.3, ...c.extraParams(p, env), ...extra }) });
     if (!r.ok) throw new Error(p.name + " " + r.status);
     const acc = [];
     const take = (list) => {
@@ -287,6 +288,8 @@ export async function runAgent(c) {
     try {
       const msgs = c.messages.slice();
       for (let step = 0; step <= MAX_STEPS; step++) {
+        // وكيل بطيء (مزوّد مزدحم): نتوقف ونجيب مباشرة بدل أن ينتظر الطالب دقائق
+        if (c.deadline && Date.now() > c.deadline) throw new Error("agent_slow");
         let streamed = "";
         const res = await chatStep(p, c, msgs, step < MAX_STEPS ? AGENT_TOOLS : null, (d) => { streamed += d; shown = true; c.emit({ d }); });
         if (!res.calls.length) {
