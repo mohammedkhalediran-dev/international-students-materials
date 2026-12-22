@@ -36,7 +36,11 @@
     if (sec < 3600) return { n: String(Math.round(sec / 60)), u: L("دقيقة", "min", "دقیقه") };
     return { n: String(Math.round(sec / 360) / 10), u: L("ساعة", "h", "ساعت") };
   }
-  function span(sec) { var h = hours(sec); return h.n + " " + h.u; }
+  function span(sec) {
+    var h = hours(sec), n = Number(h.n);
+    if (LANG !== "ar" || n % 1) return h.n + " " + h.u;
+    return sec < 3600 ? count(n, ["دقيقة واحدة", "دقيقتان", "دقائق", "دقيقة"]) : count(n, ["ساعة واحدة", "ساعتان", "ساعات", "ساعة"]);
+  }
   function date(ms, opts) {
     var loc = LANG === "en" ? "en-GB" : LANG === "fa" ? "fa-IR-u-ca-gregory-nu-latn" : "ar-u-nu-latn";
     try { return new Date(ms).toLocaleDateString(loc, opts || { day: "numeric", month: "long", year: "numeric" }); } catch (e) { return ""; }
@@ -134,11 +138,10 @@
     cam.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/></svg>';
     cam.addEventListener("click", pickPhoto); add(av, face, cam);
     var who = el("div", "pf-who"), nm = el("p", "pf-name"); nm.appendChild(bdi(name || "—")); who.appendChild(nm);
-    if (prof().fullName && prof().fullName !== name) who.appendChild(add(el("p", "pf-uni"), bdi(prof().fullName)));
     var chips = el("div", "pf-chips"), sem = MS.load("ms.sem", null);
     add(chips, chip(roleText(), user.role === "student" ? "cap" : "shield"), semName(sem) ? chip(semName(sem), "book") : null);
     if (gradesOk()) chips.appendChild(prof().complete ? chip(L("الملف مكتمل", "Profile complete", "پروفایل کامل"), "check", "is-ok") : chip(L("الملف غير مكتمل", "Profile incomplete", "پروفایل ناقص"), "", "is-wait"));
-    who.appendChild(chips); add(top, av, who); h.appendChild(top);
+    add(top, av, who, chips); h.appendChild(top);
     msgNode = el("p", "pf-msg"); msgNode.setAttribute("role", "status"); h.appendChild(msgNode);
     var st = el("div", "pf-stats"), act = ov && ov.activity, rd = reading(), avg = terms().filter(function (x) { return x.complete; }).pop();
     if (act) {
@@ -168,11 +171,11 @@
     var c = card(L("معلوماتي", "My information", "اطلاعات من"), "user", edit); c.id = "pfInfo";
     if (editing) c.appendChild(editor());
     var dl = el("dl", "pf-list"), p = prof(), sem = MS.load("ms.sem", null), acc = (ov && ov.account) || {};
-    function row(label, node, extra) { var r = el("div", "pf-row"), dd = el("dd"); add(dd, node, extra); dl.appendChild(add(r, el("dt", "", label), dd)); }
+    function row(label, node, extra, wide) { var r = el("div", "pf-row" + (wide ? " is-wide" : "")), dd = el("dd"); add(dd, node, extra); dl.appendChild(add(r, el("dt", "", label), dd)); }
     if (gradesOk()) row(L("الاسم في الجامعة", "University name", "نام در دانشگاه"), p.fullName ? bdi(p.fullName) : el("span", "pf-none", L("لم يُكتب بعد", "Not added yet", "هنوز ثبت نشده")));
     if (user.name && user.name !== shownName()) row(user.method === "password" ? L("اسم الحساب", "Account name", "نام حساب") : L("الاسم في Google", "Google name", "نام در Google"), bdi(user.name));
     var mail = String(user.email || "");
-    if (mail) { var m = bdi("", "", true), at = mail.lastIndexOf("@"); add(m, document.createTextNode(mail.slice(0, at)), el("wbr"), document.createTextNode(mail.slice(at))); row(L("البريد الإلكتروني", "Email", "ایمیل"), m); }
+    if (mail) { var m = bdi("", "", true), at = mail.lastIndexOf("@"); add(m, document.createTextNode(mail.slice(0, at)), el("wbr"), document.createTextNode(mail.slice(at))); row(L("البريد الإلكتروني", "Email", "ایمیل"), m, null, true); }
     row(L("الكورس الدراسي", "Semester", "ترم تحصیلی"), semName(sem) ? bdi(semName(sem)) : el("span", "pf-none", L("لم تختر كورسك بعد", "Not chosen yet", "هنوز انتخاب نشده")), link(L("تغيير", "Change", "تغییر"), "workspace.html?view=settings"));
     if (p.code) {
       var code = p.code, cp = el("button", "pf-more", L("نسخ", "Copy", "کپی")); cp.type = "button"; cp.setAttribute("aria-label", L("نسخ رمز الطالب", "Copy student code", "کپی کد دانشجو"));
@@ -266,7 +269,9 @@
   /* ---------- التقدم في المواد ---------- */
   function subjects() {
     var rd = reading(); if (!rd.rows.length) return null;
-    var c = card(L("تقدّمك في المواد", "Progress by subject", "پیشرفت در درس‌ها"), "book"), list = el("div", "pf-subs"), rows = rd.rows.slice().sort(function (a, b) { return b.done / b.all - a.done / a.all || b.all - a.all; });
+    var c = card(L("تقدّمك في المواد", "Progress by subject", "پیشرفت در درس‌ها"), "book"), list = el("div", "pf-subs"), rows;
+    function rank(r) { return !r.done ? 2 : r.done === r.all ? 1 : 0; } // ما بدأته أولاً، ثم ما أكملته، ثم ما لم تبدأه
+    rows = rd.rows.slice().sort(function (a, b) { return rank(a) - rank(b) || b.done / b.all - a.done / a.all || b.all - a.all; });
     function row(r) {
       var a = el("a", "pf-sub"), top = el("span", "pf-sub-top"), n = el("span", "pf-sub-n", r.done + " / " + r.all), bar = el("span", "pf-track"), f = el("i"); n.dir = "ltr";
       a.href = "course.html?id=" + encodeURIComponent(r.c.id); f.style.setProperty("--p", Math.round(r.done / r.all * 100) + "%");
