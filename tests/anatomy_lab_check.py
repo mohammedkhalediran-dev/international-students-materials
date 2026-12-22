@@ -121,10 +121,10 @@ def open_lab(pg):
 
 
 def body_map(pg):
-    if not pg.evaluate("document.querySelectorAll('.sh-card').length"):
-        pg.click("#navMap")
-    pg.wait_for_function("document.querySelectorAll('.sh-card').length > 0", timeout=30000)
-    pg.wait_for_timeout(800)
+    pg.wait_for_selector("#mxHome:not([hidden]) .mxh-rg", timeout=30000)
+    if pg.locator(".tour-btn[data-go=x]").count():
+        pg.locator(".tour-btn[data-go=x]").first.click()
+    pg.wait_for_timeout(500)
 
 
 def run(p):
@@ -136,10 +136,11 @@ def run(p):
     ok("مختبر التشريح" in pg.title(), "page title is «مختبر التشريح»: " + pg.title())
     ok(pg.get_attribute("#mxBack", "href") == "/index.html", "back button → MEDIXA home")
     body_map(pg)
-    for _ in range(10):
+    ok(pg.locator(".mxh-rg").count() == 9 and not pg.locator(".mxh-cont").count(), "home: 9 regions, and no «continue» card for a new student")
+    for _ in range(4):
         pg.mouse.wheel(0, 700)
         pg.wait_for_timeout(250)
-    shelf = pg.evaluate("() => { const im=[...document.querySelectorAll('.sh-pic img')]; return {n: im.length, ok: im.filter(i=>i.complete && i.naturalWidth>0).length, local: im.every(i=>i.getAttribute('src').startsWith('/anatomy/game/thumbs/'))}; }")
+    shelf = pg.evaluate("() => { const im=[...document.querySelectorAll('.mxh-pic img')]; return {n: im.length, ok: im.filter(i=>i.complete && i.naturalWidth>0).length, local: im.every(i=>i.getAttribute('src').startsWith('/anatomy/game/thumbs/'))}; }")
     ok(shelf["n"] > 0 and shelf["ok"] == shelf["n"] and shelf["local"], "shelf thumbnails load from MEDIXA: %s" % shelf)
     files = []
     for d in ("thumbs", "data/brainsec", "brain2d"):
@@ -185,8 +186,19 @@ def run(p):
     loc = pg.evaluate("() => JSON.parse(localStorage.getItem('bonetype.v2') || 'null')")
     ok(loc and loc["regions"]["hand"]["levels"][0]["clearedOn"] == "2026-12-01" and loc["regions"]["hand"]["items"].get("scaphoid", {}).get("last") == "2026-12-03", "device 2: progress restored into the game")
     body_map(pg)
-    hand = pg.evaluate("() => { const c=[...document.querySelectorAll('.sh-card')].find(b=>/hand/i.test(b.querySelector('b')?.textContent||'') && !b.dataset.l); return c ? c.textContent : null; }")
-    ok(hand and "2/12" in hand, "device 2: the Hand card shows the restored stars: %r" % hand)
+    ok(pg.locator(".mxh-cont").count() == 1, "device 2: home offers to continue")
+    pg.click(".mxh-rg[data-r=c_arm]")
+    hand = pg.text_content(".mxh-tp[data-g=hand] .mxh-mt")
+    pg.click(".mxh-tp[data-g=hand] summary")
+    pg.wait_for_selector(".mxh-tp[data-g=hand] .mxh-sub .mxh-lv")
+    got = pg.locator(".mxh-tp[data-g=hand] .mxh-st i.on").count()
+    ok("1/4" in hand and got == 2, "device 2: the Hand topic shows the restored level and its 2 stars: %r, %s" % (hand, got))
+    pg.click(".mxh-tp[data-g=hand] .mxh-lv[data-l='1']")
+    pg.wait_for_selector("#lAct .btn", timeout=20000)
+    covered = pg.evaluate("() => { const b=document.querySelector('#lAct .btn'), r=b.getBoundingClientRect(), e=document.elementFromPoint(r.x+r.width/2, r.y+r.height/2); return !b.contains(e); }")
+    ok(not covered, "lesson: nothing covers the main button")
+    pg.go_back(); pg.wait_for_timeout(900)
+    ok(pg.is_visible("#mxHome") and pg.text_content(".mxh-ht h1") == "الطرف العلوي", "browser back: lesson → region page")
     ok(not st["errors"], "device 2: no page errors: %s" % st["errors"][:3])
     ctx.close()
 
