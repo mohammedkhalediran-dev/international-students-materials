@@ -126,4 +126,11 @@ sent = []; plan = [{ sse: calls(["make_study_plan", { course: "nope" }]) }, { ss
 await ask({ question: "خطة" }, envH);
 ok(/Unknown course id/.test(sent.at(-1).body.messages.find((m) => m.role === "tool").content), "مادة غير معروفة: يطلب الرمز الصحيح");
 
+// قاعدة لم يُطبَّق فيها 0031 (التثبيت) بعد: القائمة تعمل بلا عمود pinned
+{
+  const res = await handleAssistant(new Request("https://m.test/api/assistant/conversations", { headers: { origin: "https://m.test" } }), envH, { currentUser: async () => ({ id: 1, role: "student" }), now: () => t, fetch: fetchMock });
+  const j = await res.json();
+  ok(res.status === 200 && j.items.length >= 1 && j.items.every((x) => x.pinned === false), "القائمة تعمل قبل ترحيل التثبيت");
+}
+
 console.log("ASSISTANT RAG OK: " + n + " checks");

@@ -7,7 +7,7 @@ import { syncKb, rerank } from "../functions/_lib/kb.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec", "0031_ai_conv_pin"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
 DB._db.prepare("INSERT INTO user_data(user_id,k,v,t) VALUES(1,'ms.sem','3',1)").run();
 const U1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", U2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const texts = {
@@ -49,8 +49,8 @@ const ask = async (uid, body, e = env) => {
   const txt = await new Response(res.body).text();
   return txt.split("\n\n").filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, "")));
 };
-const api = async (uid, path, method = "GET") => {
-  const res = await handleAssistant(new Request("https://m.test" + path, { method, headers: { origin: "https://m.test" } }), env, { currentUser: async () => users[uid], now: () => t, fetch: fetchMock });
+const api = async (uid, path, method = "GET", body = null, origin = "https://m.test") => {
+  const res = await handleAssistant(new Request("https://m.test" + path, { method, headers: { origin, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }), env, { currentUser: async () => users[uid], now: () => t, fetch: fetchMock });
   return { s: res.status, j: await res.json() };
 };
 const answer = (ev) => { let s = ""; for (const e of ev) { if (e.reset) s = ""; if (e.d) s += e.d; } return s; };
@@ -144,6 +144,19 @@ ok(!toolRun[1].o.messages.some((m) => m.role === "tool") && toolRun[1].o.message
 const items = [{ text: "a" }, { text: "b" }, { text: "c" }];
 ok((await rerank({ AI }, "q", items, 2)).map((x) => x.text).join() === "c,b", "نموذج الترتيب يقدّم الأقرب معنى");
 ok((await rerank({}, "q", items, 2)).map((x) => x.text).join() === "a,b", "بلا Workers AI: الترتيب الأصلي");
+
+// ---- القائمة الجانبية (ai127): البحث في النصوص، إعادة التسمية، التثبيت
+ok((await api(1, "/api/assistant/conversations")).j.items[0].pinned === false, "المحادثة غير مثبّتة افتراضياً");
+r = await api(1, "/api/assistant/conversations?q=" + encodeURIComponent("C5b-9"));
+ok(r.j.items.length === 1 && /C5b-9/.test(r.j.items[0].hit), "البحث يجد المحادثة من نص الجواب ويعرض المقطع");
+ok((await api(1, "/api/assistant/conversations?q=" + encodeURIComponent("لا_يوجد%"))).j.items.length === 0, "بحث بلا نتيجة (ورموز LIKE لا تطابق كل شيء)");
+ok((await api(2, "/api/assistant/conversations?q=" + encodeURIComponent("C5b-9"))).j.items.length === 0, "البحث في محادثاتي فقط");
+ok((await api(1, "/api/assistant/conversations/" + conv, "PATCH", { title: "  معقد   الهجوم  ", pinned: true })).j.ok, "تعديل الاسم والتثبيت");
+r = await api(1, "/api/assistant/conversations");
+ok(r.j.items[0].title === "معقد الهجوم" && r.j.items[0].pinned === true, "الاسم الجديد والتثبيت محفوظان");
+ok((await api(1, "/api/assistant/conversations/" + conv, "PATCH", { title: "   " })).s === 400, "اسم فارغ مرفوض");
+ok((await api(2, "/api/assistant/conversations/" + conv, "PATCH", { title: "سرقة" })).s === 404, "طالب آخر لا يعدّل محادثتي");
+ok((await api(1, "/api/assistant/conversations/" + conv, "PATCH", { title: "x" }, "https://evil.test")).s === 403, "تعديل من موقع آخر مرفوض");
 
 // ---- حذف المحادثة
 ok((await api(1, "/api/assistant/conversations/" + conv, "DELETE")).j.ok && (await api(1, "/api/assistant/conversations/" + conv)).s === 404, "حذف المحادثة");

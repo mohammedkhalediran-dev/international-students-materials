@@ -4,7 +4,7 @@
 import re, pathlib, sys
 site = pathlib.Path(__file__).resolve().parent.parent / "site"
 PAGES = ["index.html", "course.html", "semester.html", "study.html", "workspace.html", "chat.html", "dm.html", "exams.html",
-         "timetable.html", "profile.html", "grades.html", "login.html", "privacy.html", "terms.html", "pdf-notes.html", "dafter.html"]
+         "timetable.html", "profile.html", "grades.html", "login.html", "privacy.html", "terms.html", "pdf-notes.html", "dafter.html", "assistant.html"]
 refs = set(PAGES)
 for p in PAGES:
     h = (site / p).read_text(encoding="utf-8")
