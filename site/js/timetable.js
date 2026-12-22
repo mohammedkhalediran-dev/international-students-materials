@@ -127,6 +127,15 @@
     var hideBtn = box.querySelector("#ttHide");
     function stored() { try { return localStorage.getItem("ms.ttHide") === "1"; } catch (e) { return false; } }
     function setStored(on) { try { if (on) localStorage.setItem("ms.ttHide", "1"); else localStorage.removeItem("ms.ttHide"); } catch (e) {} }
+    /* الجدول الفارغ ينزل تحت «أحدث المحاضرات»؛ نتذكّر الحالة حتى لا تقفز الصفحة عند الفتح التالي */
+    var homeSpot = document.createComment("tt"); box.before(homeSpot);
+    function place(empty) {
+      box.classList.toggle("is-empty", empty);
+      var latest = document.getElementById("latest"), ref = empty && latest ? latest : homeSpot;
+      if (ref.nextSibling !== box) { ref.after(box); box.after(showBtn); }
+      try { if (empty) localStorage.setItem("ms.ttEmpty", "1"); else localStorage.removeItem("ms.ttEmpty"); } catch (e) {}
+    }
+    try { if (localStorage.getItem("ms.ttEmpty") === "1") place(true); } catch (e) {}
     function paintHidden() { var h = stored(); box.hidden = h; showBtn.hidden = !h; }
     if (hideBtn) hideBtn.onclick = function () { setStored(true); paintHidden(); };
     showBtn.onclick = function () { setStored(false); paintHidden(); };
@@ -145,7 +154,7 @@
       range(today, add(today, 8)).then(function (d) {
         cards.innerHTML = "";
         if (d.__status !== 200) {
-          cards.hidden = true; cards.after(el("div", "tt-empty", t(d.error === "not_migrated" ? "الجدول غير مفعّل بعد." : "تعذّر تحميل الجدول. حاول لاحقاً.")));
+          place(false); cards.hidden = true; cards.after(el("div", "tt-empty", t(d.error === "not_migrated" ? "الجدول غير مفعّل بعد." : "تعذّر تحميل الجدول. حاول لاحقاً.")));
           return;
         }
         var list = d.items || [], pick = pickDay(list, now);
@@ -153,10 +162,11 @@
           note.hidden = !pick.next;
           if (pick.next) note.textContent = t("لا محاضرات غداً. هذه أقرب محاضرات:") + " " + dayName(pick.day) + " " + fmtDate(pick.day);
         }
-        if (sub) sub.querySelector("[data-when]").textContent = t(pick.when);
+        place(!list.length);
+        if (sub) sub.querySelector("[data-when]").textContent = t(list.length ? pick.when : "لا محاضرات منشورة خلال الأسبوع القادم.");
         var more = box.querySelector("#ttWeekLink"); if (more) more.href = "timetable.html?date=" + pick.day;
-        if (!pick.items.length) {
-          cards.hidden = true; cards.after(el("div", "tt-empty", t(list.length ? "لا محاضرات غداً." : "لا محاضرات منشورة خلال الأسبوع القادم.")));
+        if (list.length && !pick.items.length) {
+          cards.hidden = true; cards.after(el("div", "tt-empty", t("لا محاضرات غداً.")));
         } else pick.items.forEach(function (o, i) { cards.appendChild(card(o, i, true)); });
         cards.classList.remove("tt-in"); void cards.offsetWidth; cards.classList.add("tt-in");   /* حركة ظهور المحاضرات */
         if (window.I18N) I18N.apply();

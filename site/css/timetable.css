@@ -108,6 +108,7 @@
   font: inherit; font-weight: 600; font-size: var(--text-sm); text-decoration: none; cursor: pointer;
   transition: background-color 0.2s, transform 0.2s;
 }
+.tt-btn [data-tt-ico], .tt-btn .tt-ico { display: inline-flex; }
 .tt-btn:hover { background: var(--tt-btn-hover); }
 .tt-btn:active { transform: scale(0.98); }
 .tt-btn:focus-visible, .tt-card:focus-visible, .tt-day:focus-visible { outline: 2px solid var(--tt-accent); outline-offset: 2px; }
@@ -165,7 +166,7 @@ a.tt-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px var(--tt-
 /* الهاتف: البطاقات شريط أفقي ينزلق (يبقى صف المرجع ولا تتكدس) */
 @media (max-width: 760px) {
   .tt-panel { padding: var(--space-3); border-radius: var(--radius-md); }
-  .tt-head { gap: var(--space-2); flex-wrap: nowrap; align-items: flex-start; }
+  .tt-head { gap: var(--space-3); flex-direction: column; align-items: stretch; }
   .tt-title { gap: var(--space-2); flex: 1 1 auto; }
   .tt-tile { width: 36px; height: 36px; border-radius: var(--radius-sm); }
   .tt-tile svg { width: 20px; height: 20px; }
@@ -174,9 +175,9 @@ a.tt-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px var(--tt-
   .tt-sub-more { display: none; }
   .tt-title h2 { flex-wrap: nowrap; white-space: nowrap; }
   .tt-title .tt-pill { padding: 0 var(--space-2); }
-  .tt-title { min-width: 0; overflow: hidden; }
-  .tt-head .tt-toolbar { flex: none; }
-  .tt-head .tt-btn { min-height: 36px; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); white-space: nowrap; }
+  .tt-title { min-width: 0; }
+  .tt-head .tt-toolbar { display: flex; gap: var(--space-2); }
+  .tt-head .tt-btn { flex: 1 1 0; justify-content: center; min-height: 44px; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); white-space: nowrap; }
   .tt-head .tt-btn svg { width: 14px; height: 14px; }
   #ttManage { display: none; }
   .tt-cards { display: flex; gap: var(--space-2); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: var(--space-3) calc(-1 * var(--space-3)) 0; padding: 2px var(--space-3) var(--space-1); }
@@ -196,6 +197,8 @@ a.tt-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px var(--tt-
 }
 
 @media (max-width: 430px) { #ttHome .tt-pill { display: none; } }
+/* بلا محاضرات: سطر واحد تحت العنوان بدل الصندوق، والقسم ينزل تحت «أحدث المحاضرات» (timetable.js) */
+#ttHome.is-empty .tt-cards, #ttHome.is-empty .tt-sub-more { display: none; }
 
 /* ---------- العرض الأسبوعي ---------- */
 .tt-page { padding-block: var(--space-5) var(--space-7); }

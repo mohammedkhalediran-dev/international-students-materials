@@ -14,6 +14,7 @@
 .semester-tile.is-current { background:var(--banner-bg); color:var(--color-on-petrol); border-color:transparent; }
 .semester-tile.is-current .semester-no { color:var(--color-on-petrol-muted); }
 .semester-tile.is-current .badge { background:var(--color-surface); color:var(--color-petrol-strong); margin-inline-start:var(--space-2); }
+html[data-theme="dark"] .semester-tile.is-current .badge { background:var(--color-on-petrol); color:var(--color-bg); }
 .semester-tile:hover { box-shadow:var(--shadow-md); }
 .resume-card { display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5); position:relative; overflow:hidden; }
 .resume-card>img { width:22%; max-height:150px; object-fit:contain; }
@@ -22,6 +23,8 @@
 .resume-copy h3 { font-family:Inter,var(--font-body); font-size:var(--text-md); }
 .resume-copy p { color:var(--color-muted); margin-block:var(--space-2); }
 .resume-copy .bar { max-width:400px; }
+#latestList .latest-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+html[dir="rtl"] #latestList .latest-name { text-align:right; }
 .latest-stack { display:grid; gap:var(--space-3); }
 .latest-stack .latest-item { border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface); }
 .pdf-icon { display:grid; place-items:center; flex:none; background:var(--color-danger-soft); color:var(--color-danger); width:var(--control-h); height:var(--control-h); font-family:Inter,sans-serif; font-size:var(--text-xs); font-weight:700; border-radius:var(--radius-sm); }

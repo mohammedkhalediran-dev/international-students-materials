@@ -24,8 +24,9 @@
   }
   var lectures=[];COURSES.forEach(function(c){c.lectures.forEach(function(l){var files=l.files.filter(function(f){return MS.inLatest(c,f);});if(files.length)lectures.push({c:c,l:l,date:files.reduce(function(m,f){return(f.added||"")>m?f.added:m;},"")});});});
   lectures.sort(function(a,b){return b.date.localeCompare(a.date);});
+  document.addEventListener("ms:user",function(e){var n=$("toolsNote");if(!n||!e.detail)return;n.textContent="تقدّمك محفوظ في حسابك";if(window.I18N)I18N.apply();});
   if(!lectures.length)$("latestList").appendChild(el("div","empty","لم تُرفع ملفات بعد"));
-  lectures.slice(0,4).forEach(function(it){var a=el("a","latest-item");a.href="course.html?id="+it.c.id+"#lec-"+it.l.number;a.appendChild(el("span","pdf-icon","PDF"));var n=el("div","latest-main");n.appendChild(el("div","latest-name en",it.l.title));n.appendChild(el("p","latest-sub",MS.lang==="en"?it.c.name:it.c.nameAr));a.appendChild(n);a.appendChild(MS.icon("arrow",20));$("latestList").appendChild(a);});
+  lectures.slice(0,4).forEach(function(it){var a=el("a","latest-item");a.href="course.html?id="+it.c.id+"#lec-"+it.l.number;a.appendChild(el("span","pdf-icon","PDF"));var n=el("div","latest-main");var nm=el("div","latest-name en",it.l.title);nm.dir="auto";n.appendChild(nm);n.appendChild(el("p","latest-sub",MS.lang==="en"?it.c.name:it.c.nameAr));a.appendChild(n);a.appendChild(MS.icon("arrow",20));$("latestList").appendChild(a);});
   if(window.I18N)I18N.apply();
   if("serviceWorker" in navigator && /^https?:/.test(location.protocol))window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});
 })();

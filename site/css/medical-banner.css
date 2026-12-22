@@ -91,6 +91,7 @@ html[lang="en"] .mm-copy h1 { font-size: clamp(20px, 4.5cqw, 42px); letter-spaci
   box-shadow: 0 7px 13px -7px var(--mm-shadow);
   transition: transform .3s cubic-bezier(.2, .8, .2, 1), background-color .3s;
 }
+.mm-cta [data-ico] { display: inline-flex; }
 .mm-cta:hover { background: var(--mm-button-hover); transform: translateY(-2px); }
 .mm-cta:focus-visible { outline: none; box-shadow: var(--focus-ring), 0 7px 13px -7px var(--mm-shadow); }
 .mm-cta svg { width: 16px; height: 16px; flex: none; }
@@ -202,10 +203,10 @@ html[dir="ltr"] .mm-cta svg { transform: scaleX(-1); }
   .mm-sub, .mm-motto, .mm-plane-back, .mm-orbit { display: none; }
   .mm-eyebrow { gap: 5px; margin-bottom: 4px; font-size: 12px; }
   .mm-copy h1 { font-size: clamp(20px, 5.7cqw, 30px); letter-spacing: -.5px; }
-  .mm-cta { gap: 8px; min-height: 36px; margin-top: 12px; padding: 7px 12px; font-size: 12px; }
+  .mm-cta { gap: 8px; min-height: 44px; margin-top: 12px; padding: 7px 12px; font-size: 12px; }
   .mm-cta svg { width: 14px; height: 14px; }
   .mm-visual { width: 51%; }
-  .mm-toggle { left: 8px; bottom: 8px; width: 28px; height: 28px; }
+  .mm-toggle { left: 8px; bottom: 8px; width: 32px; height: 32px; }
 }
 @container (max-width: 380px) {
   .mm-copy { right: 4%; width: 50%; }
