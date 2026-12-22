@@ -1,10 +1,10 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-home128";
+var V = "medixa-lab129";
 var SHELL = [
-  "assets/anatomy-lab.webp",
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
   "assets/icon-192.png",
+  "assets/lab/still.webp",
   "assets/logo.png",
   "assets/medical-thorax.webp",
   "chat.html",
@@ -35,7 +35,7 @@ var SHELL = [
   "css/study-suite-v85.css",
   "css/style.css?v=home128",
   "css/timetable.css?v=home128",
-  "css/workspace.css?v=home128",
+  "css/workspace.css?v=lab129",
   "dafter.html",
   "data/courses.js?v=step67",
   "dm.html",
@@ -54,7 +54,8 @@ var SHELL = [
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
   "js/home.js?v=home128",
-  "js/i18n.js?v=ai126",
+  "js/i18n.js?v=lab129",
+  "js/lab-card.js?v=lab129",
   "js/login-i18n.js?v=pw5",
   "js/login-i18n.js?v=sa113",
   "js/login.js?v=pw5",
