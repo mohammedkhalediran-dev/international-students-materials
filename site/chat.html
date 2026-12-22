@@ -75,8 +75,12 @@
       <form class="chat-form" id="form" autocomplete="off" hidden>
         <button class="chat-attach" type="button" id="attachBtn" aria-label="إرفاق" aria-haspopup="dialog"></button>
         <label class="visually-hidden" for="msg">اكتب رسالتك</label>
-        <textarea class="field chat-input" id="msg" rows="1" maxlength="1000" placeholder="اكتب رسالتك"></textarea>
-        <button class="chat-send" type="submit" id="send" aria-label="إرسال" hidden></button>
+        <div class="chat-emoji" id="emojiPanel" role="group" aria-label="إيموجي" hidden></div>
+        <div class="chat-field">
+          <textarea class="field chat-input" id="msg" rows="1" maxlength="1000" placeholder="اكتب رسالتك"></textarea>
+          <button class="chat-emoji-btn" type="button" id="emojiBtn" aria-label="إيموجي"></button>
+        </div>
+        <button class="chat-send is-empty" type="submit" id="send" aria-label="إرسال"></button>
       </form>
     </div>
   </main>
