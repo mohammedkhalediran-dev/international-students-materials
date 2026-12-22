@@ -82,6 +82,7 @@
       document.documentElement.style.setProperty("--app-h", window.innerHeight + "px");
       var api = AIChat.mount(document.getElementById("aiRoot"), { full: true, picker: true, home: "index.html", conversation: v === "chat" || v === "side" || v === "edit" ? "demo-0001" : null });
       if (v === "chat") document.body.classList.add("show-edit");
+      if (v === "chat" || v === "review") setTimeout(function () { var sc = document.querySelector(".ai-scroll"); if (sc) sc.scrollTop = 0; }, 900);
       if (v === "edit") setTimeout(function () { document.querySelector(".ai-edit").click(); }, 400);
       if (v === "review") setTimeout(function () {
         document.querySelector(".ai-plus").click();
