@@ -39,7 +39,7 @@ try:
         pg.evaluate("MedixaStudio.setPenOnly(true)"); n0 = len(stored(pg))
         cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[dict(x=300, y=500)])); cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=[dict(x=300, y=200)])); cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[])); pg.wait_for_timeout(500)
         chk(len(stored(pg)) == n0, 'stylus-only: touch draws nothing'); chk(pg.evaluate("scrollY") > 50, f'stylus-only: touch still scrolls ({pg.evaluate("scrollY")})')
-        pg.evaluate('scrollTo(0,0)'); pg.wait_for_timeout(100); pen_stroke(pg, cdp, [(0.2, 0.08), (0.4, 0.08)], [0.5, 0.5]); chk(len(stored(pg)) == n0 + 1, 'stylus-only: pen still draws'); pg.evaluate("MedixaStudio.setPenOnly(false)")
+        pg.wait_for_timeout(1500); pg.evaluate('scrollTo(0,0)'); pg.wait_for_timeout(100); pen_stroke(pg, cdp, [(0.2, 0.08), (0.4, 0.08)], [0.5, 0.5]); chk(len(stored(pg)) == n0 + 1, 'stylus-only: pen still draws'); pg.evaluate("MedixaStudio.setPenOnly(false)")
         # --- storage failure: stroke kept in memory, draft saved to IndexedDB, status explains, recovery works ---
         pg.evaluate("()=>{window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function(){ throw new DOMException('full','QuotaExceededError') }}")
         b1 = pg.locator('canvas.ink').first.bounding_box(); pg.mouse.move(b1['x'] + 50, b1['y'] + 200); pg.mouse.down(); pg.mouse.move(b1['x'] + 150, b1['y'] + 220, steps=4); pg.mouse.up(); pg.wait_for_timeout(700)

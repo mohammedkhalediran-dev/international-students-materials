@@ -22,6 +22,13 @@ SWIPE = """async ({dy, ms, fingers, spread, lag, hold}) => {
   let back = 0, big = 0; for (let i = 1; i < seen.length; i++) { const d = (seen[i] - seen[i - 1]) * Math.sign(dy); back = Math.min(back, d); big = Math.max(big, Math.abs(d)); }
   return {before, after, end: top() - t0, back, big, left: [...document.querySelectorAll('section')].filter(s => s.style.transform).length, y: scrollY, zoom: MedixaStudio.reader.zoom};
 }"""
+# لمس حقيقي (CDP): المتصفح نفسه يمرّر الصفحة حين يكون الإصبع للتنقل فقط
+def touch(cdp, pg, pts, ms=250, steps=16, hold=0, ptype=None):
+    P = lambda f: [dict(x=a[0] + (b[0] - a[0]) * f, y=a[1] + (b[1] - a[1]) * f, id=i, radiusX=12, radiusY=12) for i, (a, b) in enumerate(pts)]
+    cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=P(0)))
+    if hold: pg.wait_for_timeout(hold)
+    for k in range(1, steps + 1): cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=P(k / steps))); pg.wait_for_timeout(ms / steps)
+    cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
 chk = Checker('finger pan'); srv = start_server(PORT)
 try:
     with sync_playwright() as p:
@@ -32,7 +39,36 @@ try:
         pg = ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)) if 'Transition' not in str(e) else None)
         def open_(): pg.goto(reader(BASE, DOC)); pg.wait_for_function("document.querySelectorAll('section.page').length>=10"); pg.wait_for_timeout(2200)
         sw = lambda **k: pg.evaluate(SWIPE, dict(dict(dy=-200, ms=260, fingers=1, spread=0, lag=45, hold=0), **k))
-        open_(); pg.evaluate('scrollTo(0, 900)'); pg.wait_for_timeout(300)
+        open_(); cdp = ctx.new_cdp_session(pg); Y = lambda: pg.evaluate('scrollY'); NAT = "document.documentElement.classList.contains('st-native')"
+        if not os.environ.get('INK_OLD'):
+            chk(pg.evaluate(NAT), 'the browser scrolls when the finger only navigates')
+            pg.evaluate('scrollTo(0, 900)'); pg.wait_for_timeout(300)
+            pg.evaluate("() => { window.__ev = []; for (const t of ['pointercancel']) document.addEventListener(t, e => __ev.push(t), true); const o = window.scrollBy; window.__by = 0; window.scrollBy = function () { __by++; return o.apply(this, arguments); }; }")
+            touch(cdp, pg, [((220, 600), (220, 300))]); pg.wait_for_timeout(900); y = Y()
+            chk(y > 1130 and pg.evaluate('__ev.length') == 1 and pg.evaluate('__by') == 0, f"a real swipe is the browser's own scroll, no script scrolls: {y}, {pg.evaluate('[__ev, __by]')}")
+            touch(cdp, pg, [((220, 300), (220, 500))]); pg.wait_for_timeout(900); chk(Y() < y - 120, f'and back: {Y()}')
+            pg.evaluate("MedixaStudio.setTool('hand')"); y = Y(); touch(cdp, pg, [((220, 600), (220, 400))]); pg.wait_for_timeout(800); chk(Y() > y + 120, 'hand tool too'); pg.evaluate("MedixaStudio.setTool('pen')")
+            for _ in range(5): touch(cdp, pg, [((220, 700), (220, 250))], ms=90, steps=6); pg.wait_for_timeout(120)
+            pg.wait_for_timeout(250); blank = pg.evaluate("MedixaStudio.reader.pages.filter(p => { const r = p.el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && p.pdf.width < 2; }).length"); chk(blank == 0, f'no white pages after five fast swipes: {blank}')
+            pg.wait_for_timeout(1200); y = Y(); pg.evaluate('__by = 0'); pg.set_viewport_size({'width': 440, 'height': 780}); pg.wait_for_timeout(500); chk(pg.evaluate('__by') == 0 and abs(Y() - y) < 1, "Safari's bar coming and going does not move the page"); pg.set_viewport_size({'width': 440, 'height': 860}); pg.wait_for_timeout(300)
+            touch(cdp, pg, [((180, 400), (120, 400)), ((260, 400), (330, 400))], steps=20, ms=350); pg.wait_for_timeout(700); z = pg.evaluate('MedixaStudio.reader.zoom'); chk(z > 1.5 and not pg.evaluate(NAT), f'real two fingers zoom; a page wider than the screen moves freely: {z}')
+            y, x = Y(), pg.evaluate("document.getElementById('pages').scrollLeft"); touch(cdp, pg, [((300, 600), (200, 450))]); pg.wait_for_timeout(700); chk(Y() > y + 100 and abs(pg.evaluate("document.getElementById('pages').scrollLeft") - x) > 60, 'zoomed: one finger moves both ways')
+            pg.evaluate('MedixaStudio.reader.fit()'); pg.wait_for_timeout(500); chk(pg.evaluate(NAT), 'back to fit: native again')
+            pt = pg.evaluate("() => { for (const s of document.querySelectorAll('.st-text span')) { const r = s.getBoundingClientRect(); if (r.top > 150 && r.bottom < 600 && r.width > 40 && s.textContent.trim().length > 6) return [r.left + 15, r.top + r.height / 2]; } return null; }")
+            if pt:
+                y = Y(); touch(cdp, pg, [(tuple(pt), (pt[0] + 60, pt[1] + 40))], hold=650); pg.wait_for_timeout(400); chk(Y() == y and pg.evaluate("!!document.querySelector('.st-tsel')"), f'holding a word selects it and dragging extends, without scrolling: {Y()} {y}'); touch(cdp, pg, [((30, 700), (30, 700))]); pg.wait_for_timeout(200)
+            chk(pg.evaluate("MedixaStudio.getItems().length") == 0, 'no ink from native navigation')
+            r = pg.evaluate("""() => { const c = [...document.querySelectorAll('canvas.ink')].find(q => { const r = q.getBoundingClientRect(); return r.top < 300 && r.bottom > 350; });
+              const pe = (t, id, type, x) => c.dispatchEvent(new PointerEvent(t, {pointerId: id, pointerType: type, clientX: x, clientY: 320, width: 24, height: 24, pressure: .5, bubbles: true, cancelable: true, isPrimary: true, buttons: t === 'pointerup' ? 0 : 1}));
+              const te = (t, id, x) => { const k = new Touch({identifier: id, target: c, clientX: x, clientY: 320}), e = new TouchEvent(t, {touches: [k], targetTouches: [k], changedTouches: [k], bubbles: true, cancelable: true}); c.dispatchEvent(e); return e.defaultPrevented; };
+              const n = MedixaStudio.getItems().length; pe('pointerdown', 71, 'touch', 150); const finger = te('touchstart', 1, 150);
+              pe('pointerdown', 72, 'pen', 160); const pen = te('touchstart', 2, 160), palm = te('touchmove', 1, 152); for (let x = 165; x < 260; x += 8) pe('pointermove', 72, 'pen', x); const move = te('touchmove', 2, 250);
+              pe('pointerup', 72, 'pen', 260); pe('pointerup', 71, 'touch', 152); const o = {finger, pen, palm, move, items: MedixaStudio.getItems().length - n}; MedixaStudio.undo(); return o; }""")
+            chk(r == {'finger': False, 'pen': True, 'palm': True, 'move': True, 'items': 1}, f'the Pencil writes and neither it nor the resting palm scrolls: {r}'); pg.wait_for_timeout(700)
+            pg.evaluate("MedixaStudio.setFingerMode('draw')"); chk(not pg.evaluate(NAT), 'finger writing: the engine keeps the finger')
+            y = Y(); touch(cdp, pg, [((150, 400), (260, 470))]); pg.wait_for_timeout(400); chk(Y() == y and pg.evaluate("MedixaStudio.getItems().length") == 1, 'one finger writes and does not scroll'); pg.evaluate("MedixaStudio.undo(); MedixaStudio.setFingerMode('nav')")
+            pg.evaluate("MedixaStudio.reader.setZoom(1.06)"); pg.wait_for_timeout(500); chk(not pg.evaluate(NAT), 'the checks below drive the engine pan (page wider than the screen)')
+        pg.evaluate('scrollTo(0, 900)'); pg.wait_for_timeout(300)
         r = sw(hold=150); chk(abs(r['before'] + 200) < 12 and r['back'] > -1.5 and r['big'] < 45, f'one finger: the page follows the finger, never jumps: {r}')
         chk(abs(r['after'] - r['before']) < 1.5 and abs(r['end'] - r['after']) < 2 and r['left'] == 0, f'lifting after a pause leaves it where it is: {r}')
         r = sw(dy=-220, ms=150); chk(-1400 < r['end'] < -330, f"a quick swipe glides on, one or two pages: {r['end']}")
