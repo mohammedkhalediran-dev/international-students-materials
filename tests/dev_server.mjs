@@ -13,6 +13,8 @@ import { handleTimetable } from "../functions/_lib/timetable.js";
 import { handleGrades } from "../functions/_lib/grades.js";
 import { handleExams } from "../functions/_lib/exams.js";
 import { handlePdfNotes } from "../functions/_lib/pdfnotes.js";
+import { handleMine } from "../functions/_lib/mine.js";
+import { kvOver } from "./mock_kv.mjs";
 import { handleAvatar } from "../functions/_lib/avatar.js";
 import { handleDm } from "../functions/_lib/dm.js";
 import { handleMsg } from "../functions/_lib/msg.js";
@@ -26,13 +28,14 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "application/javascr
 
 const store = createMockStore();
 const authEnv = { DB: createMockD1(), GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: process.env.ADMIN_EMAILS || "boss@x.com", GRADES_SECRET: "dev-only-grades-secret-not-for-production" };
-for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit", "0029_messenger"]) authEnv.DB.applyLoose(f);
+for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit", "0029_messenger", "0033_my_files"]) authEnv.DB.applyLoose(f);
 // Web Push للاختبار: مفاتيح VAPID مولّدة عند التشغيل، والإرسال إلى https://push.test/... يُلتقط في الذاكرة (لا إنترنت)
 if (process.env.NO_VAPID !== "1") {
   const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   authEnv.VAPID_PUBLIC_KEY = b64u(await crypto.subtle.exportKey("raw", kp.publicKey));
   authEnv.VAPID_PRIVATE_KEY = (await crypto.subtle.exportKey("jwk", kp.privateKey)).d;
 }
+authEnv.LECTURES = kvOver();
 const pushLog = [];
 const pushFetch = async (endpoint, init) => {
   const u = new URL(endpoint);
@@ -56,7 +59,7 @@ http.createServer(async (req, res) => {
     for await (const c of req) parts.push(c);
     const body = Buffer.concat(parts);
     const rq = new Request(url, { method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body });
-    let r = (await handleAuth(rq, authEnv, { fetch: fakeFetch, pushFetch })) || (await handleTimetable(rq, authEnv)) || (await handleExams(rq, authEnv)) || (await handleGrades(rq, authEnv)) || (await handlePdfNotes(rq, authEnv)) || (await handleAvatar(rq, authEnv, { currentUser })) || (await handleDm(rq, authEnv, { currentUser })) || (await handleMsg(rq, authEnv, { currentUser })) || (await handleMsgx(rq, authEnv, { currentUser })) || (await handleChat(rq, authEnv)) || (await handlePush(rq, authEnv, { currentUser }));
+    let r = (await handleAuth(rq, authEnv, { fetch: fakeFetch, pushFetch })) || (await handleTimetable(rq, authEnv)) || (await handleExams(rq, authEnv)) || (await handleGrades(rq, authEnv)) || (await handlePdfNotes(rq, authEnv)) || (await handleMine(rq, authEnv, { currentUser })) || (await handleAvatar(rq, authEnv, { currentUser })) || (await handleDm(rq, authEnv, { currentUser })) || (await handleMsg(rq, authEnv, { currentUser })) || (await handleMsgx(rq, authEnv, { currentUser })) || (await handleChat(rq, authEnv)) || (await handlePush(rq, authEnv, { currentUser }));
     if (!r) {
       r = await handle(rq, deps(req));
       if (req.method === "POST" && /\/api\/(finish|link)$/.test(url.pathname) && r.status === 200) {

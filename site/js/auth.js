@@ -14,6 +14,71 @@
   function tmap() { try { return JSON.parse(lsGet(TKEY)) || {}; } catch (e) { return {}; } }
   function localVal(k) { var s = lsGet(k); if (s === null) return undefined; try { return JSON.parse(s); } catch (e) { return undefined; } }
 
+  /* ---------- لمن بيانات هذا الجهاز؟ (بطلب محمد 2026-12-22: دفاتر كل طالب وملفاته له وحده) ----------
+     الكتابة والدفاتر والملاحظات محفوظة في المتصفح. عند الخروج أو دخول حساب آخر تُنقل إلى خزنة باسم صاحبها (mxv:<رقم الحساب>:)
+     ولا تُحذف، وتعود عند دخوله. ما كتبه الزائر قبل الدخول يُضم إلى حسابه كما كان. */
+  var OWNER = "ms.owner", VAULT = "mxv:", swapped = false, moving = Promise.resolve();
+  var MINE = /^(medixa\.(pdf\.annotations|study|occlusion|reader|notebooks|mine|v85|studytimer|timer|sync\.pdf|v86\.workspace|v88\.session|studio\.(layout|draft|hist|tabs|split))[.:]|ms\.(notes|quizHistory)$)/;
+  function lsKeys(test) { var out = []; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (test(k)) out.push(k); } } catch (e) { /* لا شيء */ } return out; }
+  function move(from, to, v) { // المفتاح يُحذف أولاً حتى لا نحتاج ضعف المساحة؛ وإن فشلت الكتابة يعود كما كان
+    var old = lsGet(from); lsDel(from);
+    try { localStorage.setItem(to, v === undefined ? old : v); return true; } catch (e) { lsSet(from, old); return false; }
+  }
+  function idOf(x) { return x && typeof x === "object" ? String(x.id || x.src || JSON.stringify(x)) : JSON.stringify(x); }
+  function join(a, b) { // a = بيانات صاحب الحساب، b = ما كتبه الزائر بعد خروجه: نضيف ولا نحذف
+    if (Array.isArray(a) && Array.isArray(b)) { var have = {}; a.forEach(function (x) { have[idOf(x)] = 1; }); return a.concat(b.filter(function (x) { return !have[idOf(x)]; })); }
+    if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) { var o = {}, k; for (k in b) o[k] = b[k]; for (k in a) o[k] = k in b ? join(a[k], b[k]) : a[k]; return o; }
+    return a;
+  }
+  /* مسودات القارئ (IndexedDB) تتبع صاحبها أيضاً. fn تعيد المفتاح الجديد أو null للحذف أو undefined لتركه */
+  function drafts(fn) {
+    moving = moving.then(function () {
+      return new Promise(function (done) {
+        setTimeout(done, 800); // لا نعطّل الدخول إن تأخر المتصفح
+        try {
+          var rq = indexedDB.open("medixa-studio", 1);
+          rq.onupgradeneeded = function () { rq.result.createObjectStore("drafts"); };
+          rq.onerror = rq.onblocked = done;
+          rq.onsuccess = function () {
+            try {
+              var db = rq.result, tx = db.transaction("drafts", "readwrite"), c = tx.objectStore("drafts").openCursor();
+              c.onsuccess = function () {
+                var cur = c.result; if (!cur) return;
+                var to = fn(String(cur.key));
+                if (to !== undefined && to !== cur.key) { if (to) tx.objectStore("drafts").put(cur.value, to); cur.delete(); }
+                cur.continue();
+              };
+              tx.oncomplete = tx.onerror = tx.onabort = function () { db.close(); done(); };
+            } catch (e) { done(); }
+          };
+        } catch (e) { done(); }
+      });
+    });
+  }
+  function stash(id) {
+    var pre = VAULT + id + ":";
+    lsKeys(function (k) { return MINE.test(k); }).forEach(function (k) { move(k, pre + k); });
+    drafts(function (k) { return k.indexOf(VAULT) === 0 ? undefined : pre + k; });
+  }
+  function unstash(id) {
+    var pre = VAULT + id + ":", n = 0;
+    lsKeys(function (k) { return k.indexOf(pre) === 0; }).forEach(function (k) {
+      var to = k.slice(pre.length), mine = lsGet(k), now = lsGet(to), v = mine;
+      if (now !== null) { try { v = JSON.stringify(join(JSON.parse(mine), JSON.parse(now))); } catch (e) { v = mine; } }
+      if (move(k, to, v)) n++;
+    });
+    drafts(function (k) { return k.indexOf(pre) === 0 ? k.slice(pre.length) : undefined; });
+    return n;
+  }
+  function own(u) {
+    var cur = lsGet(OWNER), id = String(u.id);
+    if (cur === id) return;
+    if (cur) { stash(cur); SYNC.concat([TKEY, "ms.pub"]).forEach(lsDel); swapped = true; }
+    lsSet(OWNER, id);
+    if (unstash(id)) swapped = true;
+  }
+  function disown() { var cur = lsGet(OWNER); if (!cur) return; stash(cur); lsDel(OWNER); swapped = true; }
+
   function api(method, path, body) {
     var opts = { method: method, credentials: "same-origin", headers: {} };
     if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers["content-type"] = "application/json"; }
@@ -173,17 +238,20 @@
     me: function () {
       return api("GET", "auth/me").then(function (r) {
         meStatus = r.status;
-        if (r.status === 200) { user = r.data.user; try { localStorage.setItem("ms.userCache", JSON.stringify(user)); } catch (e) {} }
+        if (r.status === 200) { user = r.data.user; own(user); try { localStorage.setItem("ms.userCache", JSON.stringify(user)); } catch (e) {} }
         else if (r.status === 0) { try { user = JSON.parse(localStorage.getItem("ms.userCache") || "null"); } catch (e) { user = null; } } // بلا إنترنت: آخر حساب معروف على هذا الجهاز
-        else { user = null; try { localStorage.removeItem("ms.userCache"); } catch (e) {} }
+        else { user = null; if (r.status === 401) disown(); try { localStorage.removeItem("ms.userCache"); } catch (e) {} }
         return user;
       });
     },
-    afterLogin: function (u) { user = u; },
+    afterLogin: function (u) { user = u; own(u); return moving; },
+    /* بعد حذف الحساب نهائياً: لا يبقى من كتابته ودفاتره شيء على هذا الجهاز */
+    forget: function () { lsKeys(function (k) { return MINE.test(k); }).concat([OWNER, TKEY]).forEach(lsDel); drafts(function (k) { return k.indexOf(VAULT) === 0 ? undefined : null; }); return moving; },
     logout: function () {
       return flush().then(function () { return api("POST", "auth/logout"); }).then(function () {
         SYNC.concat([TKEY, "ms.authed", "ms.guest", "ms.userCache", "ms.pub"]).forEach(lsDel); // البيانات صارت في الحساب؛ لا نتركها لمن يستعمل الجهاز بعدك
-        user = null;
+        user = null; disown();
+        return moving;
       });
     }
   };
@@ -212,6 +280,7 @@
         return;
       }
     }
+    if (swapped) { moving.then(function () { location.reload(); }); return; } // الصفحة رُسمت ببيانات صاحبها السابق
     startPing();
     try { document.dispatchEvent(new CustomEvent("ms:user", { detail: user })); } catch (e) { /* متصفح قديم */ } // يقرؤه بانر الرئيسية للترحيب بالاسم
     paintHeader();

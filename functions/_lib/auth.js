@@ -7,6 +7,7 @@
 //           GET /api/announcements (عام)، POST /api/announcements وPOST /api/announcements/delete (ممثل الدفعة أو المشرف).
 // الأدوار: student (الأصل) | uploader (رفع الملفات) | rep (ممثل الدفعة: رفع + تبليغات) | admin (من ADMIN_EMAILS).
 
+import { wipeMine } from "./mine.js";
 import { notify, announcementMessage, audience } from "./push.js";
 import { handleAdmin } from "./admin.js";
 import { scopeOf, repScope, canManage, SEMESTERS } from "./scope.js";
@@ -278,6 +279,7 @@ async function deleteAccount(req, user, env, now) {
     if (!c || !sameStr(got, c.hash)) return fail("bad_credentials", 401);
   }
   const id = user.id;
+  await wipeMine(env, id); // ملفاته الخاصة ودفاتره
   const run = async (sql, ...args) => { try { await env.DB.prepare(sql).bind(...args).run(); } catch { /* الجدول غير موجود في قاعدة قديمة */ } };
   for (const t of ["sessions", "user_data", "password_credentials", "profiles", "user_avatars", "pdf_notes", "pdf_assets", "user_activity", "ai_quota",
     "chat_mutes", "chat_reads", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads", "ai_messages", "ai_conversations", "ai_mistakes", "msg_typing", "msg_reactions"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
@@ -320,6 +322,7 @@ async function adminDeleteAccount(req, user, env, now) {
   const t = await env.DB.prepare("SELECT id, name, role FROM users WHERE id = ?").bind(id).first();
   if (!t) return fail("not_found", 404);
   if (t.role === "admin") return fail("admin_protected", 409);
+  await wipeMine(env, id);
   for (const [tbl, col] of WIPE) {
     try { await env.DB.prepare("DELETE FROM " + tbl + " WHERE " + col + " = ?").bind(id).run(); } catch { /* جدول غير مطبَّق */ }
   }

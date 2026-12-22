@@ -10,6 +10,7 @@ import { handleTools } from "../_lib/tools.js";
 import { handleAnatomy } from "../_lib/anatomy.js";
 import { handleGrades } from "../_lib/grades.js";
 import { handlePdfNotes } from "../_lib/pdfnotes.js";
+import { handleMine } from "../_lib/mine.js";
 import { handleAi } from "../_lib/ai.js";
 import { handleAssistant } from "../_lib/assistant.js";
 import { syncKb } from "../_lib/kb.js";
@@ -42,6 +43,8 @@ export async function onRequest({ request, env, waitUntil }) {
   if (grRes) return grRes;
   const pnRes = await handlePdfNotes(request, env); // كتابة الطالب وتظليله على ملفات PDF: صفوفه هو فقط (Step 63)
   if (pnRes) return pnRes;
+  const mnRes = await handleMine(request, env, { currentUser }); // ملفات الطالب الخاصة ودفاتره: لصاحبها فقط
+  if (mnRes) return mnRes;
   const aiRes = await handleAi(request, env, { currentUser }); // ترجمة/شرح النص المحدد في قارئ PDF (Workers AI، للمسجّل دخوله فقط)
   if (aiRes) return aiRes;
   const asRes = await handleAssistant(request, env, { waitUntil }); // المساعد الذكي: يبحث في كل المحاضرات، بث الجواب، حصة يومية

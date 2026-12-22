@@ -83,10 +83,10 @@
     say("جارٍ تسجيل الدخول…");
     MSAuth.api("POST", "auth/google", { credential: resp.credential }).then(function (r) {
       if (r.status === 200 && r.data.ok) {
-        MSAuth.afterLogin(r.data.user);
+        var ready = MSAuth.afterLogin(r.data.user);
         markAuthed();
         try { sessionStorage.removeItem("ms.sync.reloaded"); } catch (e) { /* لا شيء */ }
-        location.href = nextUrl();
+        ready.then(function () { location.href = nextUrl(); });
         return;
       }
       say(ERR[r.data && r.data.error] || "تعذّر تسجيل الدخول. حاول مرة أخرى.");
@@ -150,9 +150,9 @@
     MSAuth.api("POST", registering ? "auth/register" : "auth/login", body).then(function (r) {
       $("pwGo").disabled = false;
       if (r.status === 200 && r.data.ok) {
-        MSAuth.afterLogin(r.data.user); markAuthed();
+        var ready = MSAuth.afterLogin(r.data.user); markAuthed();
         try { sessionStorage.removeItem("ms.sync.reloaded"); } catch (e2) { /* لا شيء */ }
-        location.href = nextUrl(); return;
+        ready.then(function () { location.href = nextUrl(); }); return;
       }
       say(PWERR[r.data && r.data.error] || "تعذّر تسجيل الدخول. حاول مرة أخرى.");
     });

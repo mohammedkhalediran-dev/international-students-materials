@@ -16,6 +16,7 @@
   const notebooks = () => (Array.isArray(rd(NBKEY, [])) ? rd(NBKEY, []) : []).filter(n => n && typeof n.id === 'string' && /^[a-z0-9]{3,20}$/.test(n.id));
   function titleFor(s) {
     if (/^notebook:/.test(s)) { const n = notebooks().find(x => 'notebook:' + x.id === s); return n ? n.title : 'دفتر'; }
+    const my = /(?:^|\/)api\/mine\/file\/([0-9a-f]{32})$/.exec(s); if (my) { const f = ((rd('medixa.mine.v1', {}) || {}).files || []).find(x => x && x.id === my[1]); return f ? String(f.name) : 'ملفي الخاص'; }   /* الملفات الخاصة: الاسم من قائمة صاحبها */
     try {
       const path = decodeURIComponent(new URL(s, location.href).pathname.replace(/^\/+/, ''));
       if (typeof COURSES !== 'undefined') for (const c of COURSES) for (const l of (c.lectures || [])) for (const f of (l.files || [])) if (f.path && path.endsWith(f.path)) return String(l.titleAr || l.title || 'ملف');   /* the real lecture title beats a file name */
