@@ -108,5 +108,13 @@
      Skipped if the reader already interacted (wheel / touch / key / pointer) so we never hijack someone who moved. */
   let moved = false; for (const ev of ['wheel', 'touchstart', 'keydown', 'pointerdown']) addEventListener(ev, () => { moved = true; }, { capture: true, passive: true, once: true });
   if (M.reader) M.reader.on('opened', () => { const p = load().pos[src]; if (!p || location.hash) return; setTimeout(() => { if (moved) return; const pg = M.reader.byId.get(p.id); if (!pg) return; const r = pg.el.getBoundingClientRect(); scrollBy({ top: r.top + p.frac * r.height - 140, behavior: 'instant' }); }, 1500); });
+  /* «جلسة سابقة» (study-recovery-v88): this file already returns to the exact place, so the prompt is only for when that did
+     not happen, and it leaves by itself (2026-12-22, محمد). A storage warning in the same box always stays. */
+  (() => {
+    const bar = $('mx88-recovery'), rec = window.medixaSessionRecovery; if (!bar || !rec || !M.reader) return;
+    const asking = () => rec.getStatus().storageOK && rec.getStatus().previousPage && bar.style.display !== 'none', leave = () => { if (asking()) { const x = bar.querySelector('button:last-of-type'); if (x) x.click(); } };
+    const known = !!load().pos[src] && !location.hash; bar.hidden = known && !!asking();
+    M.reader.on('opened', () => setTimeout(() => { bar.hidden = false; if ((known && !moved) || rec.getStatus().previousPage === 1) leave(); else setTimeout(leave, 9000); }, 1700));
+  })();
   build();
 })();
