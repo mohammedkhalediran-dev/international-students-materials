@@ -7,7 +7,7 @@ import { syncKb, listDocs, searchKb } from "../functions/_lib/kb.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
 DB._db.prepare("INSERT INTO user_data(user_id,k,v,t) VALUES(1,'ms.sem','3',1)").run();
 const L = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", X = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const texts = {

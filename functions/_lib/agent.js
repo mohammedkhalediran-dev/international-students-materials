@@ -4,7 +4,7 @@
 //          search_past_questions (أسئلة السنوات السابقة فقط)، make_study_sheet (ورقة مذاكرة تظهر للطالب مباشرة).
 // كل خطوة تُبث للواجهة {step} حتى يرى الطالب ما يفعله الوكيل، والمصادر {sources} تتجمع وتُرقَّم [م1] [م2]…
 // يعمل مع أي مزوّد يدعم استدعاء الأدوات بصيغة OpenAI (Gemini، Groq، OpenRouter) ومع Workers AI (llama-3.3-70b).
-import { searchKb, rerank, readDoc, listDocs, docInfo, keywords, latinCount, SITE_COURSE, GUIDE_HREF } from "./kb.js";
+import { retrieve, readDoc, listDocs, docInfo, keywords, latinCount, SITE_COURSE, GUIDE_HREF } from "./kb.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 
 export const MAX_STEPS = 4;
@@ -22,10 +22,12 @@ export const AGENT_TOOLS = [
   fn("search_past_questions", "Search only the professors' past exam questions (أسئلة السنوات السابقة) uploaded to Medixa. Use for 'what do they usually ask', exam preparation and question patterns.",
     { query: { type: "string", description: "English keywords" }, course: { type: "string", description: "Optional course id" } }, ["query"]),
   fn("make_study_sheet", "Write a complete study sheet for a lecture (or a page range) and show it to the student directly: each key English term as a heading, Arabic-letter pronunciation, a simple Arabic explanation and a memory trick, then high-yield points. Use for 'summarize', 'لخّص', 'ورقة مذاكرة', 'explain the whole lecture'.",
-    { lecture: { type: "string", description: "Lecture ref like L2" }, from_page: { type: "integer" }, to_page: { type: "integer" } }, ["lecture"])
+    { lecture: { type: "string", description: "Lecture ref like L2" }, from_page: { type: "integer" }, to_page: { type: "integer" } }, ["lecture"]),
+  fn("make_study_plan", "Teacher mode: gather every lecture of one course (pages, and how often its topic appears in the professors' past exams) to build a study plan that covers the WHOLE course until the exam. Then write the plan yourself as a day-by-day table.",
+    { course: { type: "string", description: "Course id (from list_lectures or the platform data)" }, days: { type: "integer", description: "Days available, if the student said so" } }, ["course"])
 ];
 
-const LABELS = { search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً", search_past_questions: "يبحث في أسئلة الأساتذة السابقة", make_study_sheet: "يكتب ورقة مذاكرة" };
+const LABELS = { search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً", search_past_questions: "يبحث في أسئلة الأساتذة السابقة", make_study_sheet: "يكتب ورقة مذاكرة", make_study_plan: "يبني خطة تعلّم" };
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 const cname = (id) => (COURSE_SEMESTERS[id] && COURSE_SEMESTERS[id].name) || id;
 
@@ -73,10 +75,10 @@ async function exec(name, args, c) {
     if (latinCount(words) < 1 && c.englishTerms) words = [...(await c.englishTerms(env, q)), ...words];
     if (!words.length) return { out: "No usable keywords. Try English medical terms." };
     const scope = okCourse(args.course) || c.courses;
-    let found = scope ? await searchKb(env, words, { courses: scope, limit: 14 }) : [];
-    if (!found.length) found = await searchKb(env, words, { limit: 14 });
-    found = await rerank(env, words.filter((w) => /^[a-z]/.test(w)).join(" ") || q, found, 6);
-    return { out: found.length ? formatResults(reg, found) : "No lecture text matched. Try other English keywords, or answer from general knowledge and say so.", info: found.length + " نتائج" };
+    const r = await retrieve(env, { query: q, words, courses: scope, expand: c.englishTerms || null });
+    const found = r.items;
+    const warn = r.weak ? "\n(weak match: these excerpts may not answer the question. If they don't, tell the student plainly «لم أجد هذا في محاضراتك المرفوعة.» and do not cite them.)" : "";
+    return { out: found.length ? formatResults(reg, found) + warn : "No lecture text matched. Try other English keywords; if still nothing, say plainly «لم أجد هذا في محاضراتك المرفوعة.»", info: found.length + " نتائج" + (r.corrected ? " · بعد إعادة البحث" : "") };
   }
   if (name === "search_past_questions") {
     const q = clip(args.query, 300);
@@ -84,9 +86,7 @@ async function exec(name, args, c) {
     if (latinCount(words) < 1 && c.englishTerms) words = [...(await c.englishTerms(env, q)), ...words];
     if (!words.length) return { out: "No usable keywords." };
     const scope = okCourse(args.course) || c.courses;
-    let found = scope ? await searchKb(env, words, { courses: scope, limit: 14, utype: "exam" }) : [];
-    if (!found.length) found = await searchKb(env, words, { limit: 14, utype: "exam" });
-    found = await rerank(env, words.filter((w) => /^[a-z]/.test(w)).join(" ") || q, found, 6);
+    const found = (await retrieve(env, { query: q, words, courses: scope, utype: "exam" })).items;
     return { out: found.length ? "Past exam questions:\n" + formatResults(reg, found) : "No past exam questions matched (they may not be uploaded for this course). Say so plainly.", info: found.length + " نتائج" };
   }
   if (name === "make_study_sheet") {
@@ -125,6 +125,32 @@ async function exec(name, args, c) {
     const rows = (await listDocs(env, okCourse(args.course) || c.courses)).filter((r) => r.status === "indexed");
     if (!rows.length) return { out: "No indexed lectures yet for these courses." };
     return { out: rows.map((r) => reg.ref(r.doc_id) + " · " + cname(r.course_id) + " (" + r.course_id + ")" + (Number.isInteger(r.number) ? " — lecture " + r.number : "") + (r.title ? ": " + clip(r.title, 90) : "") + (r.utype === "exam" ? " [past exam questions]" : "")).join("\n"), info: rows.length + " ملفاً" };
+  }
+  if (name === "make_study_plan") {
+    const course = okCourse(args.course);
+    if (!course) return { out: "Unknown course id. Call list_lectures first and use the course id shown in parentheses." };
+    const all = (await listDocs(env, course, 120)).filter((r) => r.status === "indexed");
+    const lectures = all.filter((r) => r.utype !== "exam" && r.utype !== "quiz");
+    if (!lectures.length) return { out: "No indexed lectures for this course yet." };
+    const exams = all.filter((r) => r.utype === "exam").length;
+    // وزن كل محاضرة في أسئلة الأساتذة: كم مقطعاً من ملفات الأسئلة يذكر كلمات عنوانها
+    const hits = await Promise.all(lectures.map(async (r) => {
+      const w = keywords(r.title).filter((x) => /^[a-z]/.test(x)).slice(0, 5);
+      if (!exams || !w.length) return 0;
+      try {
+        const m = w.map((x) => '"' + x + '"').join(" OR ");
+        const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM kb_fts WHERE kb_fts MATCH ? AND course_id = ? AND doc_id IN (SELECT doc_id FROM kb_meta WHERE utype = 'exam')").bind(m, course[0]).first();
+        return Number((row && row.n) || 0);
+      } catch { return 0; }
+    }));
+    const days = Number.isInteger(args.days) && args.days > 0 && args.days <= 120 ? args.days : null;
+    const lines = lectures.map((r, i) => reg.ref(r.doc_id) + " · lecture " + (Number.isInteger(r.number) ? r.number : "?") + (r.title ? ": " + clip(r.title, 80) : "") + " — " + (r.pages || "?") + " pages — past-exam mentions: " + hits[i]);
+    return {
+      out: "Course: " + cname(course[0]) + " (" + course[0] + "), " + lectures.length + " lectures, " + exams + " past-exam files.\n" + lines.join("\n") +
+        "\n\nWrite the plan now: " + (days ? days + " days" : "from today until this course's exam date in the platform data (if no date, 14 days)") +
+        ". Rules: cover EVERY lecture above (past questions show emphasis but will not all repeat); give more time and earlier review to lectures with more past-exam mentions and more pages; one light review day every 4-5 days; the last day is a mock exam (make_quiz style past). Output a markdown table | اليوم | المحاضرات | المهمة | then 3 short tips. Names of lectures in English as in the list.",
+      info: lectures.length + " محاضرة"
+    };
   }
   if (name === "make_quiz") {
     const docId = reg.docOf(args.lecture);

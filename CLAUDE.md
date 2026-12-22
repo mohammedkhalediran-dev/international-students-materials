@@ -406,3 +406,4 @@
 - لم يُنفَّذ: الرسائل الصوتية، الملفات العامة، إعادة التوجيه. لم يُجرَّب على iPad حقيقي.
 - تنبيه دمج: في 2026-12-21 أسقط دمج أزرار الإيموجي من الصفحتين فتوقفت الدردشة؛ tests/page_ids_check.cjs يمنع ذلك.
 - الإصدار ?v=mx1 وV = "medixa-mx127". فحوص: tests/messenger_check.mjs (51، ضمن npm test)، وtests/messenger_browser.py dm|chat.
+- (2026-12-22، المرحلة الرابعة، مرجعها awesome-llm-apps) kb_vec migrations/0030 (bge-m3 ثنائي 1024 بت)، hybridSearch وretrieve (يصحّح نفسه، weak ← «لم أجد هذا في محاضراتك المرفوعة.»)، checkCitations، أداة make_study_plan وزر «خطة مذاكرة للمادة». ai-chat.js وai-modal.css وi18n.js ?v=ai126، وV = "medixa-ai126". فحص tests/assistant_rag_check.mjs.
