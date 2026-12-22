@@ -32,9 +32,12 @@
     });
   }
   function inline(parent, text) {
-    text.split(/(\*\*[^*]+\*\*)/).forEach(function (seg) {
+    // **غامق**، و*مائل* (كانت النجمة المفردة تظهر كما هي)، ورموز $…$ الرياضية تُكتب نصاً عادياً
+    text = text.replace(/\$([^$\n]{1,40})\$/g, function (m, x) { return x.replace(/\\pi\s*/g, "π").replace(/[_{}\\]/g, ""); });
+    text.split(/(\*\*[^*]+\*\*|(?:^|(?<=[\s(]))\*[^*\s][^*]*[^*\s]\*(?=[\s).,:;!?،]|$))/).forEach(function (seg) {
       if (!seg) return;
       if (/^\*\*[^*]+\*\*$/.test(seg)) { var s = el("strong"); plain(s, seg.slice(2, -2)); parent.appendChild(s); }
+      else if (/^\*[^*]+\*$/.test(seg)) { var em = el("em"); plain(em, seg.slice(1, -1)); parent.appendChild(em); }
       else plain(parent, seg);
     });
   }

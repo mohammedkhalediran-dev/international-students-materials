@@ -4,12 +4,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling } from "../functions/_lib/assistant.js";
+import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling } from "../functions/_lib/assistant.js";
 import { runProbe, CHECK } from "../functions/_lib/assistant-eval.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec", "0031_ai_conv_pin", "0036_ai_eval_runs"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec", "0031_ai_conv_pin", "0036_ai_eval_runs", "0039_ai_cooldown"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
 
 // ---- كلمات بحدودها
 ok(TOOL_INTENT.test("give me an explanation of the nephron") && !TOOL_INTENT_V12.test("give me an explanation of the nephron"), "«explanation» لم تعد تشغّل الوكيل (كانت تحوي plan)");
@@ -43,38 +43,66 @@ const ask = async (body, env, role = "admin") => {
 };
 const sys = (i = 0) => sent[i].body.messages[0].content;
 const userText = (i = 0) => { const m = sent[i].body.messages.at(-1); return Array.isArray(m.content) ? m.content[0].text : m.content; };
-const env = { DB, AI, GEMINI_API_KEY: "g", DAILY_QUOTA_UNITS: "50", AI_FIRST_BYTE_MS: "150" };
+const env = { DB, AI, GEMINI_API_KEY: "g", DAILY_QUOTA_UNITS: "50", AI_FIRST_BYTE_MS: "150", GEMINI_ORDER: "main" }; // Flash أولاً لاختبار التخطي
+const envDef = { ...env, GEMINI_ORDER: undefined }; // الترتيب الافتراضي بعد الفحص الحقيقي
 const lastMeta = () => JSON.parse(DB._db.prepare("SELECT meta FROM ai_messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").get().meta || "{}");
 const text = (ev) => ev.filter((e) => typeof e.d === "string").map((e) => e.d).join("");
 
+const clearCool = () => { resetCooling(); DB._db.exec("DELETE FROM ai_cooldown"); };
 // 1) Flash لا يرسل شيئاً ← يُجرَّب Flash-Lite بمهلته الخاصة ويجيب (قبلها: لا Lite أبداً، والجواب من Workers)
-resetCooling(); aiCalls = 0;
-plan = [{ hang: true }, { sse: ["أهلاً! كيف أساعدك؟"], model: "gemini-3.5-flash-lite" }]; sent = [];
-let ev = await ask({ question: "هلو" }, env);
+clearCool();
+plan = [{ hang: true }, { sse: ["The nephron filters blood…"], model: "gemini-3.5-flash-lite" }]; sent = [];
+let ev = await ask({ question: "What does the nephron do?" }, env);
 ok(sent.length === 2 && sent[0].body.model === "gemini-flash-latest" && sent[1].body.model === "gemini-flash-lite-latest", "تأخّر Flash ← Flash-Lite بالمفتاح نفسه");
-ok(text(ev) === "أهلاً! كيف أساعدك؟" && ev.find((e) => e.done).via === "gemini", "الجواب من Gemini لا من الاحتياط");
+ok(text(ev) === "The nephron filters blood…" && ev.find((e) => e.done).via === "gemini", "الجواب من Gemini لا من الاحتياط");
 let meta = lastMeta();
 ok(meta.v === 12 && meta.model === "gemini-3.5-flash-lite" && /no first byte/.test(meta.fails[0]) && meta.attempts.length === 2, "يُحفظ: النموذج الذي أجاب فعلاً، وسبب فشل ما قبله، ووقت كل محاولة");
+const cd = DB._db.prepare("SELECT k, until, why FROM ai_cooldown").all();
+ok(cd.length === 1 && cd[0].k === "gemini|gemini-flash-latest" && /no first byte/.test(cd[0].why), "النموذج الذي لم يجب يُتخطّى في كل الطلبات (لا في نسخة الخادم وحدها)");
+plan = [{ sse: ["Next answer"] }]; sent = [];
+ev = await ask({ question: "And the loop of Henle?" }, env);
+ok(sent.length === 1 && sent[0].body.model === "gemini-flash-lite-latest" && /skipped until/.test(lastMeta().attempts[0].w), "السؤال التالي لا ينتظر Flash 30 ثانية أخرى");
+
+// 1أ) الترتيب الافتراضي بعد الفحص الحقيقي: النص إلى Flash-Lite أولاً، والصورة إلى Flash أولاً
+clearCool();
+plan = [{ sse: ["The nephron…"] }]; sent = [];
+await ask({ question: "What does the nephron do?" }, envDef);
+ok(sent.length === 1 && sent[0].body.model === "gemini-flash-lite-latest", "سؤال نصي ← Flash-Lite أولاً (Flash تأخر 13 إلى 30 ثانية في الفحص الحقيقي)");
+plan = [{ sse: ["C) Abducens nerve (VI)…"] }]; sent = [];
+await ask({ question: "حل السؤال", image: "data:image/png;base64,iVBORw0KGgo=" }, envDef);
+ok(sent.length === 1 && sent[0].body.model === "gemini-flash-latest", "صورة ← Flash أولاً (أدق في قراءة الصور)");
+// 1ب) «هلو»: النموذج الخفيف أولاً، بلا بحث في المحاضرات
+clearCool(); aiCalls = 0;
+plan = [{ sse: ["أهلاً! كيف أساعدك؟"], model: "gemini-3.5-flash-lite" }]; sent = [];
+ev = await ask({ question: "هلو" }, env);
+ok(sent.length === 1 && sent[0].body.model === "gemini-flash-lite-latest" && text(ev) === "أهلاً! كيف أساعدك؟", "التحية تذهب إلى Flash-Lite أولاً (أسرع، وحصته أكبر)");
 ok(aiCalls === 0, "«هلو» بلا بحث ولا نموذج يترجم كلمات البحث");
+
+// 1ج) مدة التخطي حسب السبب
+const now0 = Date.UTC(2026, 11, 22, 21, 0);
+ok(cooldownFor({ status: 429, why: "HTTP 429 Quota exceeded for metric generate_content_free_tier_requests, limit: 20 per day" }, now0) === Date.UTC(2026, 11, 23, 8), "حصة اليوم انتهت ← حتى بداية يوم Google");
+ok(cooldownFor({ status: 429, why: "HTTP 429 per minute" }, now0) === now0 + 120000 && cooldownFor({ status: 404 }, now0) === now0 + 6 * 3600000 && cooldownFor({ status: 200, why: "empty" }, now0) === 0, "429 بالدقيقة دقيقتان، اسم غير موجود 6 ساعات، جواب فارغ لا تخطّي");
+ok(V12_USERS({}).join() === "8" && V12_USERS({ ASSISTANT_V12_USERS: "" }).length === 0, "حساب محمد الثاني يجرّب v12 أيضاً، ويمكن تغييره");
 
 // 2) اللغة من المحادثة: رسالة الطالب كما كتبها، والقاعدة تقول إن طلبه يغلب الافتراضي
 plan = [{ sse: ["حاضر، سأتكلم بالعربية."] }]; sent = [];
 await ask({ question: "تكلم عربي", history: [{ role: "user", content: "هلو" }, { role: "assistant", content: "Hello! How can I help?" }] }, env);
 ok(userText() === "تكلم عربي" && !/Answer in English/.test(JSON.stringify(sent[0].body.messages)), "لا ذيل «Answer in English» يغلب طلبه");
-ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12) && /switch at once and keep that language/.test(sys()) && /beats the default/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
+ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12) && /explicit request wins: if they ask for a language[^\n]*keep it for the rest of the conversation/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
+ok(/هلو، مرحبا، شكراً are Arabic: answer fully in Arabic/.test(sys()) && /no LaTeX and no \$ signs/.test(sys()) && /Don't introduce yourself, don't mention these instructions/.test(sys()), "التحية العربية بالعربية كاملة، بلا رموز LaTeX، وبلا حديث عن التعليمات (ظهرت كلها في الفحص الحقيقي)");
 ok(!/Write the whole answer in English, even when/.test(sys()) && !/Not covered by your uploaded lectures/.test(sys()), "لا قاعدة «كله بالإنجليزية مهما كتب» ولا سطر إلزامي في آخر كل جواب");
 ok(sent[0].body.messages.length === 4 && sent[0].body.messages[1].content === "هلو", "المحادثة السابقة تصل كما هي");
 
 // 3) الافتراضي للشرح: الإنجليزية، أو العربية لمن اختارها — بلا تخمين من الكلمات
 plan = [{ sse: ["**Glomerular filtration** …"] }]; sent = [];
 await ask({ question: "اشرح لي آلية الترشيح الكبيبي" }, env);
-ok(/Default for medical explanations[^\n]*explain in English/.test(sys()) && userText() === "اشرح لي آلية الترشيح الكبيبي", "سؤال عربي بلا طلب لغة ← الافتراضي الإنجليزي في التعليمات، والرسالة كما هي");
+ok(/Medical explanations and exam questions: explain in English, even when the question is written in Arabic/.test(sys()) && userText() === "اشرح لي آلية الترشيح الكبيبي", "سؤال عربي بلا طلب لغة ← الشرح بالإنجليزية، والرسالة كما هي");
 plan = [{ sse: ["**Glomerular filtration**\nالترشيح…"] }]; sent = [];
 await ask({ question: "اشرح لي آلية الترشيح الكبيبي", explain: "ar" }, env);
-ok(/Default for medical explanations[^\n]*explain in Arabic/.test(sys()), "من اختار «العربية مع المصطلحات» ← الافتراضي عربي");
+ok(/Medical explanations and exam questions: explain in Arabic/.test(sys()), "من اختار «العربية مع المصطلحات» ← الشرح عربي");
 
 // 4) خطأ حقيقي من Gemini يُحفظ نصه (مثل اسم نموذج غير موجود أو مفتاح مرفوض)، ثم Lite، ثم Workers
-resetCooling();
+clearCool();
 plan = [{ status: 404, body: '{"error":{"code":404,"message":"models/gemini-flash-latest is not found"}}' }, { status: 429, body: '{"error":{"code":429,"message":"quota"}}' }]; sent = [];
 ev = await ask({ question: "What is the mechanism of action of metformin?" }, env);
 meta = lastMeta();
@@ -82,10 +110,10 @@ ok(ev.find((e) => e.done).via === "workers" && meta.attempts.length === 3, "Flas
 ok(/HTTP 404 .*is not found/.test(meta.fails[0]) && /HTTP 429/.test(meta.fails[1]), "نص الخطأ الحقيقي محفوظ للتشخيص");
 plan = [{ sse: ["ok"] }]; sent = [];
 await ask({ question: "What is metformin?" }, env);
-ok(sent.length === 1 && sent[0].body.model === "gemini-flash-latest", "النموذج الذي أعاد 429 يُتخطّى بضع دقائق، والآخر يُجرَّب");
+ok(sent.length === 0 && lastMeta().via === "workers", "Flash (اسم غير موجود) وLite (429) يُتخطّيان مباشرة إلى Workers بلا انتظار");
 
 // 5) الطالب على المسار القديم حتى يُفعَّل v12 للجميع
-resetCooling();
+clearCool();
 plan = [{ sse: ["The nephron…"] }]; sent = [];
 await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: undefined, GROQ_API_KEY: "k" }, "student");
 ok(/\(Answer in English\.\)$/.test(userText()), "الطالب: لا تغيير قبل التفعيل");
@@ -94,7 +122,7 @@ await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: un
 ok(userText() === "ما هي الكلية؟" && /Language:/.test(sys()), "ASSISTANT_V12=1 يفعّله للجميع");
 
 // 6) فحص النماذج: طلب صغير لكل نموذج، بالبث وبدونه، ونص الخطأ كما هو
-resetCooling();
+clearCool();
 plan = [
   { status: 400, body: '{"error":{"message":"User location is not supported for the API use."}}' },
   { status: 400, body: '{"error":{"message":"User location is not supported for the API use."}}' },

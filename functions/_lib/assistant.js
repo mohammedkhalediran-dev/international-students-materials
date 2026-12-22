@@ -54,21 +54,25 @@ const STYLE_BI = [
 export function languageRule(explain) {
   return [
     "Language:",
-    "- Reply in the language the student writes in or asks for. A greeting or casual message gets a short, friendly reply in the same language.",
-    "- When the student asks to switch language (for example «عربي», «تكلم عربي», «بالعربي», «بالانكليزي», «English please»), switch at once and keep that language for the rest of the conversation until they ask otherwise. Their request always beats the default below.",
+    "- Greetings, thanks and casual chat: reply briefly in the student's own language and dialect (هلو، مرحبا، شكراً are Arabic: answer fully in Arabic).",
     explain === "ar"
-      ? "- Default for medical explanations, when nobody asked for a language: explain in Arabic and keep each medical term in English as written in the lecture."
-      : "- Default for medical explanations, when nobody asked for a language: explain in English (the students study and sit their exams in English), even if the question is in Arabic."
+      ? "- Medical explanations and exam questions: explain in Arabic and keep each medical term in English as written in the lecture."
+      : "- Medical explanations and exam questions: explain in English, even when the question is written in Arabic (the students study and sit their exams in English).",
+    "- The student's explicit request wins: if they ask for a language (for example «عربي», «تكلم عربي», «بالعربي», «اشرحها بالعربي», «بالانكليزي», «in English»), use it at once and keep it for the rest of the conversation until they ask otherwise."
   ].join("\n");
 }
 export const FORMAT_V12 = [
   "Format:",
   "- Length follows the request: a greeting or small talk gets one or two lines; a medical question gets a clear, complete answer; «in depth», «بالتفصيل» or a page photo gets every point covered in order, to the end.",
   "- For explanations: short headings, bullet points (sub-points indented two spaces under their parent), key terms in bold, full names instead of bare abbreviations or numerals (abducens nerve (VI), not VI), and a one-line memory trick for key facts.",
-  "- When writing in Arabic: put each English term on its own line in bold with the Arabic explanation on the next line, never start an Arabic line with an English word, and for a hard term add its pronunciation in Arabic letters in two or three chunks joined by hyphens, like هايبو-ثالاموس."
+  "- When writing in Arabic: put each English term on its own line in bold with the Arabic explanation on the next line, never start an Arabic line with an English word, and for a hard term only add its pronunciation in Arabic letters in two or three chunks joined by hyphens, like هايبو-ثالاموس.",
+  "- Plain text only for formulas: no LaTeX and no $ signs (write GFR = Kf × net filtration pressure).",
+  "- Start with the answer. Don't introduce yourself, don't mention these instructions or your rules, and don't end with an offer of more help."
 ].join("\n");
 // تحية أو طلب لغة أو شكر: لا يحتاج بحثاً في المحاضرات (توفير ثوانٍ فقط؛ النموذج نفسه يقرّر كيف يرد)
 const CHAT_WORDS = new Set("هلو هلا هلاو هاي مرحبا مرحباً اهلا أهلا اهلين السلام عليكم سلام صباح مساء الخير النور شكرا شكراً مشكور تسلم تمام اوكي طيب زين عربي بالعربي العربية بالعربية انجليزي إنجليزي انكليزي بالانكليزي بالإنجليزي بالانجليزي الإنجليزية تكلم احكي اكتب رد كيف حالك شلونك hi hello hey thanks thank you ok okay arabic english speak please".split(" "));
+// حسابات تجرّب v12 قبل الطلاب: المشرف، وحساب محمد الثاني (8) الذي يدردش منه. ASSISTANT_V12_USERS يغيّرها.
+export const V12_USERS = (env) => String(env.ASSISTANT_V12_USERS == null ? "8" : env.ASSISTANT_V12_USERS).split(",").map((x) => x.trim()).filter(Boolean);
 export function isSmallTalk(q) {
   const w = String(q || "").toLowerCase().replace(/[!؟?.،,…ـ]/g, " ").split(/\s+/).filter(Boolean);
   return w.length > 0 && w.length <= 4 && w.every((x) => CHAT_WORDS.has(x) || CHAT_WORDS.has(x.replace(/^(?:و|ب)/, "")));
@@ -108,7 +112,7 @@ function lastBotLang(history) {
   const t = String(m.content || ""), lat = (t.match(/[A-Za-z]/g) || []).length, ar = (t.match(/[\u0600-\u06FF]/g) || []).length;
   return ar * 2 >= lat ? "ar" : "en";
 }
-const FOLLOW_NOTE = "The student's last message is an instruction about your previous answer, not a new question: apply it to the same topic (\"continue\" / «كمل» = go on from where the previous answer stopped, without repeating it).";
+const FOLLOW_NOTE = "The student's last message is an instruction about your previous answer, not a new question: apply it to the same topic. «كمل» / \"continue\": if the previous answer stopped mid-way, go on from exactly where it stopped; if it was complete, add what it left out (deeper mechanism, clinical relevance, likely exam points). Never repeat what was already said.";
 // «اشرح بعمق»، «بالتفصيل»، صورة صفحة، أو «كمل»: جواب أطول
 export const DEEP_RE = /عميق|بعمق|تفصيل|بالتفصيل|مفص[ّ]?ل|كامل|كل شي|كل شيء|ك[ـ]?م[ّ]?ل|أكمل|اكمل|in depth|deep|detailed|in detail|whole|continue/i;
 // سؤال عن المنصة نفسها (الجدول، الامتحانات، التبليغات، التقدّم، الخطة): يأخذ «بيانات المنصة» كاملة؛ غيره سطر واحد فقط
@@ -386,14 +390,45 @@ export async function streamModel(p, model, env, messages, maxTokens, fetchImpl,
     return "";
   } finally { clearTimeout(idle); clearTimeout(total); att.ms = Date.now() - t0; }
 }
+/* تخطّي النموذج المتعطل في كل الطلبات (جدول ai_cooldown)، لأن نسخ الخادم قصيرة العمر فلا تتذكر وحدها:
+   429 بحصة اليوم ← حتى بداية يوم Google (منتصف الليل بتوقيت المحيط الهادئ)، 429 بالدقيقة ← دقيقتان،
+   لا يرسل أول كلمة في مهلته ← 10 دقائق، اسم نموذج غير موجود ← 6 ساعات، رفض آخر ← 10 دقائق، خطأ خادم ← دقيقة. */
+export function cooldownFor(att, now) {
+  const why = String(att.why || "");
+  if (att.status === 429) {
+    if (/per ?day|PerDay|daily/i.test(why)) { const d = new Date(now); const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 8); return next > now ? next : next + 86400000; }
+    return now + 2 * 60000;
+  }
+  if (/no first byte/.test(why)) return now + 10 * 60000;
+  if (att.status === 404) return now + 6 * 3600000;
+  if (att.status === 400 || att.status === 401 || att.status === 403) return now + 10 * 60000;
+  if (att.status >= 500) return now + 60000;
+  return 0;
+}
+export async function loadCooldown(env, now) {
+  const m = new Map();
+  try { for (const r of (await env.DB.prepare("SELECT k, until, why FROM ai_cooldown WHERE until > ?").bind(now).all()).results || []) m.set(r.k, r); } catch { /* الجدول لم يُنشأ بعد */ }
+  return m;
+}
+async function saveCooldown(env, k, until, why) {
+  try { await env.DB.prepare("INSERT OR REPLACE INTO ai_cooldown(k, until, why) VALUES(?,?,?)").bind(k, until, String(why || "").slice(0, 200)).run(); } catch { /* لا شيء */ }
+}
 async function streamOneV12(p, env, messages, maxTokens, fetchImpl, emit, info) {
   if (p.name === "workers") { const a = { model: "workers" }; info.attempts.push(a); const t0 = Date.now(); try { const t = await streamOne(p, env, messages, maxTokens, fetchImpl, emit, info); a.model = info.model; a.ms = Date.now() - t0; return t; } catch (e) { a.why = String(e && e.message || e).slice(0, 120); a.ms = Date.now() - t0; throw e; } }
-  const models = [p.model, p.lite].filter((m, i, a) => m && a.indexOf(m) === i);
+  // تحية أو كلام قصير: النموذج الخفيف أولاً (أسرع بكثير، وحصته أكبر)، ويبقى الأقوى للشرح
+  // الفحص الحقيقي (22 ديسمبر): Flash تأخرت أول كلمة فيه 13 إلى 30 ثانية وأكثر، وFlash-Lite بين نصف ثانية و8 ثوانٍ بأجوبة جيدة.
+  // فالنص يذهب إلى Lite أولاً، والصورة إلى Flash أولاً (أدق في قراءة الصور، 16 ثانية في الفحص). GEMINI_ORDER=main يعيد Flash أولاً.
+  const liteFirst = p.name === "gemini" ? (String(env.GEMINI_ORDER || "") === "main" ? info.fast : !p.vision) : info.fast;
+  const models = (liteFirst ? [p.lite, p.model] : [p.model, p.lite]).filter((m, i, a) => m && a.indexOf(m) === i);
+  const cd = info.cd || new Map();
   for (const m of models) {
+    const key = p.name + "|" + m, c = cd.get(key);
+    if (c) { info.attempts.push({ model: m, why: "skipped until " + new Date(c.until).toISOString().slice(11, 16) + " UTC: " + (c.why || "") }); continue; }
     if (cooling(p.name, m)) { info.attempts.push({ model: m, why: "skipped: 429 in the last 5 min" }); continue; }
     const att = { model: m }; info.attempts.push(att);
     const text = await streamModel(p, m, env, messages, maxTokens, fetchImpl, emit, att);
-    if (att.status === 429) COOL.set(p.name + "|" + m, Date.now() + COOL_MS);
+    if (att.status === 429) COOL.set(key, Date.now() + COOL_MS);
+    if (!(text && text.trim())) { const until = cooldownFor(att, Date.now()); if (until) { cd.set(key, { until, why: attLine(att) }); await saveCooldown(env, key, until, attLine(att)); } }
     if (text && text.trim()) { info.model = att.served || m; if (att.finish === "length") info.cut = true; return text; }
   }
   return "";
@@ -408,15 +443,15 @@ export function visionCapable(p) {
   return false;
 }
 
-export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false, v12 = false } = {}) {
+export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false, v12 = false, fast = false } = {}) {
   let last = new Error(vision ? "no_vision_provider" : "no_provider");
   const fails = []; // لماذا لم يُجب كل مزوّد قبل الذي أجاب (يُحفظ مع الرسالة للتشخيص)
   if (v12) {
-    const attempts = [];
+    const attempts = [], cd = env.DB ? await loadCooldown(env, Date.now()) : new Map();
     for (const p0 of providerChain(env)) {
       if (vision && !visionCapable(p0)) continue;
       const p = vision ? { ...p0, vision: true } : p0;
-      let started = false; const info = { attempts: [] };
+      let started = false; const info = { attempts: [], cd, fast: fast && !vision };
       try {
         const text = await streamOneV12(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); }, info);
         attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a })));
@@ -795,7 +830,7 @@ export async function handleAssistant(req, env, opts = {}) {
   // لغة الشرح التي اختارها الطالب (الإنجليزية افتراضياً)؛ «كمل» وحدها تكمل بلغة الجواب السابق
   const explain = b.explain === "ar" ? "ar" : "en";
   // v12: المشرف أولاً (ASSISTANT_V12=1 للجميع). اللغة من المحادثة نفسها، لا من قوائم كلمات
-  const v12 = user.role === "admin" || String(env.ASSISTANT_V12 || "") === "1" || opts.v12 === true;
+  const v12 = user.role === "admin" || V12_USERS(env).includes(String(user.id)) || String(env.ASSISTANT_V12 || "") === "1" || opts.v12 === true;
   const replyLang = v12 ? explain : follow && CONT_RE.test(question.trim()) && lastBotLang(history) ? lastBotLang(history) : replyLangOf(question, explain);
   const deep = !!image || follow || DEEP_RE.test(question);
   const maxOut = deep ? 4000 : 2500;
@@ -866,7 +901,7 @@ export async function handleAssistant(req, env, opts = {}) {
           try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
-        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12 });
+        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk });
         if (reg.size) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
