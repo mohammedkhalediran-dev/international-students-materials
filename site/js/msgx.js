@@ -1,9 +1,9 @@
 /* js/msgx.js — مشترك بين دردشة الكورس (chat.js) والرسائل الخاصة (dm.js):
-   التحديث الفوري (انتظار طويل على /api/msg/wait)، «يكتب الآن»، «متصل/آخر ظهور»، التفاعلات، الصور، والرسالة المثبتة.
+   التحديث الفوري (انتظار طويل على /api/msg/wait)، «يكتب الآن»، «متصل/آخر ظهور»، التفاعلات، الصور، الرسائل الصوتية، إعادة التوجيه، البحث، والرسالة المثبتة.
    كل نص مستخدم يُكتب textContent فقط. */
 (function () {
   "use strict";
-  var IMG = "[[img]]";
+  var IMG = "[[img]]", VOICE = "[[voice]]", ID_OK = /^([0-9a-f]{32}|blob:.+)$/;
   var REACTIONS = ["👍", "❤️", "😂", "🔥", "👏", "😮", "😢", "🙏"];
   function t(s) { return window.I18N && I18N.t ? I18N.t(s) : s; }
   function el(tag, cls, text) { return MS.el(tag, cls, text); }
@@ -109,7 +109,6 @@
   function same(a, b) { return JSON.stringify(a || []) === JSON.stringify(b || []); }
 
   /* ---------- الصور ---------- */
-  function parseImg(line) { try { var o = JSON.parse(line); return o && /^([0-9a-f]{32}|blob:.+)$/.test(o.id) ? o : null; } catch (e) { return null; } }
   function photoUrl(id) { return String(id).indexOf("blob:") === 0 ? id : "api/msgx/photo/" + id; }
   function photoBox(p) {
     var b = el("button", "mx-photo"); b.type = "button"; b.setAttribute("aria-label", t("عرض الصورة"));
@@ -190,6 +189,224 @@
     }, function () { fail(PHOTO_ERR.bad_image); });
   }
 
+  /* ---------- أجزاء الرسالة ----------
+     سطور يكتبها الخادم في أول النص: [[re]] رد، [[fw]] إعادة توجيه، [[att]] مرفق، [[img]] صورة، [[voice]] صوت. ثم النص. */
+  var MARK = /^\[\[(re|fw|att|img|voice)\]\]/;
+  function parts(body) {
+    var tx = String(body || ""), out = {}, m;
+    while ((m = MARK.exec(tx))) {
+      var nl = tx.indexOf("\n"), line = (nl < 0 ? tx : tx.slice(0, nl)).slice(m[0].length);
+      try { var o = JSON.parse(line); if (o && (m[1] !== "img" && m[1] !== "voice" || ID_OK.test(o.id))) out[m[1]] = o; } catch (e) { /* سطر تالف: يُتجاهل */ }
+      tx = nl < 0 ? "" : tx.slice(nl + 1);
+    }
+    out.text = tx;
+    return out;
+  }
+  function brief(p) { return String(p.text ? (p.voice ? "🎤 " : p.img ? "📷 " : "") + p.text : (p.att && p.att.title) || (p.voice ? "🎤 " + t("رسالة صوتية") : p.img ? "📷 " + t("صورة") : "")).replace(/\s+/g, " ").slice(0, 80); }
+  function fwBox(f) {
+    var b = el("p", "mx-fw"); b.appendChild(el("span", "", f.n ? "أُعيد توجيهها من" : "رسالة مُعاد توجيهها"));
+    if (f.n) { b.appendChild(document.createTextNode(" ")); var n = document.createElement("bdi"); n.textContent = f.n; n.setAttribute("data-i18n-skip", ""); b.appendChild(n); }
+    return b;
+  }
+
+  /* ---------- الرسالة الصوتية: مشغّل واحد للصفحة ----------
+     القوائم تُعاد رسمها أثناء التشغيل، لذلك الحالة هنا لا في الفقاعة، وpaint يحدّث كل فقاعة تحمل رقم التسجيل. */
+  var au = null, cur = "", rate = 1, raf = 0;
+  function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function paintVoice(b) {
+    var on = b.dataset.vid === cur && au, d = Number(b.dataset.d), at = on ? Math.min(au.currentTime || 0, d) : 0, play = on && !au.paused;
+    b.classList.toggle("is-play", !!play); b.classList.toggle("is-on", !!on);
+    b.firstChild.setAttribute("aria-label", t(play ? "إيقاف مؤقت" : "تشغيل الرسالة الصوتية"));
+    b.querySelector(".mx-v-w").style.setProperty("--p", (d ? at / d * 100 : 0) + "%");
+    b.querySelector(".mx-v-t").textContent = mmss(on ? at : d);
+    b.querySelector(".mx-v-r").textContent = rate + "×";
+  }
+  function paintAll() { Array.prototype.forEach.call(document.querySelectorAll(".mx-voice"), paintVoice); }
+  function tick() { cancelAnimationFrame(raf); paintAll(); if (au && !au.paused && !document.hidden) raf = requestAnimationFrame(tick); }
+  function stopVoice() { if (au) { au.pause(); au = null; } cur = ""; paintAll(); }
+  function playVoice(id, box) {
+    if (id === cur && au) { if (au.paused) au.play().catch(function () {}); else au.pause(); return; }
+    if (au) au.pause();
+    var a = au = new Audio(photoUrl(id)); cur = id; a.playbackRate = rate;
+    a.addEventListener("play", tick); a.addEventListener("pause", tick);
+    a.addEventListener("ended", function () { if (au === a) stopVoice(); });
+    a.addEventListener("error", function () { if (au !== a) return; stopVoice(); box.classList.add("is-bad"); box.querySelector(".mx-v-t").textContent = t("تعذر تشغيل التسجيل."); });
+    a.play().catch(function () { tick(); });
+  }
+  function voiceBox(v) {
+    var d = Math.max(1, Math.min(300, Number(v.d) || 1)), b = el("div", "mx-voice"); b.dataset.vid = v.id; b.dataset.d = d; b.setAttribute("data-i18n-skip", "");
+    var pb = el("button", "mx-v-b"); pb.type = "button"; b.appendChild(pb);
+    pb.addEventListener("click", function (e) { e.stopPropagation(); playVoice(v.id, b); });
+    var w = el("button", "mx-v-w"); w.type = "button"; w.tabIndex = -1; w.setAttribute("aria-hidden", "true"); w.dir = "ltr";
+    var pk = String(v.w || "").replace(/[^0-9a-v]/g, "").slice(0, 48) || "4682468246824682468246824682468246824682";
+    ["mx-v-l", "mx-v-l is-top"].forEach(function (cls) { var l = el("span", cls); for (var i = 0; i < pk.length; i++) { var bar = el("i"); bar.style.setProperty("--h", Math.max(10, Math.round(parseInt(pk[i], 32) / 31 * 100)) + "%"); l.appendChild(bar); } w.appendChild(l); });
+    w.addEventListener("click", function (e) { // الضغط على الموجة ينتقل إلى موضعه
+      e.stopPropagation(); if (v.id !== cur || !au) { playVoice(v.id, b); return; }
+      var r = w.getBoundingClientRect(); try { au.currentTime = Math.min(d - 0.1, Math.max(0, (e.clientX - r.left) / r.width * d)); } catch (x) { /* لا يدعم الانتقال */ } tick();
+    });
+    b.appendChild(w); b.appendChild(el("span", "mx-v-t"));
+    var rt = el("button", "mx-v-r"); rt.type = "button"; rt.setAttribute("aria-label", t("سرعة التشغيل"));
+    rt.addEventListener("click", function (e) { e.stopPropagation(); rate = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; if (au) au.playbackRate = rate; paintAll(); });
+    b.appendChild(rt); paintVoice(b);
+    return b;
+  }
+
+  /* التسجيل: الضغط على الميكروفون يبدأ، ثم إلغاء أو إرسال. MP4 أولاً لأنه يعمل على كل الأجهزة.
+     o: {form, btn, ready() هل يمكن التسجيل الآن، send({blob,d,w,url})، note(نص)} */
+  var MAX_SEC = 120, MAX_BYTES = 470 * 1024;
+  var VOICE_ERR = { voice_limit: "وصلت إلى حد الرسائل الصوتية اليومي (60).", storage_full: "مساحة الرسائل ممتلئة حالياً. أخبر المشرف.", muted: "أنت مكتوم مؤقتاً.", bad_audio: "تعذر إرسال هذا التسجيل.", too_big: "التسجيل طويل جداً." };
+  function recorder(o) {
+    var R = window.MediaRecorder, md = navigator.mediaDevices, s = null;
+    if (!R || !md || !md.getUserMedia) return { cancel: function () {} };
+    var type = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].filter(function (x) { return R.isTypeSupported && R.isTypeSupported(x); })[0] || "";
+    o.form.classList.add("has-mic");
+    function free(x) { clearInterval(x.timer); if (x.stream) x.stream.getTracks().forEach(function (k) { k.stop(); }); if (x.ctx) try { x.ctx.close(); } catch (e) { /* مغلق */ } x.stream = x.ctx = null; }
+    function cancel() { if (!s) return; var x = s; s = null; x.off = true; if (x.rec && x.rec.state !== "inactive") x.rec.stop(); free(x); if (x.bar) x.bar.remove(); }
+    function wave(pk) { // أعلى مستوى في كل واحد من 40 جزءاً
+      var n = Math.min(40, pk.length), top = Math.max.apply(null, pk.concat(0.02)), out = "";
+      for (var i = 0; i < n; i++) { var a = Math.floor(i * pk.length / n), z = Math.max(a + 1, Math.floor((i + 1) * pk.length / n)); out += Math.round(Math.max.apply(null, pk.slice(a, z)) / top * 31).toString(32); }
+      return out;
+    }
+    function finish() {
+      var x = s; if (!x || !x.rec) return;
+      x.want = true; if (x.rec.state !== "inactive") { x.rec.stop(); return; } // يكمل في onstop
+      s = null; free(x); x.bar.remove();
+      if (x.sec < 0.7 || !x.chunks.length) { o.note("التسجيل قصير جداً."); return; }
+      var blob = new Blob(x.chunks, { type: (x.rec.mimeType || type || "audio/mp4").split(";")[0] });
+      o.send({ blob: blob, d: Math.max(1, Math.round(x.sec)), w: wave(x.peaks), url: URL.createObjectURL(blob) });
+    }
+    function start() {
+      if (s || !o.ready()) return;
+      stopVoice();
+      var x = s = { chunks: [], peaks: [], size: 0, sec: 0 };
+      md.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).then(function (st) {
+        if (x.off) { st.getTracks().forEach(function (k) { k.stop(); }); return; }
+        x.stream = st;
+        var opt = { audioBitsPerSecond: 32000 }; if (type) opt.mimeType = type;
+        x.rec = new R(st, opt);
+        x.rec.ondataavailable = function (e) { if (e.data && e.data.size) { x.chunks.push(e.data); x.size += e.data.size; if (x.size > MAX_BYTES && x.rec.state !== "inactive") x.rec.stop(); } };
+        x.rec.onstop = function () { clearInterval(x.timer); if (x.off) return; free(x); if (x.bar) x.bar.classList.add("is-done"); if (x.want) finish(); };
+        var an = null, buf = null;
+        try { x.ctx = new (window.AudioContext || window.webkitAudioContext)(); an = x.ctx.createAnalyser(); an.fftSize = 1024; x.ctx.createMediaStreamSource(st).connect(an); buf = new Uint8Array(an.fftSize); } catch (e) { an = null; }
+        ui(x);
+        x.rec.start(1000);
+        var t0 = performance.now(), ms = x.bar.querySelector(".mx-rec-w");
+        x.timer = setInterval(function () {
+          x.sec = (performance.now() - t0) / 1000;
+          var pk = 0.1; if (an) { an.getByteTimeDomainData(buf); pk = 0; for (var i = 0; i < buf.length; i++) pk = Math.max(pk, Math.abs(buf[i] - 128) / 128); }
+          x.peaks.push(pk);
+          var i2 = el("i"); i2.style.setProperty("--h", Math.max(8, Math.round(Math.min(1, pk * 1.6) * 100)) + "%"); ms.appendChild(i2); if (ms.childNodes.length > 60) ms.firstChild.remove();
+          x.bar.querySelector(".mx-rec-t").textContent = mmss(Math.floor(x.sec));
+          if (x.sec >= MAX_SEC && x.rec.state !== "inactive") x.rec.stop();
+        }, 100);
+      }).catch(function (e) {
+        if (s === x) cancel();
+        o.note(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "اسمح للموقع باستعمال الميكروفون من إعدادات المتصفح ثم حاول مرة أخرى." : "تعذر تشغيل الميكروفون.");
+      });
+    }
+    function ui(x) {
+      var bar = x.bar = el("div", "mx-rec"); bar.setAttribute("role", "group"); bar.setAttribute("aria-label", t("تسجيل رسالة صوتية"));
+      var no = el("button", "mx-rec-x"); no.type = "button"; no.setAttribute("aria-label", t("إلغاء التسجيل")); no.addEventListener("click", function () { cancel(); o.btn.focus({ preventScroll: true }); });
+      var tm = el("span", "mx-rec-t", "0:00"); tm.setAttribute("data-i18n-skip", "");
+      var w = el("span", "mx-rec-w"); w.setAttribute("aria-hidden", "true"); w.dir = "ltr";
+      var go = el("button", "mx-rec-go"); go.type = "button"; go.setAttribute("aria-label", t("إرسال التسجيل")); go.addEventListener("click", finish);
+      [no, el("span", "mx-rec-dot"), tm, w, go].forEach(function (n) { bar.appendChild(n); });
+      o.form.appendChild(bar); go.focus({ preventScroll: true });
+    }
+    o.btn.addEventListener("click", start);
+    window.addEventListener("pagehide", cancel);
+    return { cancel: cancel };
+  }
+  function uploadVoice(p) {
+    return fetch("api/msgx/voice?d=" + p.d + "&w=" + p.w, { method: "POST", credentials: "same-origin", headers: { "content-type": p.blob.type || "audio/mp4" }, body: p.blob })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (r.status !== 201) throw new Error(VOICE_ERR[j.error] || "تعذر إرسال التسجيل، حاول مرة أخرى."); return j.id; }); }, function () { throw new Error("تعذر الاتصال، تحقق من الإنترنت."); });
+  }
+
+  /* ---------- نافذة عامة صغيرة ---------- */
+  function sheet(title) {
+    var back = document.activeElement, s = el("div", "mx-sheet"), box = el("div", "mx-sheet-box"), head = el("div", "mx-comp-head");
+    s.setAttribute("role", "dialog"); s.setAttribute("aria-modal", "true"); s.setAttribute("aria-label", t(title));
+    head.appendChild(el("strong", "", title));
+    var x = el("button", "mx-comp-x", "✕"); x.type = "button"; x.setAttribute("aria-label", t("إغلاق")); head.appendChild(x); box.appendChild(head); s.appendChild(box);
+    function close() { s.remove(); document.removeEventListener("keydown", key, true); if (back && back.focus) back.focus({ preventScroll: true }); }
+    function key(e) { if (e.key === "Escape") { e.stopPropagation(); close(); } }
+    x.addEventListener("click", close); s.addEventListener("click", function (e) { if (e.target === s) close(); });
+    document.addEventListener("keydown", key, true); document.body.appendChild(s);
+    return { box: box, close: close, x: x };
+  }
+  function get(path) { return fetch("api/" + path, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }); }
+
+  /* ---------- إعادة التوجيه ---------- src: {kind: room|dm, id}. done(target) بعد النجاح */
+  var FW_ERR = { muted: "أنت مكتوم مؤقتاً.", slow_down: "تمهّل قليلاً قبل الرسالة التالية.", cant_message: "لا يمكنك مراسلة هذا الحساب.", you_blocked: "حظرتَ هذا الحساب. ارفع الحظر أولاً.", photo_limit: PHOTO_ERR.photo_limit, voice_limit: VOICE_ERR.voice_limit, storage_full: VOICE_ERR.storage_full, not_found: "الرسالة الأصلية غير متاحة." };
+  function forward(src, done) {
+    var sh = sheet("إعادة توجيه إلى"), q = el("input", "mx-find-in"), msg = el("p", "mx-sheet-note"), list = el("div", "mx-sheet-list"), rooms = [], people = [], found = null, busy = false, seq = 0, tm = null;
+    q.type = "search"; q.placeholder = t("ابحث بالاسم"); q.setAttribute("aria-label", t("ابحث بالاسم")); msg.setAttribute("role", "status"); msg.hidden = true;
+    [q, msg, list].forEach(function (n) { sh.box.appendChild(n); });
+    function say(s) { msg.textContent = s ? t(s) : ""; msg.hidden = !s; }
+    function row(o) {
+      var b = el("button", "mx-sheet-row"); b.type = "button";
+      var av = el("span", "mx-sheet-av", (String(o.name || "?").trim().charAt(0) || "?").toUpperCase()); av.setAttribute("aria-hidden", "true"); av.setAttribute("data-i18n-skip", "");
+      if (o.av) { var im = el("img"); im.alt = ""; im.src = "api/avatar/" + o.id + "?v=" + o.av; im.addEventListener("load", function () { av.textContent = ""; av.appendChild(im); }); }
+      b.appendChild(av); var tx = el("span", "mx-sheet-tx"), nm = el("strong", "", o.name); if (!o.room) nm.setAttribute("data-i18n-skip", ""); tx.appendChild(nm); tx.appendChild(el("small", "", o.room ? "دردشة الكورس" : "رسالة خاصة")); b.appendChild(tx);
+      b.addEventListener("click", function () {
+        if (busy) return; busy = true; b.classList.add("is-busy"); say("");
+        var body = { forward: { kind: src.kind, id: src.id } }; body[o.room ? "room" : "peer"] = o.id;
+        post(o.room ? "chat/send" : "dm/send", body).then(function (r) {
+          busy = false; b.classList.remove("is-busy");
+          if (r.status === 201) { sh.close(); MS.toast(t("أُعيد توجيه الرسالة.")); done(o, r.j.item); }
+          else say(r.status === 0 ? "تعذر الاتصال، تحقق من الإنترنت." : FW_ERR[r.j.error] || "حدث خطأ، حاول مرة أخرى.");
+        });
+      });
+      return b;
+    }
+    function paint() {
+      var k = q.value.trim().toLowerCase(), have = {}, rows = rooms.concat(people).filter(function (o) { return !k || o.name.toLowerCase().indexOf(k) >= 0; });
+      rows.forEach(function (o) { if (!o.room) have[o.id] = 1; });
+      (found || []).forEach(function (o) { if (!have[o.id]) rows.push(o); });
+      list.textContent = ""; rows.forEach(function (o) { list.appendChild(row(o)); });
+      if (!rows.length) list.appendChild(el("p", "mx-sheet-none", k ? "لا نتائج." : "ابحث عن اسم لإعادة التوجيه إليه."));
+    }
+    list.appendChild(el("p", "mx-sheet-none", "جارٍ التحميل…"));
+    Promise.all([get("chat/rooms"), get("dm/threads")]).then(function (r) {
+      rooms = (r[0].items || []).map(function (x) { return { room: true, id: x.id, name: x.name }; });
+      people = (r[1].items || []).map(function (x) { return { id: x.peer.id, name: x.peer.name, av: x.peer.av }; }); paint();
+    });
+    q.addEventListener("input", function () {
+      found = null; paint(); clearTimeout(tm); var v = q.value.trim(), my = ++seq; if (v.length < 2) return;
+      tm = setTimeout(function () { get("dm/people?limit=20&q=" + encodeURIComponent(v)).then(function (j) { if (my !== seq) return; found = (j.items || []).map(function (p) { return { id: p.id, name: p.name, av: p.hasAvatar === false ? 0 : p.av }; }); paint(); }); }, 300);
+    });
+    sh.x.focus({ preventScroll: true });
+  }
+
+  /* ---------- البحث داخل المحادثة ---------- o: {btn, box, path(q), who(نتيجة), jump(id)} */
+  function finder(o) {
+    var seq = 0, tm = null, inp = el("input", "mx-find-in"), res = el("div", "mx-find-res"), row = el("div", "mx-find-row"), x = el("button", "mx-find-x", "✕");
+    o.box.hidden = true; inp.type = "search"; inp.enterKeyHint = "search"; inp.placeholder = t("ابحث في المحادثة"); inp.setAttribute("aria-label", t("ابحث في المحادثة")); x.type = "button"; x.setAttribute("aria-label", t("إغلاق البحث")); res.hidden = true; res.setAttribute("aria-live", "polite");
+    row.appendChild(inp); row.appendChild(x); o.box.appendChild(row); o.box.appendChild(res);
+    function close() { seq++; clearTimeout(tm); o.box.hidden = true; inp.value = ""; res.textContent = ""; res.hidden = true; o.btn.setAttribute("aria-expanded", "false"); }
+    function none(s) { res.textContent = ""; res.appendChild(el("p", "mx-sheet-none", s)); res.hidden = false; }
+    function run() {
+      var v = inp.value.trim(), my = ++seq; if (v.length < 2) { res.hidden = true; return; }
+      fetch("api/" + o.path(encodeURIComponent(v)), { credentials: "same-origin" }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
+        if (my !== seq) return;
+        if (!j.items.length) { none("لا نتائج."); return; }
+        res.textContent = ""; res.hidden = false; res.scrollTop = 0;
+        j.items.forEach(function (m) {
+          var b = el("button", "mx-find-b"); b.type = "button"; b.setAttribute("data-i18n-skip", "");
+          var top = el("span", "mx-find-top"); top.appendChild(el("strong", "", o.who(m))); top.appendChild(el("small", "", new Date(m.at).toLocaleDateString(loc(), { day: "numeric", month: "short" }))); b.appendChild(top);
+          var s = el("span", "mx-find-s", m.t); s.setAttribute("dir", "auto"); b.appendChild(s);
+          b.addEventListener("click", function () { res.hidden = true; inp.blur(); o.jump(m.id); }); res.appendChild(b);
+        });
+      }).catch(function () { if (my === seq) none("تعذر البحث، حاول مرة أخرى."); });
+    }
+    inp.addEventListener("input", function () { clearTimeout(tm); tm = setTimeout(run, 300); });
+    inp.addEventListener("focus", function () { if (res.childNodes.length && inp.value.trim().length > 1) res.hidden = false; });
+    inp.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); close(); o.btn.focus(); } if (e.key === "Enter") { e.preventDefault(); clearTimeout(tm); run(); } });
+    x.addEventListener("click", function () { close(); o.btn.focus(); });
+    o.btn.addEventListener("click", function () { if (!o.box.hidden) { close(); return; } o.box.hidden = false; o.btn.setAttribute("aria-expanded", "true"); inp.focus(); });
+    return { close: close };
+  }
+
   /* ---------- الرسالة المثبتة: شريط أعلى المحادثة ---------- */
   function pinBar(box, o) { // o: {pin, canUnpin, jump(id), unpin(id)}
     var k = o.pin ? o.pin.id + "|" + o.pin.t + "|" + (o.canUnpin ? 1 : 0) : "";
@@ -204,5 +421,5 @@
   }
   function pin(kind, id, on) { return post("msgx/pin", { kind: kind, id: id, on: on }); }
 
-  window.MsgX = { IMG: IMG, live: live, typing: typing, typingText: typingText, lastSeenText: lastSeenText, rxRow: rxRow, rxBar: rxBar, same: same, parseImg: parseImg, photoBox: photoBox, choose: choose, onPaste: onPaste, compose: compose, upload: upload, pinBar: pinBar, pin: pin };
+  window.MsgX = { IMG: IMG, VOICE: VOICE, live: live, typing: typing, typingText: typingText, lastSeenText: lastSeenText, rxRow: rxRow, rxBar: rxBar, same: same, parts: parts, brief: brief, fwBox: fwBox, voiceBox: voiceBox, recorder: recorder, uploadVoice: uploadVoice, stopVoice: stopVoice, forward: forward, finder: finder, photoBox: photoBox, choose: choose, onPaste: onPaste, compose: compose, upload: upload, pinBar: pinBar, pin: pin };
 })();

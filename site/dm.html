@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Medixa">
   <link rel="stylesheet" href="css/style.css?v=home128"><link rel="stylesheet" href="css/report.css?v=rep23">
-  <link rel="stylesheet" href="css/dm.css?v=bk146"><link rel="stylesheet" href="css/msgx.css?v=mx1">
+  <link rel="stylesheet" href="css/dm.css?v=bk146"><link rel="stylesheet" href="css/msgx.css?v=vf156">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
@@ -70,10 +70,11 @@
             <button class="dm-back" id="dmBack" type="button" aria-label="رجوع"><span class="dm-ico dm-ico-back" aria-hidden="true"></span></button>
             <span class="dm-head-av" id="dmAv" aria-hidden="true"></span>
             <div class="dm-head-txt"><strong id="dmTitle">…</strong><small id="dmSub"></small></div>
-            <button class="dm-menu-btn" id="dmMenuBtn" type="button" aria-label="المزيد" aria-haspopup="true" aria-expanded="false"><span class="dm-ico dm-ico-more" aria-hidden="true"></span></button>
+            <button class="mx-find-btn" type="button" id="findBtn" aria-label="البحث في المحادثة" aria-expanded="false"></button><button class="dm-menu-btn" id="dmMenuBtn" type="button" aria-label="المزيد" aria-haspopup="true" aria-expanded="false"><span class="dm-ico dm-ico-more" aria-hidden="true"></span></button>
             <div class="dm-menu" id="dmMenu" role="menu" hidden><button class="dm-menu-item" id="dmBlock" type="button" role="menuitem">حظر</button></div>
           </header>
-          <div class="mx-pin" id="pinBar" hidden></div>
+          <div class="mx-find" id="findBar" hidden></div>
+      <div class="mx-pin" id="pinBar" hidden></div>
           <div class="dm-log-wrap">
             <div class="dm-log" id="log" role="log"></div>
             <button class="dm-down" id="dmDown" type="button" aria-label="الانتقال إلى آخر الرسائل" hidden><span class="dm-ico dm-ico-down" aria-hidden="true"></span><span class="dm-down-n" id="dmDownN" hidden></span></button>
@@ -89,6 +90,7 @@
               <button class="dm-emoji-btn" id="dmEmojiBtn" type="button" aria-label="إيموجي"><span class="dm-ico dm-ico-smile" aria-hidden="true"></span></button>
             </div>
             <button class="dm-send is-empty" type="submit" id="send" aria-label="إرسال"><span class="dm-ico dm-ico-send" aria-hidden="true"></span></button>
+        <button class="mx-mic" type="button" id="micBtn" aria-label="تسجيل رسالة صوتية"></button>
           </form>
         </div>
       </section>
@@ -121,9 +123,9 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script>
-  <script src="js/i18n.js?v=ai154"></script>
+  <script src="js/i18n.js?v=vf156"></script>
   <script src="js/app.js?v=my136"></script><script src="js/auth.js?v=ai154"></script>
   <script src="js/nav.js?v=rep23"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/my-course.js?v=step58"></script>
-  <script src="js/msgx.js?v=mx1"></script><script src="js/dm.js?v=un1"></script>
+  <script src="js/msgx.js?v=vf156"></script><script src="js/dm.js?v=vf156"></script>
 </body>
 </html>

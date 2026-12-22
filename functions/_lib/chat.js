@@ -1,6 +1,6 @@
 // functions/_lib/chat.js — الدردشة: غرفة منفصلة لكل كورس (s1/s2/s3) بعزل كامل في الخادم (2026-12-09).
 // الطالب يرى غرفة كورسه فقط (ms.sem)، وممثل الكورس غرفة كورسه، والمشرف الغرف كلها. أي غرفة أخرى ← 403.
-// المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID | &before=ID (GET) · seenby?message_id=ID (GET) · send · report · delete · mute · read (POST).
+// المسارات (/api/chat/...): rooms (GET) · messages?room=ID&after=ID | &before=ID (GET) · seenby?message_id=ID · search?room=ID&q= (GET) · send · report · delete · mute · read (POST).
 // السجل (2026-12-21): before=ID يعيد 50 رسالة أقدم (older=true إن بقي أقدم)، وafter=ID يعيد الجديد بالترتيب حتى 100 (more=true إن بقي جديد) فلا تضيع رسائل بين استعلامين.
 // التعديل (0026): edit {message_id, body} لصاحب الرسالة خلال 48 ساعة؛ يبقى سطر الرد/المرفق كما هو، وedited_at يظهر «مُعدَّلة». messages تعيد edited (ما عُدِّل منذ since).
 // الهرمية: المشرف/الممثل يحذف أو يكتم من دوره أدنى فقط (student/uploader < rep < admin)؛ can_mod في كل رسالة للمشرف يخبر الواجهة بما يسمح به الخادم.
@@ -8,7 +8,7 @@
 // الإشراف: rep وadmin يحذفان ويكتمان. الدردشة مفعّلة افتراضياً؛ CHAT_ENABLED=0 يغلقها (404).
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
-import { bump, stopTyping, roomScope, claimPhoto, purgeMessage, reactionsFor, pinFor, IMG } from "./msgcore.js";
+import { bump, stopTyping, roomScope, claimMedia, purgeMessage, reactionsFor, pinFor, plain, headOf, forwardBody, norm, searchRows, MARK, FW, ATT, RE } from "./msgcore.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
@@ -21,7 +21,6 @@ const roleOf = async (env, id) => { const r = await env.DB.prepare("SELECT role 
 const PAGE = 60, OLDER = 50, NEWER = 100;
 const MAX_BODY = 1000;
 const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f‎‏‪-‮]/g, "").trim().slice(0, n);
-const ATT = "[[att]]";
 const ATT_TYPES = ["lecture", "announcement", "tomorrow", "week"];
 /* مرفق منظّم (ملف محاضرة، تبليغ، جدول): نوع من قائمة ثابتة ورابط داخلي فقط */
 function cleanAttach(a) {
@@ -30,30 +29,7 @@ function cleanAttach(a) {
   if (!title || !/^(?!\/\/)[\w\-./?=&#%]+$/.test(href)) return null;
   return { type: a.type, title, sub: clean(a.sub, 300), href };
 }
-const RE = "[[re]]";
-/* نص الرسالة للاقتباس: بلا الأسطر الخاصة؛ وإن كانت مرفقاً فعنوانه */
-function plainOf(body) {
-  let t = String(body || ""), title = "";
-  for (;;) {
-    const m = t.startsWith(ATT) ? ATT : t.startsWith(RE) ? RE : t.startsWith(IMG) ? IMG : null;
-    if (!m) break;
-    const nl = t.indexOf("\n"), line = nl < 0 ? t.slice(m.length) : t.slice(m.length, nl);
-    if (m === IMG) title = "📷 صورة";
-    if (m === ATT) { try { title = String(JSON.parse(line).title || ""); } catch { /* تالف */ } }
-    t = nl < 0 ? "" : t.slice(nl + 1);
-  }
-  return clean(t || title, 80);
-}
-/* سطور [[att]]/[[re]] في أول الرسالة (تبقى عند التعديل) */
-function headOf(body) {
-  let t = String(body || ""), head = "";
-  while (t.startsWith(ATT) || t.startsWith(RE) || t.startsWith(IMG)) {
-    const nl = t.indexOf("\n");
-    if (nl < 0) return head + t + "\n";
-    head += t.slice(0, nl + 1); t = t.slice(nl + 1);
-  }
-  return head;
-}
+const plainOf = (body) => clean(plain(body), 80);
 /* الكورس المسجَّل في حساب الطالب (ms.sem) أو null */
 async function semesterOf(env, userId) {
   try {
@@ -82,7 +58,7 @@ const shortName = (n) => String(n || "طالب").trim().split(/\s+/).slice(0, 2)
 
 export async function handleChat(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute|read|seenby|edit)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute|read|seenby|edit|search)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.CHAT_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -123,10 +99,12 @@ export async function handleChat(req, env, opts = {}) {
       return x;
     });
     if (before) { // رسائل أقدم عند التمرير للأعلى
-      const old = (await env.DB.prepare(COLS + "AND m.id<? ORDER BY m.id DESC LIMIT ?").bind(user.id, room, before, OLDER + 1).all()).results || [];
-      const items = shape(old.slice(0, OLDER).reverse());
+      const upto = idOf(url.searchParams.get("upto")), max = upto ? 600 : OLDER; // upto: القفز إلى رسالة بعيدة دفعة واحدة
+      const old = (await env.DB.prepare(COLS + "AND m.id<? AND m.id>=? ORDER BY m.id DESC LIMIT ?").bind(user.id, room, before, upto ? Math.max(upto - 15, 1) : 0, max + 1).all()).results || [];
+      const items = shape(old.slice(0, max).reverse());
+      const older = old.length > max || !!(upto && await env.DB.prepare("SELECT 1 AS x FROM chat_messages WHERE room_id=? AND id<? AND deleted_at IS NULL LIMIT 1").bind(room, items[0] ? items[0].id : before).first());
       const rx = items.length ? await reactionsFor(env, "room", "m.room_id=?", [room], user.id, items[0].id, before - 1) : {};
-      return json({ ok: true, items, older: old.length > OLDER, rx });
+      return json({ ok: true, items, older, rx });
     }
     let rows, older = false, more = false;
     if (after > 0) { // الجديد بالترتيب: لا قفز فوق رسائل إن وصل أكثر من صفحة بين استعلامين
@@ -159,6 +137,13 @@ export async function handleChat(req, env, opts = {}) {
     const pin = await pinFor(env, "room", roomScope(room));
     return json({ ok: true, items: rows, older, more, gone, edited, ticks, lastRead, unread, rx, rxFrom, pin: pin && { id: pin.id, t: plainOf(pin.body) }, now: Date.now() });
   }
+  if (op === "search" && req.method === "GET") { // في آخر 2000 رسالة من الغرفة، الأحدث أولاً
+    const room = idOf(url.searchParams.get("room")), q = norm(clean(url.searchParams.get("q"), 60));
+    if (!room || q.length < 2) return fail("bad_request", 400);
+    if (!(await roomOk(env, user, room))) return fail("forbidden", 403);
+    const rows = (await env.DB.prepare("SELECT id, user_id AS by, user_name AS n, body, created_at FROM chat_messages WHERE room_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 2000").bind(room).all()).results || [];
+    return json({ ok: true, items: searchRows(rows, q) });
+  }
   if (op === "seenby" && req.method === "GET") {
     /* من قرأ رسالتي: لصاحب الرسالة وللمشرف فقط؛ الاسم الظاهر وعلامة الصورة، بلا بريد ولا أرقام */
     const id = idOf(url.searchParams.get("message_id"));
@@ -184,10 +169,12 @@ export async function handleChat(req, env, opts = {}) {
   try {
     if (op === "send") {
       const room = idOf(b.room);
+      const media = b.media || b.photo, fwd = b.forward;
       let body = clean(b.body, MAX_BODY);
+      if (MARK.test(body) || (fwd && (body || media || b.attach || b.reply_to))) return fail("bad_request", 400);
       const att = b.attach ? cleanAttach(b.attach) : null;
-      if ((b.attach && !att) || (att && b.photo) || body.startsWith(IMG)) return fail("bad_request", 400);
-      if (b.photo && body === "") body = "\u200b"; // صورة بلا نص: يُستبدل أدناه بسطر الصورة
+      if ((b.attach && !att) || (att && media)) return fail("bad_request", 400);
+      if ((media || fwd) && body === "") body = "\u200b"; // بلا نص: يُستبدل أدناه بسطر الملف
       if (att) body = ATT + JSON.stringify(att) + (body ? "\n" + body : "");
       let replyTo = null;
       if (b.reply_to) {
@@ -197,7 +184,7 @@ export async function handleChat(req, env, opts = {}) {
         replyTo = src.user_id;
         body = RE + JSON.stringify({ id: src.id, n: src.user_name, t: plainOf(src.body) }) + "\n" + body;
       }
-      if (!room || !body || (b.reply_to && !clean(b.body, 1) && !att && !b.photo)) return fail("bad_request", 400);
+      if (!room || !body || (b.reply_to && !clean(b.body, 1) && !att && !media)) return fail("bad_request", 400);
       if (!(await roomOk(env, user, room))) return fail("forbidden", 403);
       const mute = await env.DB.prepare("SELECT until_at FROM chat_mutes WHERE user_id=?").bind(user.id).first();
       if (mute && mute.until_at > now) return fail("muted", 403);
@@ -205,8 +192,13 @@ export async function handleChat(req, env, opts = {}) {
       if (recent && now - recent.created_at < 1200) return fail("slow_down", 429);
       const hourly = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE user_id=? AND created_at>?").bind(user.id, now - 3600000).first();
       if (hourly && hourly.n >= 120) return fail("slow_down", 429);
-      if (b.photo) { // الصورة تُربط بالغرفة بعد كل الفحوص؛ سطرها بعد سطر الرد وقبل النص
-        const line = await claimPhoto(env, b.photo, user.id, "room", room);
+      if (fwd) {
+        const f = await forwardBody(env, user, fwd, { kind: "room", ref: room }, roomOk, url.origin, now);
+        if (f.error) return fail(f.error, f.status);
+        body = f.body;
+      }
+      if (media) { // الصورة أو الصوت يُربط بالغرفة بعد كل الفحوص؛ سطرها بعد سطر الرد وقبل النص
+        const line = await claimMedia(env, media, user.id, "room", room);
         if (!line) return fail("bad_request", 400);
         const cut = body.startsWith(RE) ? body.indexOf("\n") + 1 : 0, text = body.slice(cut);
         body = body.slice(0, cut) + line + (text === "\u200b" ? "" : "\n" + text);
@@ -224,11 +216,11 @@ export async function handleChat(req, env, opts = {}) {
     if (op === "edit") {
       /* صاحب الرسالة فقط، خلال 48 ساعة، والنص الجديد غير فارغ. سطور الرد والمرفق تبقى كما هي */
       const id = idOf(b.message_id), text = clean(b.body, MAX_BODY);
-      if (!id || !text) return fail("bad_request", 400);
+      if (!id || !text || MARK.test(text)) return fail("bad_request", 400);
       const msg = await env.DB.prepare("SELECT user_id, room_id, body, created_at, deleted_at FROM chat_messages WHERE id=?").bind(id).first();
       if (!msg || msg.deleted_at) return fail("not_found", 404);
       if (!(await roomOk(env, user, msg.room_id))) return fail("forbidden", 403);
-      if (msg.user_id !== user.id || now - msg.created_at > 48 * 3600000) return fail("forbidden", 403);
+      if (msg.user_id !== user.id || now - msg.created_at > 48 * 3600000 || headOf(msg.body).includes(FW)) return fail("forbidden", 403);
       const mute = await env.DB.prepare("SELECT until_at FROM chat_mutes WHERE user_id=?").bind(user.id).first();
       if (mute && mute.until_at > now) return fail("muted", 403);
       const body = headOf(msg.body) + text;

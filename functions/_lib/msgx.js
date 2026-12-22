@@ -1,19 +1,20 @@
 // functions/_lib/msgx.js — صور الرسائل والتفاعلات والتثبيت، للدردشة الجماعية (room) والخاصة (dm).
 //   POST /api/msgx/photo?w=&h=   جسم الطلب = الصورة نفسها (JPEG/PNG/WebP حتى 500 كيلوبايت؛ المتصفح يصغّرها). يعيد id يُرسل في send كحقل photo
-//   GET  /api/msgx/photo/<id>    لأعضاء المحادثة فقط (وللمشرف إن أُبلغ عنها)
+//   POST /api/msgx/voice?d=&w=   رسالة صوتية حتى 500 كيلوبايت (نحو دقيقتين): d المدة بالثواني، وw شكل الموجة (حتى 48 حرفاً 0-9a-v). يعيد id يُرسل كحقل media
+//   GET  /api/msgx/photo/<id>    الصورة أو الصوت (مع Range)، لأعضاء المحادثة فقط (وللمشرف إن أُبلغ عنها)
 //   POST /api/msgx/react {kind, id, emoji}   تفاعل واحد لكل حساب؛ emoji فارغ أو نفسه = إزالة
 //   POST /api/msgx/pin {kind, id, on}        الغرفة: المشرف وممثل كورسها. الخاص: أي من الطرفين. رسالة مثبتة واحدة
-// الحدود: 30 صورة يومياً لكل حساب و200 ميغا لكل المنصة (D1 المجانية 500 ميغا).
+// الحدود: 30 صورة و60 رسالة صوتية يومياً لكل حساب و200 ميغا لكل المنصة (D1 المجانية 500 ميغا).
 import { currentUser } from "./auth.js";
 import { roomOk } from "./chat.js";
-import { bump, roomScope, dmScope } from "./msgcore.js";
+import { bump, roomScope, dmScope, mediaRoom, newId } from "./msgcore.js";
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
 });
 const fail = (error, status) => json({ ok: false, error }, status);
 const idOf = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
-const MAX_PHOTO = 500 * 1024, PER_DAY = 30, TOTAL = 200 * 1024 * 1024;
+const MAX_FILE = 500 * 1024;
 export const REACTIONS = ["👍", "❤️", "😂", "🔥", "👏", "😮", "😢", "🙏"];
 
 function sniff(b) {
@@ -22,12 +23,19 @@ function sniff(b) {
   if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
   return null;
 }
+/* الصوت كما يسجّله المتصفح: MP4 (سفاري وكروم الحديث) أو WebM أو Ogg */
+function sniffAudio(b) {
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return "audio/mp4";
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "audio/webm";
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return "audio/ogg";
+  return null;
+}
 function toB64(bytes) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
 function fromB64(s) { const bin = atob(s), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
 
 export async function handleMsgx(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/msgx\/(?:(photo|react|pin)|photo\/([0-9a-f]{32}))$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/msgx\/(?:(photo|voice|react|pin)|photo\/([0-9a-f]{32}))$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (!env.DB) return fail("not_configured", 503);
   const now = (opts.now || Date.now)();
@@ -48,7 +56,14 @@ export async function handleMsgx(req, env, opts = {}) {
       if (!ok) return fail("not_found", 404); // لا يُكشف وجودها
       const c = (await db.prepare("SELECT data FROM msg_media_chunks WHERE media_id=? ORDER BY seq").bind(m[2]).all()).results || [];
       if (!c.length) return fail("not_found", 404);
-      return new Response(fromB64(c[0].data), { headers: { "content-type": x.mime, "cache-control": "private, max-age=604800, immutable", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
+      const bytes = fromB64(c[0].data), headers = { "content-type": x.mime, "cache-control": "private, max-age=604800, immutable", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'", "accept-ranges": "bytes" };
+      const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || ""); // سفاري لا يشغّل الصوت بلا Range
+      if (rg && (rg[1] || rg[2])) {
+        const from = rg[1] ? Number(rg[1]) : Math.max(0, bytes.length - Number(rg[2])), to = rg[1] && rg[2] ? Math.min(Number(rg[2]), bytes.length - 1) : bytes.length - 1;
+        if (from > to) return new Response(null, { status: 416, headers: { "content-range": "bytes */" + bytes.length } });
+        return new Response(bytes.slice(from, to + 1), { status: 206, headers: { ...headers, "content-range": `bytes ${from}-${to}/${bytes.length}` } });
+      }
+      return new Response(bytes, { headers });
     }
 
     if (req.method !== "POST") return fail("not_found", 404);
@@ -57,23 +72,27 @@ export async function handleMsgx(req, env, opts = {}) {
     const mute = await db.prepare("SELECT until_at FROM chat_mutes WHERE user_id=?").bind(me.id).first();
     if (mute && mute.until_at > now) return fail("muted", 403);
 
-    if (m[1] === "photo") {
-      if (Number(req.headers.get("content-length")) > MAX_PHOTO) return fail("too_big", 413);
+    if (m[1] === "photo" || m[1] === "voice") {
+      const voice = m[1] === "voice";
+      if (Number(req.headers.get("content-length")) > MAX_FILE) return fail("too_big", 413);
       const bytes = new Uint8Array(await req.arrayBuffer());
-      if (bytes.length > MAX_PHOTO) return fail("too_big", 413);
-      const mime = bytes.length > 32 ? sniff(bytes) : null;
-      if (!mime) return fail("bad_image", 400);
+      if (bytes.length > MAX_FILE) return fail("too_big", 413);
+      const mime = bytes.length > 32 ? (voice ? sniffAudio : sniff)(bytes) : null;
+      if (!mime) return fail(voice ? "bad_audio" : "bad_image", 400);
       const dim = (k) => Math.min(Math.max(Math.round(Number(url.searchParams.get(k))) || 1, 1), 4096);
-      // صور رُفعت ولم تُرسل خلال ساعة: تُحذف
+      // ما رُفع ولم يُرسل خلال ساعة: يُحذف
       const stale = "SELECT id FROM msg_media WHERE scope_kind IS NULL AND created_at<?";
       await db.prepare("DELETE FROM msg_media_chunks WHERE media_id IN (" + stale + ")").bind(now - 3600000).run();
       await db.prepare("DELETE FROM msg_media WHERE scope_kind IS NULL AND created_at<?").bind(now - 3600000).run();
-      const mine = await db.prepare("SELECT COUNT(*) AS n FROM msg_media WHERE owner_id=? AND created_at>?").bind(me.id, now - 86400000).first();
-      if (mine.n >= PER_DAY) return fail("photo_limit", 429);
-      const all = await db.prepare("SELECT COALESCE(SUM(size),0) AS n FROM msg_media").first();
-      if (all.n + bytes.length > TOTAL) return fail("storage_full", 507);
-      const id = [...crypto.getRandomValues(new Uint8Array(16))].map((v) => v.toString(16).padStart(2, "0")).join("");
+      const full = await mediaRoom(env, me.id, m[1], bytes.length, now);
+      if (full) return fail(full, full === "storage_full" ? 507 : 429);
+      const id = newId();
       await db.prepare("INSERT INTO msg_media_chunks(media_id,seq,owner_id,data) VALUES(?,0,?,?)").bind(id, me.id, toB64(bytes)).run();
+      if (voice) {
+        const d = Math.min(Math.max(Math.round(Number(url.searchParams.get("d"))) || 1, 1), 300), w = String(url.searchParams.get("w") || "").replace(/[^0-9a-v]/g, "").slice(0, 48);
+        await db.prepare("INSERT INTO msg_media(id,owner_id,kind,name,mime,size,dur,created_at) VALUES(?,?,'voice',?,?,?,?,?)").bind(id, me.id, w, mime, bytes.length, d, now).run();
+        return json({ ok: true, id, d, w }, 201);
+      }
       await db.prepare("INSERT INTO msg_media(id,owner_id,kind,name,mime,size,w,h,created_at) VALUES(?,?,'photo','',?,?,?,?,?)").bind(id, me.id, mime, bytes.length, dim("w"), dim("h"), now).run();
       return json({ ok: true, id, w: dim("w"), h: dim("h") }, 201);
     }

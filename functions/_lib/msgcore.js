@@ -1,10 +1,10 @@
-// functions/_lib/msgcore.js — أدوات مشتركة للدردشة والرسائل الخاصة: عدّاد التغيير، الصور، التفاعلات، التثبيت.
+// functions/_lib/msgcore.js — أدوات مشتركة للدردشة والرسائل الخاصة: عدّاد التغيير، الوسائط، إعادة التوجيه، البحث، التفاعلات، التثبيت.
 // kind: 'room' | 'dm'. ref للغرفة = رقمها، وللخاص = "<أصغر>-<أكبر>". كل قراءة هنا تتحمّل غياب الجدول (تعيد فراغاً).
 export const roomScope = (roomId) => "room:" + roomId;
 export const pairRef = (a, b) => { const x = Number(a), y = Number(b); return x < y ? x + "-" + y : y + "-" + x; };
 export const dmScope = (a, b) => "dm:" + pairRef(a, b);
 export const userScope = (id) => "u:" + id;
-export const IMG = "[[img]]";
+export const IMG = "[[img]]", ATT = "[[att]]", RE = "[[re]]";
 
 /* يزيد إصدار النطاقات بعد أي تغيير (إرسال/تعديل/حذف/قراءة خاصة/تفاعل/تثبيت) فتستيقظ الأجهزة المنتظرة في /api/msg/wait. لا يرمي */
 export async function bump(env, ...scopes) {
@@ -17,17 +17,95 @@ export async function stopTyping(env, scope, userId) {
   try { await env.DB.prepare("DELETE FROM msg_typing WHERE scope=? AND user_id=?").bind(scope, userId).run(); } catch { /* لا شيء */ }
 }
 
-/* ربط صورة رفعها المرسل ولم تُرسل بعد بهذه المحادثة. يعيد سطر [[img]] أو null */
-export async function claimPhoto(env, id, ownerId, kind, ref) {
+/* ---------- سطور الرسالة الخاصة ----------
+   أول الرسالة قد يحمل سطوراً يكتبها الخادم وحده: رد [[re]]، إعادة توجيه [[fw]]، مرفق [[att]]، صورة [[img]]، صوت [[voice]]. ثم نص الطالب.
+   MARK يمنع نص الطالب نفسه من أن يبدأ بسطر منها (انتحال اقتباس أو ملف). */
+export const VOICE = "[[voice]]", FW = "[[fw]]";
+export const MARK = /^\[\[(re|fw|att|img|voice)\]\]/;
+export function split(body) {
+  let t = String(body || ""), head = "";
+  const out = {};
+  for (let m = MARK.exec(t); m; m = MARK.exec(t)) {
+    const nl = t.indexOf("\n"), line = nl < 0 ? t : t.slice(0, nl);
+    try { out[m[1]] = JSON.parse(line.slice(m[0].length)); } catch { /* سطر تالف */ }
+    head += line + "\n"; t = nl < 0 ? "" : t.slice(nl + 1);
+  }
+  return { ...out, head, text: t };
+}
+/* نص الرسالة للمعاينة والاقتباس والإشعار */
+export function plain(body) {
+  const p = split(body);
+  if (p.voice) return "🎤 " + (p.text || "رسالة صوتية");
+  if (p.img) return "📷 " + (p.text || "صورة");
+  return p.text || (p.att ? String(p.att.title || "") : "");
+}
+export const headOf = (body) => split(body).head;
+
+const mediaLine = (m) => (m.kind === "voice" ? VOICE + JSON.stringify({ id: m.id, d: m.dur, w: m.name }) : IMG + JSON.stringify({ id: m.id, w: m.w, h: m.h }));
+/* ربط ملف (صورة أو صوت) رفعه المرسل ولم يُرسل بعد بهذه المحادثة. يعيد سطره أو null */
+export async function claimMedia(env, id, ownerId, kind, ref) {
   if (!/^[0-9a-f]{32}$/.test(String(id || ""))) return null;
   try {
     const r = await env.DB.prepare("UPDATE msg_media SET scope_kind=?, scope_ref=? WHERE id=? AND owner_id=? AND scope_kind IS NULL").bind(kind, String(ref), id, ownerId).run();
     if (!r.meta || r.meta.changes !== 1) return null;
-    const m = await env.DB.prepare("SELECT id, w, h FROM msg_media WHERE id=?").bind(id).first();
-    return IMG + JSON.stringify({ id: m.id, w: m.w, h: m.h });
+    return mediaLine(await env.DB.prepare("SELECT id, kind, name, w, h, dur FROM msg_media WHERE id=?").bind(id).first());
   } catch { return null; }
 }
-export const photoIdOf = (body) => { const m = /(?:^|\n)\[\[img\]\]\{"id":"([0-9a-f]{32})"/.exec(String(body || "")); return m ? m[1] : null; };
+export const TOTAL_MEDIA = 200 * 1024 * 1024; // كل وسائط الرسائل (D1 المجانية 500 ميغا)
+export const PER_DAY = { photo: 30, voice: 60 };
+export const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((v) => v.toString(16).padStart(2, "0")).join("");
+/* هل يتسع لملف جديد؟ رمز الخطأ أو null */
+export async function mediaRoom(env, ownerId, kind, size, now) {
+  const mine = await env.DB.prepare("SELECT COUNT(*) AS n FROM msg_media WHERE owner_id=? AND kind=? AND created_at>?").bind(ownerId, kind, now - 86400000).first();
+  if (mine.n >= PER_DAY[kind]) return kind + "_limit";
+  const all = await env.DB.prepare("SELECT COALESCE(SUM(size),0) AS n FROM msg_media").first();
+  return all.n + size > TOTAL_MEDIA ? "storage_full" : null;
+}
+
+/* إعادة التوجيه: يبني نص الرسالة الجديدة من رسالة يستطيع الطالب قراءتها. to = {kind, ref}.
+   رسالة الغرفة تحمل اسم كاتبها؛ والرسالة الخاصة تُوسم «مُعاد توجيهها» بلا اسم (لا نكشف من كتبها). الاقتباس لا ينتقل.
+   الصورة أو الصوت تُنسخ نسخة مستقلة، فحذف الأصل لا يكسرها ولا يوسّع من يراه. يعيد {body} أو {error, status} */
+export async function forwardBody(env, me, fwd, to, roomOk, origin, now) {
+  const id = Number(fwd && fwd.id), room = fwd && fwd.kind === "room", none = { error: "not_found", status: 404 };
+  if (!Number.isSafeInteger(id) || id <= 0 || (!room && fwd.kind !== "dm")) return { error: "bad_request", status: 400 };
+  const src = await env.DB.prepare(room ? "SELECT room_id, user_name, body, deleted_at FROM chat_messages WHERE id=?" : "SELECT a_id, b_id, body, deleted_at FROM dm_messages WHERE id=?").bind(id).first();
+  if (!src || src.deleted_at) return none;
+  if (room ? !(await roomOk(env, me, src.room_id)) : src.a_id !== me.id && src.b_id !== me.id) return none;
+  const p = split(src.body);
+  let body = FW + JSON.stringify({ n: p.fw ? String(p.fw.n || "") : room ? src.user_name : "" }), text = p.text;
+  if (p.att) {
+    if (to.kind === "room") body += "\n" + ATT + JSON.stringify(p.att);
+    else text = "📎 " + p.att.title + "\n" + origin + "/" + String(p.att.href).replace(/^\/+/, "") + (text ? "\n" + text : ""); // الخاص بلا بطاقات: عنوان ورابط
+  }
+  const mid = (p.img || p.voice || {}).id;
+  if (mid) {
+    const m = await env.DB.prepare("SELECT id, kind, name, mime, size, w, h, dur FROM msg_media WHERE id=?").bind(mid).first();
+    if (!m) return none;
+    const full = await mediaRoom(env, me.id, m.kind, m.size, now);
+    if (full) return { error: full, status: full === "storage_full" ? 507 : 429 };
+    const nid = newId();
+    await env.DB.prepare("INSERT INTO msg_media_chunks(media_id,seq,owner_id,data) SELECT ?,seq,?,data FROM msg_media_chunks WHERE media_id=?").bind(nid, me.id, mid).run();
+    await env.DB.prepare("INSERT INTO msg_media(id,owner_id,kind,name,mime,size,w,h,dur,created_at,scope_kind,scope_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(nid, me.id, m.kind, m.name, m.mime, m.size, m.w, m.h, m.dur, now, to.kind, String(to.ref)).run();
+    body += "\n" + mediaLine({ ...m, id: nid });
+  }
+  if (text) body += "\n" + text;
+  return { body };
+}
+
+/* ---------- البحث ---------- يتجاهل الحركات والهمزات وة/ه وى/ي وحالة الأحرف اللاتينية */
+export const norm = (s) => String(s || "").toLowerCase().replace(/[\u064b-\u065f\u0670\u0640\u200c]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى|ی/g, "ي").replace(/ة/g, "ه").replace(/ک/g, "ك").replace(/\s+/g, " ").trim();
+export function searchRows(rows, q, max = 40) {
+  const out = [];
+  for (const r of rows) {
+    const t = plain(r.body).replace(/\s+/g, " "), i = norm(t).indexOf(q);
+    if (i < 0) continue;
+    out.push({ id: r.id, by: r.by, n: r.n, at: r.created_at, t: (i > 50 ? "…" + t.slice(i - 30, i + 90) : t.slice(0, 120)) });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+/* من سطور الخادم فقط، لا من نص الطالب (وإلا حذفت رسالةٌ مزوّرة ملفَ غيره) */
+export const mediaIdOf = (body) => { const p = split(body), id = (p.img || p.voice || {}).id; return /^[0-9a-f]{32}$/.test(id || "") ? id : null; };
 export async function dropPhoto(env, id) {
   if (!id) return;
   try {
@@ -41,7 +119,7 @@ export async function purgeMessage(env, kind, msgId, scope, body, keepPhoto) {
     await env.DB.prepare("DELETE FROM msg_reactions WHERE scope_kind=? AND msg_id=?").bind(kind, msgId).run();
     await env.DB.prepare("DELETE FROM msg_pins WHERE scope=? AND msg_id=?").bind(scope, msgId).run();
   } catch { /* لا شيء */ }
-  if (!keepPhoto) await dropPhoto(env, photoIdOf(body));
+  if (!keepPhoto) await dropPhoto(env, mediaIdOf(body));
 }
 
 /* تفاعلات الرسائل ذات الأرقام [from..to] في محادثة: { رقم: [[إيموجي، العدد، هل أنا منهم]] } */

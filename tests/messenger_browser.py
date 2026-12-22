@@ -20,7 +20,7 @@ def until(f, s=6):
 try:
     time.sleep(1.5)
     with sync_playwright() as p:
-        br = p.chromium.launch(executable_path="/opt/pw-browsers/chromium")
+        br = p.chromium.launch(executable_path="/opt/pw-browsers/chromium", args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"])
         def user(email, name, vp, touch=False):
             c = br.new_context(viewport=vp, has_touch=touch, device_scale_factor=1)
             c.add_init_script("try{localStorage.setItem('ms.sem','3');localStorage.setItem('ms.authed','true');localStorage.setItem('ms.nav','{}')}catch(e){}")
@@ -35,7 +35,7 @@ try:
         cb, b, idb = user("b@x.com", "Omar Hassan", {"width": 390, "height": 780}, True)
         if PART == "dm":
             a.goto(B + f"dm.html?u={idb}"); b.goto(B + f"dm.html?u={ida}")
-            a.wait_for_selector("#send"); time.sleep(1.5)
+            a.wait_for_selector("#msg"); time.sleep(1.5)
             a.fill("#msg", "هل نزلت محاضرة الفسلجة؟"); a.keyboard.press("Enter")
             d = until(lambda: b.locator(".dm-msg").count() == 1); ok(d is not None and d < 3, f"الخاص: وصلت خلال {d} ث")
             d = until(lambda: a.locator(".dm-tick.is-seen").count() >= 1); ok(d is not None and d < 4, f"✓✓ خلال {d} ث")
@@ -86,6 +86,43 @@ try:
             if OUT: a.screenshot(path=OUT / "mx_chat_a.png"); b.screenshot(path=OUT / "mx_chat_b.png")
             a.locator(".chat-msg.is-photo .chat-bubble").click(button="right", position={"x": 8, "y": 8}); a.click(".chat-ctx-row[data-ico=delete]")
             ok(until(lambda: b.locator(".mx-photo").count() == 0) is not None, "حذف المشرف للصورة يصل فوراً")
+        # ===== الصوت، إعادة التوجيه، البحث (الصفحتان) =====
+        M, G = (".dm-msg", "#sheet") if PART == "dm" else (".chat-msg", "#sheet")
+        MENU = ".dm-ctx-item" if PART == "dm" else ".chat-ctx-row"; PG = "dm.html?u=" if PART == "dm" else "chat.html"
+        if PART == "dm": b.goto(B + f"dm.html?u={ida}"); b.wait_for_selector(M)
+        ok(b.is_visible("#micBtn") and not b.is_visible("#send"), "الميكروفون بدل الإرسال حين يكون الحقل فارغاً")
+        b.fill("#msg", "أ"); ok(b.is_visible("#send") and not b.is_visible("#micBtn"), "والإرسال عند الكتابة"); b.fill("#msg", "")
+        b.tap("#micBtn"); b.wait_for_selector(".mx-rec"); time.sleep(.5); b.tap(".mx-rec-x"); time.sleep(.4)
+        ok(b.locator(".mx-rec").count() == 0 and b.locator(".mx-voice").count() == 0, "إلغاء التسجيل لا يرسل شيئاً")
+        b.tap("#micBtn"); b.wait_for_selector(".mx-rec"); time.sleep(2.6)
+        if OUT: b.screenshot(path=OUT / f"vf_{PART}_rec.png")
+        b.tap(".mx-rec-go")
+        ok(until(lambda: a.locator(".mx-voice").count() == 1, 8) is not None, "التسجيل وصل للطرف"); time.sleep(1.2)
+        ok(b.locator(".mx-voice").count() == 1, "بلا تكرار عند المرسل")
+        a.locator(".mx-v-b").click()
+        ok(until(lambda: a.locator(".mx-voice.is-play").count() == 1 and a.locator(".mx-v-l.is-top").evaluate("e => parseFloat(getComputedStyle(e).getPropertyValue('--p'))") > 5) is not None, "يعمل التشغيل ويتقدم")
+        ok(until(lambda: a.locator(".mx-voice.is-on").count() == 0, 6) is not None and a.locator(".mx-voice.is-bad").count() == 0, "ينتهي ويعود إلى أوله")
+        # إعادة التوجيه من القائمة
+        def menu(pg, ico): pg.locator(M).last.locator(".dm-bub, .chat-bubble").click(button="right", position={"x": 6, "y": 6}); pg.click(f"{MENU}[data-ico={ico}]")
+        n0 = a.locator(M).count(); menu(a, "forward"); a.wait_for_selector(".mx-sheet-row"); ok(a.locator(".mx-sheet-row").count() >= 1, "قائمة الوجهات")
+        if OUT: a.screenshot(path=OUT / f"vf_{PART}_fwd_a.png")
+        time.sleep(1.3)
+        if PART == "dm": a.locator(".mx-sheet-row", has_text="Omar").click()
+        else: a.locator(".mx-sheet-row", has_text=a.inner_text("#roomTitle")).first.click()
+        ok(until(lambda: a.locator(".mx-sheet").count() == 0 and a.locator(M).count() == n0 + 1) is not None, "أُعيد التوجيه وظهر"); ok(until(lambda: b.locator(".mx-fw").count() == 1 and b.locator(".mx-voice").count() == 2) is not None, "ووصل بعلامة «مُعاد توجيهها»")
+        # البحث والقفز إلى رسالة أقدم من المحمَّل
+        time.sleep(1.3); a.evaluate("""async (o) => { for (let i = 0; i < 4; i++) { await fetch('api/' + o.k + '/send', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({ ...o.t, body: i ? 'رسالة ' + i : 'أين ملف الكيمياء الحياتيّة؟' }) }); await new Promise(r => setTimeout(r, 1300)); } }""", {"k": "dm" if PART == "dm" else "chat", "t": {"peer": idb} if PART == "dm" else {"room": int(a.evaluate("document.querySelector('#rooms [aria-selected=true]')?.dataset.id || 3"))}})
+        b.tap("#findBtn"); b.fill("#findBar input", "الكيمياء الحياتيه")
+        ok(until(lambda: b.locator(".mx-find-b").count() == 1) is not None, "البحث يجد الرسالة")
+        if OUT: b.screenshot(path=OUT / f"vf_{PART}_find.png")
+        b.tap(".mx-find-b"); ok(until(lambda: b.locator(M + ".flash").count() == 1, 3) is not None, "وينتقل إليها")
+        b.fill("#findBar input", "zzz"); ok(until(lambda: "لا نتائج" in b.inner_text(".mx-find-res")) is not None, "لا نتائج"); b.tap(".mx-find-x"); ok(not b.is_visible("#findBar"), "إغلاق البحث")
+        if OUT:
+            b.locator("#log").evaluate("e => e.scrollTop = e.scrollHeight"); b.locator(".mx-voice").first.scroll_into_view_if_needed(); b.screenshot(path=OUT / f"vf_{PART}_b.png")
+            for w in (320, 390):
+                b.set_viewport_size({"width": w, "height": 700}); time.sleep(.4); ok(b.evaluate("document.documentElement.scrollWidth <= innerWidth") and b.evaluate("(() => { const p = document.querySelector('.chat-top, .dm-head'); return p.scrollWidth <= p.clientWidth + 1 })()"), f"العرض {w}")
+                b.screenshot(path=OUT / f"vf_{PART}_{w}.png")
+            b.evaluate("document.documentElement.dataset.theme='dark'"); time.sleep(.3); b.screenshot(path=OUT / f"vf_{PART}_dark.png"); a.screenshot(path=OUT / f"vf_{PART}_a.png")
         ok(not errs, "بلا أخطاء جافاسكربت " + "; ".join(errs[:3]))
         br.close()
 finally:

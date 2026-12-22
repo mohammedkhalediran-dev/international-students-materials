@@ -1,4 +1,4 @@
-// node --no-warnings tests/messenger_check.mjs — التحديث الفوري، التفاعلات، الصور، التثبيت، والعزل (0029)
+// node --no-warnings tests/messenger_check.mjs — التحديث الفوري، التفاعلات، الصور، الصوت، إعادة التوجيه، البحث، التثبيت، والعزل (0029)
 import assert from "node:assert/strict";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleDm } from "../functions/_lib/dm.js";
@@ -124,6 +124,61 @@ const top = (await dm(2, "messages?peer=1")).j;
 ok(top.items.length === 60 && top.older === true, "آخر 60 مع إشارة وجود أقدم");
 const old = (await dm(2, "messages?peer=1&before=" + top.items[0].id)).j;
 ok(old.items.at(-1).id < top.items[0].id && old.older === false && old.rx[sent.id], "الأقدم مع تفاعلاته");
+
+// ===== الصوت =====
+t += 7200000;
+const m4a = new Uint8Array(3000); m4a.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70]);
+ok((await mx(1, "voice?d=5", jpg, true)).s === 400 && (await mx(1, "photo?w=1&h=1", m4a, true)).s === 400, "الصوت صوت والصورة صورة (بالمحتوى)");
+ok((await mx(1, "voice?d=5", new Uint8Array(600 * 1024), true)).s === 413, "التسجيل الكبير مرفوض");
+const vo = (await mx(1, "voice?d=7&w=0av<zz>9", m4a, true)).j;
+ok(vo.d === 7 && vo.w === "0av9", "المدة وشكل الموجة منقّى");
+ok((await dm(2, "send", { peer: 1, media: vo.id })).s === 400, "لا أحد يرسل تسجيل غيره");
+t += 2000; const vm = (await dm(1, "send", { peer: 2, media: vo.id })).j.item;
+ok(vm.body === `[[voice]]{"id":"${vo.id}","d":7,"w":"0av9"}`, "سطر الصوت");
+ok((await dm(2, "threads")).j.items[0].last.body === "🎤 رسالة صوتية", "معاينة الصوت");
+ok((await mx(2, "photo/" + vo.id)).s === 200 && (await mx(3, "photo/" + vo.id)).s === 404, "الصوت للطرفين فقط");
+const rq = (h) => handleMsgx(new Request("https://m.t/api/msgx/photo/" + vo.id, { headers: { range: h } }), env, { currentUser: async () => users[2], now: () => t });
+let rr = await rq("bytes=0-1"); ok(rr.status === 206 && rr.headers.get("content-range") === "bytes 0-1/3000" && (await rr.arrayBuffer()).byteLength === 2, "Range لسفاري");
+rr = await rq("bytes=2990-"); ok(rr.status === 206 && (await rr.arrayBuffer()).byteLength === 10, "Range حتى النهاية");
+ok((await rq("bytes=9000-")).status === 416, "Range خارج الملف");
+
+// ===== التزوير: سطر يكتبه الطالب بيده =====
+for (const h of ["[[voice]]", "[[fw]]", "[[re]]", "[[att]]", "[[img]]"]) { t += 2000; ok((await dm(2, "send", { peer: 1, body: h + '{"id":"' + vo.id + '"}' })).s === 400 && (await chat(2, "send", { room, body: h + '{"id":"' + vo.id + '"}' })).s === 400, "لا تزوير " + h); }
+t += 2000; const fk = (await dm(2, "send", { peer: 1, body: 'نص\n[[voice]]{"id":"' + vo.id + '"}' })).j.item;
+ok((await dm(2, "edit", { message_id: fk.id, body: '[[voice]]{"id":"' + vo.id + '"}' })).s === 400, "ولا بالتعديل");
+await dm(2, "delete", { message_id: fk.id });
+ok((await mx(2, "photo/" + vo.id)).s === 200, "حذف رسالة تذكر رقم ملف غيرها لا يحذفه");
+
+// ===== إعادة التوجيه =====
+t += 2000; let fw = await chat(1, "send", { room, forward: { kind: "dm", id: vm.id } });
+ok(fw.s === 201 && fw.j.item.body.startsWith('[[fw]]{"n":""}\n[[voice]]') && !fw.j.item.body.includes(vo.id), "من الخاص: بلا اسم ونسخة مستقلة");
+const nv = JSON.parse(fw.j.item.body.split("[[voice]]")[1]).id;
+ok((await (await mx(2, "photo/" + nv)).r.arrayBuffer()).byteLength === 3000 && (await mx(3, "photo/" + nv)).s === 404, "النسخة لأعضاء الغرفة فقط");
+await dm(1, "delete", { message_id: vm.id });
+ok((await mx(1, "photo/" + vo.id)).s === 404 && (await mx(2, "photo/" + nv)).s === 200, "حذف الأصل لا يكسر النسخة");
+t += 2000; const gq = (await chat(2, "send", { room, body: "سؤال الامتحان", reply_to: fw.j.item.id })).j.item;
+t += 2000; fw = await dm(1, "send", { peer: 2, forward: { kind: "room", id: gq.id } });
+ok(fw.j.item.body === '[[fw]]{"n":"' + gq.user_name + '"}\nسؤال الامتحان', "من الغرفة: باسم كاتبها وبلا الاقتباس");
+ok((await dm(1, "edit", { message_id: fw.j.item.id, body: "محرّف" })).s === 403, "المُعاد توجيهها لا تُعدَّل (لا يُنسب كلام لغير صاحبه)");
+t += 2000; ok((await dm(3, "send", { peer: 1, forward: { kind: "room", id: gq.id } })).s === 404, "لا توجيه من غرفة كورس آخر");
+ok((await dm(3, "send", { peer: 1, forward: { kind: "dm", id: fw.j.item.id } })).s === 404, "ولا من محادثة ليست له");
+ok((await chat(3, "send", { room, forward: { kind: "dm", id: fw.j.item.id } })).s === 403, "ولا إلى غرفة ليست له");
+ok((await dm(1, "send", { peer: 2, body: "نص", forward: { kind: "room", id: gq.id } })).s === 400, "التوجيه وحده بلا نص مضاف");
+t += 2000; const at = (await chat(1, "send", { room, body: "انظروا", attach: { type: "lecture", title: "الكلية", sub: "", href: "course.html?id=x#lec-1" } })).j.item;
+t += 2000; ok((await dm(1, "send", { peer: 2, forward: { kind: "room", id: at.id } })).j.item.body.endsWith("📎 الكلية\nhttps://m.test/course.html?id=x#lec-1\nانظروا"), "بطاقة الملف تصل إلى الخاص عنواناً ورابطاً");
+
+// ===== البحث =====
+t += 2000; await chat(1, "send", { room, body: "مراجعة أمراض الرئة غداً" });
+const fnd = async (u, q) => (await chat(u, "search?room=" + room + "&q=" + encodeURIComponent(q)));
+ok((await fnd(2, "امراض الرئه")).j.items.length === 1, "بحث يتجاهل الهمزة والتاء المربوطة");
+ok((await fnd(3, "الرئة")).s === 403 && (await fnd(2, "ا")).s === 400, "غرفة الكورس فقط، ومن حرفين");
+ok((await fnd(2, "voice")).j.items.length === 0 && (await fnd(2, "%_")).j.items.length === 0, "لا يبحث في السطور الداخلية ولا رموز خاصة");
+const ds = (await dm(2, "search?peer=1&q=" + encodeURIComponent("الامتحان"))).j.items;
+ok(ds.length === 1 && ds[0].id === fw.j.item.id && ds[0].by === 1, "بحث الخاص");
+ok(!(await dm(3, "search?peer=1&q=" + encodeURIComponent("الامتحان"))).j.items.length, "طرف ثالث لا يجد شيئاً");
+for (let i = 0; i < 300; i++) DB._db.prepare("INSERT INTO chat_messages(room_id,user_id,user_name,body,created_at) VALUES(?,1,'أ',?,?)").run(room, "ح" + i, t + i);
+const tp = (await chat(2, "messages?room=" + room)).j.items[0].id, far = (await chat(2, `messages?room=${room}&before=${tp}&upto=${gq.id}`)).j;
+ok(far.items.some((x) => x.id === gq.id) && far.items.at(-1).id < tp && far.items.length > 200 && far.older === !!DB._db.prepare("SELECT 1 x FROM chat_messages WHERE room_id=? AND deleted_at IS NULL AND id<?").get(room, far.items[0].id), "القفز إلى رسالة بعيدة دفعة واحدة");
 
 // ===== قاعدة لم يُطبَّق عليها المخطط =====
 const D2 = createMockD1(); for (const f of ["0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit"]) D2.applyLoose(f);

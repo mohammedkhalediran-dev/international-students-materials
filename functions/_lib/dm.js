@@ -10,7 +10,8 @@
 import { usernameIds, usernamesOf } from "./username.js";
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
-import { bump, stopTyping, dmScope, userScope, pairRef, claimPhoto, purgeMessage, reactionsFor, pinFor, IMG } from "./msgcore.js";
+import { roomOk } from "./chat.js";
+import { bump, stopTyping, dmScope, userScope, pairRef, claimMedia, purgeMessage, reactionsFor, pinFor, plain, headOf, forwardBody, norm, searchRows, MARK, FW, RE } from "./msgcore.js";
 
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra }
@@ -28,14 +29,10 @@ const person = (r) => r && ({ id: r.id, name: short(r.name), role: r.role, av: r
 /* كورس الحساب من ms.sem (قيمة JSON مثل 3 أو "3") أو NULL */
 const SEM = "(SELECT CASE WHEN CAST(TRIM(d.v, '\"') AS INTEGER) BETWEEN 1 AND 3 THEN CAST(TRIM(d.v, '\"') AS INTEGER) END FROM user_data d WHERE d.user_id=u.id AND d.k='ms.sem')";
 const entry = (r) => ({ ...person(r), hasAvatar: !!r.av, sem: r.sem || null });
-const RE = "[[re]]";
-/* النص بلا سطر الرد (لمعاينة القائمة والإشعار والاقتباس) */
-const plain = (body) => { let t = String(body || ""), img = false; while (t.startsWith(RE) || t.startsWith(IMG)) { img = img || t.startsWith(IMG); const nl = t.indexOf("\n"); t = nl < 0 ? "" : t.slice(nl + 1); } return img ? ("📷 " + (t || "صورة")) : t; };
-const headOf = (body) => { let t = String(body || ""), head = ""; while (t.startsWith(RE) || t.startsWith(IMG)) { const nl = t.indexOf("\n"); if (nl < 0) return head + t + "\n"; head += t.slice(0, nl + 1); t = t.slice(nl + 1); } return head; };
 
 export async function handleDm(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports|edit)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports|edit|search)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.DM_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -71,10 +68,12 @@ export async function handleDm(req, env, opts = {}) {
         const after = Number(url.searchParams.get("after")) || 0, since = Number(url.searchParams.get("since")) || 0;
         const before = idOf(url.searchParams.get("before"));
         if (before) { // رسائل أقدم عند التمرير للأعلى
-          const old = (await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id<? AND deleted_at IS NULL ORDER BY id DESC LIMIT 51").bind(a, b, before).all()).results || [];
-          const page = old.slice(0, 50).reverse();
+          const upto = idOf(url.searchParams.get("upto")), max = upto ? 600 : 50; // upto: القفز إلى رسالة بعيدة دفعة واحدة
+          const old = (await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id<? AND id>=? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?").bind(a, b, before, upto ? Math.max(upto - 15, 1) : 0, max + 1).all()).results || [];
+          const page = old.slice(0, max).reverse();
+          const older = old.length > max || !!(upto && await db.prepare("SELECT 1 AS x FROM dm_messages WHERE a_id=? AND b_id=? AND id<? AND deleted_at IS NULL LIMIT 1").bind(a, b, page[0] ? page[0].id : before).first());
           for (const y of page) if (y.edited_at == null) delete y.edited_at;
-          return json({ ok: true, items: page, older: old.length > 50, rx: page.length ? await reactionsFor(env, "dm", "m.a_id=? AND m.b_id=?", [a, b], me.id, page[0].id, before - 1) : {} });
+          return json({ ok: true, items: page, older, rx: page.length ? await reactionsFor(env, "dm", "m.a_id=? AND m.b_id=?", [a, b], me.id, page[0].id, before - 1) : {} });
         }
         const items = ((await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at IS NULL ORDER BY id DESC LIMIT 60").bind(a, b, after).all()).results || []).reverse();
         // قراءة الطرفين (استعلام واحد، بلا كتابة): peerRead = ما رآه الطرف الآخر، myRead = ما رأيتُه
@@ -92,6 +91,12 @@ export async function handleDm(req, env, opts = {}) {
         const rx = await reactionsFor(env, "dm", "m.a_id=? AND m.b_id=?", [a, b], me.id, rxFrom, 9e15);
         const pin = await pinFor(env, "dm", dmScope(me.id, peer));
         return json({ ok: true, older: !after && items.length === 60, rx, rxFrom, pin: pin && { id: pin.id, t: clean(plain(pin.body).replace(/\s+/g, " "), 80) }, items: out, gone, edited, now: Date.now(), peer: person(p), blocked, me: me.id, peerRead, myRead, unread: (unreadRow && unreadRow.n) || 0 });
+      }
+      if (op === "search") { // داخل محادثتي مع peer فقط، في آخر 2000 رسالة
+        const peer = idOf(url.searchParams.get("peer")), q = norm(clean(url.searchParams.get("q"), 60));
+        if (!peer || peer === me.id || q.length < 2) return fail("bad_request", 400);
+        const rows = (await db.prepare("SELECT id, sender_id AS by, body, created_at FROM dm_messages WHERE a_id=? AND b_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 2000").bind(...pair(me.id, peer)).all()).results || [];
+        return json({ ok: true, items: searchRows(rows, q) });
       }
       if (op === "staff") {
         const rows = (await db.prepare(`SELECT ${PERSON} FROM users u LEFT JOIN user_avatars av ON av.user_id=u.id WHERE u.active=1 AND u.role IN ('admin','rep') AND u.id!=? ORDER BY CASE u.role WHEN 'admin' THEN 0 ELSE 1 END, u.id LIMIT 30`).bind(me.id).all()).results || [];
@@ -144,7 +149,8 @@ export async function handleDm(req, env, opts = {}) {
     if (op === "send") {
       const peer = idOf(b.peer);
       let body = clean(b.body, MAX_BODY);
-      if (!peer || peer === me.id || (!body && !b.photo) || body.startsWith(IMG)) return fail("bad_request", 400);
+      const media = b.media || b.photo, fwd = b.forward;
+      if (!peer || peer === me.id || (!body && !media && !fwd) || MARK.test(body) || (fwd && (body || media || b.reply_to))) return fail("bad_request", 400);
       const p = await getUser(peer);
       if (!p || !p.active) return fail("not_found", 404);
       const mute = await db.prepare("SELECT until_at FROM chat_mutes WHERE user_id=?").bind(me.id).first();
@@ -170,8 +176,13 @@ export async function handleDm(req, env, opts = {}) {
         const fresh = await db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM dm_messages WHERE sender_id=? AND created_at>? GROUP BY a_id, b_id)").bind(me.id, now - 86400000).first();
         if (fresh && fresh.n >= 15) return fail("slow_down", 429);
       }
-      if (b.photo) {
-        const line = await claimPhoto(env, b.photo, me.id, "dm", pairRef(me.id, peer));
+      if (fwd) {
+        const f = await forwardBody(env, me, fwd, { kind: "dm", ref: pairRef(me.id, peer) }, roomOk, url.origin, now);
+        if (f.error) return fail(f.error, f.status);
+        body = f.body;
+      }
+      if (media) {
+        const line = await claimMedia(env, media, me.id, "dm", pairRef(me.id, peer));
         if (!line) return fail("bad_request", 400);
         head += line + (body ? "\n" : "");
       }
@@ -203,10 +214,10 @@ export async function handleDm(req, env, opts = {}) {
     if (op === "edit") {
       // صاحب الرسالة فقط، خلال 48 ساعة؛ سطر الرد يبقى. يحدّث معاينة القائمة إن كانت آخر رسالة
       const id = idOf(b.message_id), text = clean(b.body, MAX_BODY);
-      if (!id || !text) return fail("bad_request", 400);
+      if (!id || !text || MARK.test(text)) return fail("bad_request", 400);
       const msg = await db.prepare("SELECT a_id, b_id, sender_id, body, created_at, deleted_at FROM dm_messages WHERE id=?").bind(id).first();
       if (!msg || msg.deleted_at) return fail("not_found", 404);
-      if (msg.sender_id !== me.id || now - msg.created_at > 48 * 3600000) return fail("forbidden", 403);
+      if (msg.sender_id !== me.id || now - msg.created_at > 48 * 3600000 || headOf(msg.body).includes(FW)) return fail("forbidden", 403);
       const body = headOf(msg.body) + text;
       if (body === msg.body) return json({ ok: true, item: { id, body, edited_at: null } });
       await db.prepare("UPDATE dm_messages SET body=?, edited_at=? WHERE id=?").bind(body, now, id).run();

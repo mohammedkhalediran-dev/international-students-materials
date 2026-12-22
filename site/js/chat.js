@@ -161,12 +161,14 @@
     if (!mine) { var nm = el("strong", "chat-name", m.user_name); nm.setAttribute("data-i18n-skip", ""); bub.appendChild(nm); }
     var parsed = parseAtt(m.body);
     it.parsed = parsed;
+    if (parsed.fw) bub.appendChild(MsgX.fwBox(parsed.fw));
     if (parsed.re) bub.appendChild(quoteBox(parsed.re));
     if (parsed.att) bub.appendChild(attCard(parsed.att));
     if (parsed.img) { bub.appendChild(MsgX.photoBox(parsed.img)); box.classList.add("is-photo"); if (!parsed.text) box.classList.add("is-bare"); }
+    if (parsed.voice) { bub.appendChild(MsgX.voiceBox(parsed.voice)); box.classList.add("is-voice"); if (!parsed.text) box.classList.add("is-bare"); }
     var body = el("p", "chat-body"); body.setAttribute("dir", "auto"); body.setAttribute("data-i18n-skip", "");
     appendRich(body, parsed.text);
-    var big = !parsed.re && !parsed.att && !parsed.img && emojiOnly(parsed.text);
+    var big = !parsed.re && !parsed.att && !parsed.img && !parsed.voice && !parsed.fw && emojiOnly(parsed.text);
     if (big) box.classList.add("is-emoji");
     var meta = el("span", "chat-meta");
     if (m.edited_at) meta.appendChild(el("span", "chat-edited", "مُعدَّلة"));
@@ -222,7 +224,8 @@
     row("رد", function () { startReply({ id: it.id, n: it.m.user_name, t: replyText(it.parsed) }); }, false, "reply");
     var txt = it.parsed.text || (it.parsed.att && it.parsed.att.title) || "";
     if (txt) row("نسخ الرسالة", function () { copyText(txt); }, false, "copy");
-    if (mine && Date.now() - it.m.created_at < 48 * 3600000 && it.parsed.text) row("تعديل", function () { startEdit(it); }, false, "edit");
+    row("إعادة توجيه", function () { MsgX.forward({ kind: "room", id: it.id }, function (to) { if (to.room && to.id === room) poll(); }); }, false, "forward");
+    if (mine && Date.now() - it.m.created_at < 48 * 3600000 && it.parsed.text && !it.parsed.fw) row("تعديل", function () { startEdit(it); }, false, "edit");
     if (mod) { var isPin = !!pinned && pinned.id === it.id; row(isPin ? "إلغاء التثبيت" : "تثبيت", function () { setPin(it.id, !isPin); }, false, "pin"); }
     if (mine || (me && me.mod)) row("شوهدت بواسطة", function () { showSeenBy(it); }, false, "seen");
     if (!mine) row("رسالة خاصة", function () { location.href = "dm.html?u=" + it.m.user_id; }, false, "dm");
@@ -353,23 +356,7 @@
   var ATT = "[[att]]";
   var RE = "[[re]]";
   var HREF_OK = /^(?!\/\/)[\w\-.\/?=&#%]+$/;
-  function parseAtt(body) {
-    var t = String(body || ""), out = { text: "" };
-    for (;;) {
-      var key = t.indexOf(ATT) === 0 ? ATT : t.indexOf(RE) === 0 ? RE : t.indexOf(MsgX.IMG) === 0 ? MsgX.IMG : null;
-      if (!key) break;
-      var nl = t.indexOf("\n"), line = nl < 0 ? t.slice(key.length) : t.slice(key.length, nl);
-      if (key === MsgX.IMG) out.img = MsgX.parseImg(line);
-      else try {
-        var o = JSON.parse(line);
-        if (key === ATT && o && HREF_OK.test(o.href || "")) out.att = o;
-        if (key === RE && o && o.id) out.re = o;
-      } catch (e) { /* سطر تالف: يُتجاهل */ }
-      t = nl < 0 ? "" : t.slice(nl + 1);
-    }
-    out.text = t;
-    return out;
-  }
+  function parseAtt(body) { var p = MsgX.parts(body); if (p.att && !HREF_OK.test(p.att.href || "")) delete p.att; if (p.re && !p.re.id) delete p.re; return p; }
   var ATT_ICO = { lecture: "book", announcement: "bell", tomorrow: "calendar", week: "calendar" };
   var ATT_LBL = { lecture: "ملف محاضرة", announcement: "تبليغ", tomorrow: "محاضرات غداً", week: "الجدول الأسبوعي" };
   function attCard(a) {
@@ -395,7 +382,7 @@
     if (io) { io.unobserve(old); io.observe(it.node); }
     old.replaceWith(it.node); seen[it.id] = it.node; layout();
   }
-  function replyText(p) { return String(p.text || (p.att && p.att.title) || (p.img ? "📷 " + I18N_t("صورة") : "")).replace(/\s+/g, " ").slice(0, 80); }
+  function replyText(p) { return MsgX.brief(p); }
   function quoteBox(r) {
     var q = el("button", "chat-quote"); q.type = "button";
     q.appendChild(el("strong", "", r.n || ""));
@@ -582,12 +569,12 @@
     add.forEach(function (it) { if (it.mine) setState(it, it.m.seen > 0 ? "seen" : "sent"); if (io) io.observe(it.node); });
     log.scrollTop = t0 + (log.scrollHeight - h0);
   }
-  function loadOlder(done) {
+  function loadOlder(done, upto) {
     var first = items.filter(function (x) { return !x.tmp; })[0];
     if (!room || !hasOlder || loadingOlder || fresh || !first) { if (done) done(false); return; }
     loadingOlder = true; olderState(true);
     var mine = room;
-    api("GET", "messages?room=" + room + "&before=" + first.id).then(function (r) {
+    api("GET", "messages?room=" + room + "&before=" + first.id + (upto ? "&upto=" + upto : "")).then(function (r) {
       loadingOlder = false; olderState(false);
       if (mine !== room) return;
       if (r.status !== 200) { if (r.status !== 0) fail(r); if (done) done(false); return; }
@@ -606,7 +593,7 @@
       return;
     }
     if (!hasOlder || tries <= 0) { note("الرسالة الأصلية غير متاحة."); return; }
-    loadOlder(function (ok) { if (ok) jumpTo(id, tries - 1); });
+    loadOlder(function (ok) { if (ok) jumpTo(id, tries - 1); }, id);
   }
 
   /* ---------- الاستعلام: يوقظه التحديث الفوري؛ والدوري احتياط ولعلامات القراءة ---------- */
@@ -668,7 +655,7 @@
   }
   function open(id) {
     room = id; polling = false; pollAgain = false; pinned = null; last = 0; since = 0; seen = {}; items = []; vis = {}; lastRead = null; readAck = 0; readMark = 0; divId = 0; srvUnread = 0; fresh = true;
-    hasOlder = false; loadingOlder = false;
+    hasOlder = false; loadingOlder = false; mic.cancel(); find.close(); MsgX.stopVoice();
     $("log").textContent = "";
     olderBox = el("div", "chat-older", "جارٍ تحميل الرسائل الأقدم…"); olderBox.hidden = true; olderBox.setAttribute("role", "status");
     if (window.I18N && I18N.apply) try { I18N.apply(olderBox); } catch (e) { /* ترجمة اختيارية */ }
@@ -702,25 +689,33 @@
     [tp.dayNode, tp.divNode, tp.node].forEach(function (n) { if (n) n.remove(); });
     delete seen[tp.id]; items.splice(i, 1); layout();
   }
-  /* صورة: معاينة وتعليق، ثم فقاعة فورية بالصورة المحلية ريثما تُرفع */
+  /* صورة أو صوت: فقاعة فورية بالملف المحلي ريثما يُرفع. line(id) ← سطر الملف في نص الرسالة */
+  function sendMedia(line, url, cap, upload) {
+    var rt = replyTo, to = room, head = rt ? RE + JSON.stringify({ id: rt.id, n: rt.n, t: rt.t }) + "\n" : "", tail = cap ? "\n" + cap : "";
+    var tp = addMsg({ id: "tmp" + (++tmpN), user_id: me.id, user_name: "", body: head + line(url) + tail, created_at: Date.now() }, true);
+    replyTo = null; pend = null; paintPending(); note("");
+    upload().then(function (pid) {
+      tp.m.body = head + line(pid) + tail;
+      var pl = { room: to, body: cap, media: pid }; if (rt) pl.reply_to = rt.id;
+      return api("POST", "send", pl).then(function (r) {
+        if (r.status !== 201) { removeTmp(tp); fail(r); return; }
+        if (to !== room) return;
+        if (items.indexOf(tp) >= 0) settle(tp, r.j.item);
+        last = Math.max(last, r.j.item.id); schedule();
+      });
+    }).catch(function (e) { removeTmp(tp); note(e.message); });
+  }
   function photo(file) {
     if (!room || editing) return;
     MsgX.compose(file, $("msg").value.trim(), function (p, cap) {
-      var rt = replyTo, to = room, head = rt ? RE + JSON.stringify({ id: rt.id, n: rt.n, t: rt.t }) + "\n" : "", tail = cap ? "\n" + cap : "";
-      var tp = addMsg({ id: "tmp" + (++tmpN), user_id: me.id, user_name: "", body: head + MsgX.IMG + JSON.stringify({ id: p.url, w: p.w, h: p.h }) + tail, created_at: Date.now() }, true);
-      replyTo = null; pend = null; paintPending(); $("msg").value = ""; $("msg").style.height = ""; sendBtnState(); note("");
-      MsgX.upload(p).then(function (pid) {
-        tp.m.body = head + MsgX.IMG + JSON.stringify({ id: pid, w: p.w, h: p.h }) + tail;
-        var pl = { room: to, body: cap, photo: pid }; if (rt) pl.reply_to = rt.id;
-        return api("POST", "send", pl).then(function (r) {
-          if (r.status !== 201) { removeTmp(tp); fail(r); return; }
-          if (to !== room) return;
-          if (items.indexOf(tp) >= 0) settle(tp, r.j.item);
-          last = Math.max(last, r.j.item.id); schedule();
-        });
-      }).catch(function (e) { removeTmp(tp); note(e.message); });
+      $("msg").value = ""; $("msg").style.height = "";
+      sendMedia(function (id) { return MsgX.IMG + JSON.stringify({ id: id, w: p.w, h: p.h }); }, p.url, cap, function () { return MsgX.upload(p); });
     }, note);
   }
+  var mic = MsgX.recorder({ form: $("form"), btn: $("micBtn"), note: note, ready: function () { return !!room && !editing; }, send: function (p) {
+    sendMedia(function (id) { return MsgX.VOICE + JSON.stringify({ id: id, d: p.d, w: p.w }); }, p.url, "", function () { return MsgX.uploadVoice(p); });
+  } });
+  var find = MsgX.finder({ btn: $("findBtn"), box: $("findBar"), path: function (q) { return "chat/search?room=" + room + "&q=" + q; }, who: function (m) { return me && m.by === me.id ? I18N_t("أنت") : m.n; }, jump: function (id) { jumpTo(id, 6); } });
   MsgX.onPaste($("msg"), photo);
   function sendBtnState() { var on = !!($("msg").value.trim() || pend); $("send").classList.toggle("show", on); $("send").classList.toggle("is-empty", !on); }
   $("form").addEventListener("submit", function (e) {

@@ -18,7 +18,7 @@
   var live = null, typer = null, pinned = null, presence = {}, typingNow = "", hasOlder = false, loadingOlder = false, polling = 0, pollAgain = false;
   var threads = [], filterQ = "";
   var vis = 0, readTimer = null, io = null;
-  var queue = [], sending = false;
+  var queue = [], sending = false, mic = null, find = null;
   var wide = window.matchMedia("(min-width: 901px)");
   var coarse = window.matchMedia("(pointer: coarse)");
 
@@ -141,7 +141,7 @@
     peerId = null; peer = null; list = []; last = 0; since = 0; peerRead = 0; myRead = 0; openRead = 0; dividerId = 0; loaded = false; blocked = false; vis = 0;
     pinned = null; presence = {}; typingNow = ""; hasOlder = false; loadingOlder = false; polling = 0; pollAgain = false; paintPin();
     clearTimeout(readTimer); readTimer = null; if (io) { io.disconnect(); io = null; }
-    closeCtx(); closeMenu();
+    closeCtx(); closeMenu(); if (mic) mic.cancel(); if (find) find.close(); MsgX.stopVoice();
     if (typeof cancelBar === "function" && (replyTo || editing)) cancelBar();
   }
   function openThread(id) {
@@ -178,11 +178,11 @@
   }
 
   /* ---------- جلب الرسائل ---------- */
-  function loadOlder(done) {
+  function loadOlder(done, upto) {
     var f = list.filter(function (x) { return !x.pending; })[0], pid = peerId;
     if (!f || !hasOlder || loadingOlder || !loaded) { if (done) done(false); return; }
     loadingOlder = true;
-    api("GET", "messages?peer=" + pid + "&before=" + f.id).then(function (r) {
+    api("GET", "messages?peer=" + pid + "&before=" + f.id + (upto ? "&upto=" + upto : "")).then(function (r) {
       if (pid !== peerId) return;
       loadingOlder = false;
       if (r.status !== 200) { if (done) done(false); return; }
@@ -287,19 +287,7 @@
   }
   /* سطر الرد [[re]]{"id","n","t"} في أول الرسالة (الخادم يتحقق منه) */
   var RE = "[[re]]";
-  function parse(body) {
-    var t0 = String(body || ""), out = { re: null, img: null, text: t0 };
-    if (t0.indexOf(RE) === 0) {
-      var nl = t0.indexOf("\n"), line = nl < 0 ? t0.slice(RE.length) : t0.slice(RE.length, nl);
-      try { var o = JSON.parse(line); if (o && o.id) out.re = o; } catch (e) { /* تالف */ }
-      out.text = t0 = nl < 0 ? "" : t0.slice(nl + 1);
-    }
-    if (t0.indexOf(MsgX.IMG) === 0) {
-      var n2 = t0.indexOf("\n"); out.img = MsgX.parseImg(n2 < 0 ? t0.slice(MsgX.IMG.length) : t0.slice(MsgX.IMG.length, n2));
-      out.text = n2 < 0 ? "" : t0.slice(n2 + 1);
-    }
-    return out;
-  }
+  function parse(body) { var p = MsgX.parts(body); if (p.re && !p.re.id) delete p.re; return p; }
   function quoteBox(r) {
     var q = el("button", "dm-quote"); q.type = "button";
     var nm = el("strong", "", r.n || ""); nm.setAttribute("data-i18n-skip", ""); q.appendChild(nm);
@@ -309,7 +297,7 @@
   }
   function jumpTo(id, tries) {
     var n = $("log").querySelector('.dm-msg[data-id="' + id + '"]');
-    if (!n) { if (hasOlder && (tries == null ? 10 : tries) > 0) loadOlder(function (ok) { if (ok) jumpTo(id, (tries == null ? 10 : tries) - 1); }); else note("الرسالة الأصلية غير متاحة."); return; }
+    if (!n) { if (hasOlder && (tries == null ? 10 : tries) > 0) loadOlder(function (ok) { if (ok) jumpTo(id, (tries == null ? 10 : tries) - 1); }, id); else note("الرسالة الأصلية غير متاحة."); return; }
     n.scrollIntoView({ block: "center", behavior: "smooth" });
     n.classList.add("flash"); setTimeout(function () { n.classList.remove("flash"); }, 1200);
   }
@@ -317,12 +305,14 @@
   function bubble(m, first, lastOfGroup) {
     var mine = m.sender_id === (me && me.id), p = parse(m.body);
     m.parsed = p;
-    var big = !p.re && !p.img && emojiOnly(p.text);
-    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : "") + (big ? " is-emoji" : "") + (p.img ? " is-photo" + (p.text ? "" : " is-bare") : ""));
+    var big = !p.re && !p.img && !p.voice && !p.fw && emojiOnly(p.text);
+    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : "") + (big ? " is-emoji" : "") + (p.img ? " is-photo" : "") + (p.voice ? " is-voice" : "") + ((p.img || p.voice) && !p.text ? " is-bare" : ""));
     box.dataset.id = String(m.id);
     var bub = el("div", "dm-bub");
+    if (p.fw) bub.appendChild(MsgX.fwBox(p.fw));
     if (p.re) bub.appendChild(quoteBox(p.re));
     if (p.img) bub.appendChild(MsgX.photoBox(p.img));
+    if (p.voice) bub.appendChild(MsgX.voiceBox(p.voice));
     var txt = el("p", "dm-txt"); txt.setAttribute("dir", "auto"); txt.setAttribute("data-i18n-skip", "");
     appendRich(txt, p.text);
     var meta = el("span", "dm-meta");
@@ -384,20 +374,28 @@
     list.push(m); queue.push({ m: m, peer: peerId, tries: 0 });
     render({ stick: true }); updateDown(); pump();
   }
-  /* صورة: معاينة وتعليق، ثم فقاعة فورية بالصورة المحلية ريثما تُرفع */
+  /* صورة أو صوت: فقاعة فورية بالملف المحلي ريثما يُرفع. line(id) ← سطر الملف في نص الرسالة */
+  function sendMedia(line, url, cap, upload) {
+    var rt = replyTo; replyTo = null; paintBar();
+    var head = rt ? RE + JSON.stringify({ id: rt.id, n: rt.n, t: rt.t }) + "\n" : "", tail = cap ? "\n" + cap : "";
+    var m = { id: "t" + (++tseq), seq: tseq, pending: true, sender_id: me.id, body: head + line(url) + tail, text: cap, upload: upload, replyTo: rt ? rt.id : null, created_at: Date.now() };
+    m.sentBody = function (id) { return head + line(id) + tail; };
+    list.push(m); queue.push({ m: m, peer: peerId, tries: 0 });
+    render({ stick: true }); updateDown(); pump();
+  }
   function photo(file) {
     if (!peerId || !me || editing) return;
     var pid = peerId;
     MsgX.compose(file, $("msg").value.trim(), function (p, cap) {
       if (pid !== peerId) return;
-      var rt = replyTo; replyTo = null; paintBar(); $("msg").value = ""; grow();
-      var head = rt ? RE + JSON.stringify({ id: rt.id, n: rt.n, t: rt.t }) + "\n" : "", tail = cap ? "\n" + cap : "";
-      var m = { id: "t" + (++tseq), seq: tseq, pending: true, sender_id: me.id, body: head + MsgX.IMG + JSON.stringify({ id: p.url, w: p.w, h: p.h }) + tail, text: cap, photo: p, replyTo: rt ? rt.id : null, created_at: Date.now() };
-      m.sentBody = function (id) { return head + MsgX.IMG + JSON.stringify({ id: id, w: p.w, h: p.h }) + tail; };
-      list.push(m); queue.push({ m: m, peer: pid, tries: 0 });
-      render({ stick: true }); updateDown(); pump();
+      $("msg").value = ""; grow();
+      sendMedia(function (id) { return MsgX.IMG + JSON.stringify({ id: id, w: p.w, h: p.h }); }, p.url, cap, function () { return MsgX.upload(p); });
     }, note);
   }
+  mic = MsgX.recorder({ form: $("form"), btn: $("micBtn"), note: note, ready: function () { return !!peerId && !!me && !editing && !blocked; }, send: function (p) {
+    sendMedia(function (id) { return MsgX.VOICE + JSON.stringify({ id: id, d: p.d, w: p.w }); }, p.url, "", function () { return MsgX.uploadVoice(p); });
+  } });
+  find = MsgX.finder({ btn: $("findBtn"), box: $("findBar"), path: function (q) { return "dm/search?peer=" + peerId + "&q=" + q; }, who: function (m) { return m.by === (me && me.id) ? t("أنت") : (peer && peer.name) || ""; }, jump: function (id) { jumpTo(id, 6); } });
   MsgX.onPaste($("msg"), photo);
   $("dmPhoto").addEventListener("click", function () { MsgX.choose(photo); });
   function pump() {
@@ -406,12 +404,12 @@
     var q = queue[0];
     var payload = { peer: q.peer, body: q.m.text != null ? q.m.text : q.m.body };
     if (q.m.replyTo) payload.reply_to = q.m.replyTo;
-    if (q.m.photo && !q.m.photoId) { // ارفع الصورة أولاً ثم أعد الدور
-      MsgX.upload(q.m.photo).then(function (id) { q.m.photoId = id; q.m.body = q.m.sentBody(id); sending = false; pump(); },
+    if (q.m.upload && !q.m.mediaId) { // ارفع الملف أولاً ثم أعد الدور
+      q.m.upload().then(function (id) { q.m.mediaId = id; q.m.body = q.m.sentBody(id); sending = false; pump(); },
         function (e) { queue.shift(); q.m.failed = true; sending = false; if (q.peer === peerId) render({}); note(e.message); pump(); });
       return;
     }
-    if (q.m.photoId) payload.photo = q.m.photoId;
+    if (q.m.mediaId) payload.media = q.m.mediaId;
     if (typer) typer.reset();
     api("POST", "send", payload).then(function (r) {
       if (r.status === 201) {
@@ -452,7 +450,7 @@
   function startReply(m) {
     if (m.pending) return;
     editing = null; var p = m.parsed || parse(m.body);
-    replyTo = { id: m.id, n: m.sender_id === me.id ? t("أنت") : (peer && peer.name) || "", t: String(p.text || (p.img ? "📷 " + t("صورة") : "")).replace(/\s+/g, " ").slice(0, 80) };
+    replyTo = { id: m.id, n: m.sender_id === me.id ? t("أنت") : (peer && peer.name) || "", t: MsgX.brief(p) };
     paintBar(); $("msg").focus();
   }
   function startEdit(m) {
@@ -509,14 +507,15 @@
   function removeMsg(m) { list = list.filter(function (x) { return x !== m; }); render({}); updateDown(); }
   function openCtx(m, mine, x, y) {
     var c = $("dmCtx"); c.textContent = "";
-    var ICO = { "رد": "reply", "نسخ": "copy", "تعديل": "edit", "تثبيت": "pin", "إلغاء التثبيت": "pin", "إعادة المحاولة": "retry", "حذف": "delete", "إبلاغ": "report" };
+    var ICO = { "رد": "reply", "نسخ": "copy", "تعديل": "edit", "إعادة توجيه": "forward", "تثبيت": "pin", "إلغاء التثبيت": "pin", "إعادة المحاولة": "retry", "حذف": "delete", "إبلاغ": "report" };
     function item(label, cls, fn) { var b = el("button", "dm-ctx-item" + (cls ? " " + cls : ""), label); b.type = "button"; b.setAttribute("role", "menuitem"); if (ICO[label]) b.dataset.ico = ICO[label]; b.addEventListener("click", function () { closeCtx(); fn(); }); c.appendChild(b); }
     var p = m.parsed || parse(m.body);
     if (!m.pending && !blocked) c.appendChild(MsgX.rxBar(rxOf(m), closeCtx));
     if (!m.pending) item("رد", "", function () { startReply(m); });
     if (p.text) item("نسخ", "", function () { copyText(p.text); });
     if (!m.pending) { var isPin = !!pinned && pinned.id === m.id; item(isPin ? "إلغاء التثبيت" : "تثبيت", "", function () { setPin(m.id, !isPin); }); }
-    if (mine && !m.pending && p.text && Date.now() - m.created_at < EDIT_MS) item("تعديل", "", function () { startEdit(m); });
+    if (!m.pending) item("إعادة توجيه", "", function () { MsgX.forward({ kind: "dm", id: m.id }, function (to) { if (!to.room && to.id === peerId) poll(); loadList(); }); });
+    if (mine && !m.pending && p.text && !p.fw && Date.now() - m.created_at < EDIT_MS) item("تعديل", "", function () { startEdit(m); });
     if (m.pending) {
       if (m.failed) item("إعادة المحاولة", "", function () { retry(m); });
       item("حذف", "is-danger", function () { queue = queue.filter(function (q) { return q.m !== m; }); removeMsg(m); });
@@ -696,7 +695,7 @@
       r.j.items.forEach(function (x) {
         var c = el("div", "dm-report");
         c.appendChild(el("strong", "", x.sender_name));
-        var b = el("p", "dm-report-body"); b.setAttribute("dir", "auto"); var px = parse(x.body); b.textContent = px.text; if (px.img) c.appendChild(MsgX.photoBox(px.img)); c.appendChild(b);
+        var b = el("p", "dm-report-body"); b.setAttribute("dir", "auto"); var px = parse(x.body); b.textContent = px.text; if (px.img) c.appendChild(MsgX.photoBox(px.img)); if (px.voice) c.appendChild(MsgX.voiceBox(px.voice)); c.appendChild(b);
         var why = el("small", "", x.reporter_name + ": " + x.reason); why.setAttribute("dir", "auto"); c.appendChild(why);
         box.appendChild(c);
       });
