@@ -327,7 +327,20 @@
     var current = opts.file ? { url: opts.file, course: opts.courseName || "", title: opts.lectureTitle || "" } : null;
     var conv = null, busy = false, ctl = null, picked = null, convs = [], convsLoaded = false, gen = 0;
     // جواب جارٍ ثم «محادثة جديدة» أو فتح محادثة أخرى: نوقفه ولا نترك نتيجته تدخل المحادثة الجديدة
-    function dropCurrent() { if (!busy) return; gen++; if (ctl) ctl.abort(); ctl = null; setBusy(false); }
+    function dropCurrent() { setQueued(null); if (!busy) return; gen++; if (ctl) ctl.abort(); ctl = null; setBusy(false); }
+    var queued = null;
+    function setQueued(q) {
+      queued = q || null; queuedBox.textContent = "";
+      if (queued) {
+        queuedBox.appendChild(el("span", "ai-queued-h", T("يُرسل بعد الجواب:")));
+        var qt = el("span", "ai-queued-t", queued); qt.dir = "auto"; queuedBox.appendChild(qt);
+        var qx = el("button", "ai-queued-x"); qx.type = "button"; qx.setAttribute("aria-label", T("إلغاء السؤال المنتظر")); qx.title = T("إلغاء"); qx.appendChild(ico("close"));
+        qx.addEventListener("click", function () { var back = queued; setQueued(null); if (!input.value.trim()) { input.value = back; grow(); } input.focus(); });
+        queuedBox.appendChild(qx);
+      }
+      queuedBox.hidden = !queued; busyRow.hidden = stop.hidden && queuedBox.hidden;
+    }
+    function flushQueued() { if (!queued || busy) return; var q = queued; setQueued(null); ask(q, "ask"); }
 
     /* ===== الهيكل: قائمة المحادثات + المحادثة ===== */
     var app = el("div", "ai-app" + (opts.full ? " ai-full" : ""));
@@ -402,11 +415,16 @@
     input.placeholder = T(opts.placeholder || "اسأل أي سؤال في موادك…");
     var toolsBtn = iconBtn("plus", "الأدوات", "ai-plus"); toolsBtn.setAttribute("aria-haspopup", "menu"); toolsBtn.setAttribute("aria-expanded", "false");
     var send = el("button", "ai-send"); send.type = "submit"; send.setAttribute("aria-label", T("إرسال")); send.title = T("إرسال"); send.appendChild(ico("send"));
-    var stop = el("button", "ai-send ai-stop"); stop.type = "button"; stop.setAttribute("aria-label", T("إيقاف")); stop.title = T("إيقاف"); stop.appendChild(ico("stop")); stop.hidden = true;
+    // زر الإيقاف في مكان مستقل فوق صندوق الكتابة، فلا يُضغط بدل «إرسال» (زر الإرسال يبقى في مكانه أثناء الجواب)
+    var busyRow = el("div", "ai-busy"); busyRow.hidden = true;
+    var stop = el("button", "ai-stop"); stop.type = "button"; stop.setAttribute("aria-label", T("إيقاف الجواب")); stop.appendChild(ico("stop")); stop.appendChild(el("span", "", T("إيقاف الجواب"))); stop.hidden = true;
+    // سؤال كُتب أثناء الجواب: ينتظر ويُرسل بعده، ويمكن إلغاؤه
+    var queuedBox = el("div", "ai-queued"); queuedBox.hidden = true; queuedBox.setAttribute("role", "status");
+    busyRow.appendChild(stop); busyRow.appendChild(queuedBox);
     var fileIn = el("input"); fileIn.type = "file"; fileIn.accept = "image/*"; fileIn.hidden = true;
-    form.appendChild(label); form.appendChild(input); form.appendChild(toolsBtn); form.appendChild(lecChip); form.appendChild(send); form.appendChild(stop); form.appendChild(fileIn);
+    form.appendChild(label); form.appendChild(input); form.appendChild(toolsBtn); form.appendChild(lecChip); form.appendChild(send); form.appendChild(fileIn);
     var note = el("p", "ai-note", T(opts.note || "قد يخطئ المساعد؛ راجع الملف للتأكد."));
-    dock.appendChild(ctxRow); dock.appendChild(form); dock.appendChild(note);
+    dock.appendChild(busyRow); dock.appendChild(ctxRow); dock.appendChild(form); dock.appendChild(note);
     main.appendChild(dock);
 
     // قائمة الأدوات (زر +)
@@ -1124,7 +1142,8 @@
 
 
     function setBusy(on) {
-      busy = on; send.hidden = on; stop.hidden = !on;
+      busy = on; stop.hidden = !on; busyRow.hidden = !on && queuedBox.hidden;
+      send.classList.toggle("is-wait", on); send.title = T(on ? "يُرسل بعد انتهاء الجواب" : "إرسال");
       toolsBtn.disabled = on;
     }
     function ask(q, mode, how) {
@@ -1188,7 +1207,7 @@
         })
         .then(function () {
           if (mine !== gen) return;
-          ctl = null; setBusy(false);
+          ctl = null; setBusy(false); setTimeout(flushQueued, 0);
           if (mode === "ask" && !img && wait.querySelector(".ai-tools") && ub.parentNode) editable(ub, q);
           toEnd();
         });
@@ -1198,6 +1217,7 @@
       e.preventDefault();
       var q = input.value.trim();
       if (!q && !picked) return;
+      if (busy) { if (!q) return; input.value = ""; grow(); setQueued(queued ? queued + "\n" + q : q); return; } // الجواب يُكتب: السؤال ينتظر ولا يوقفه
       input.value = ""; grow();
       ask(q, "ask");
     });
