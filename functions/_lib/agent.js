@@ -84,15 +84,15 @@ async function exec(name, args, c) {
     const scope = okCourse(args.course) || c.courses;
     const r = await retrieve(env, { query: q, words, courses: scope, expand: c.englishTerms || null });
     const found = r.items;
-    const warn = r.weak ? "\n(weak match: these excerpts may not answer the question. If they don't, tell the student plainly «لم أجد هذا في محاضراتك المرفوعة.» and do not cite them.)" : "";
-    return { out: found.length ? formatResults(reg, found) + warn : "No lecture text matched. Try other English keywords; if still nothing, say plainly «لم أجد هذا في محاضراتك المرفوعة.»", info: found.length + " نتائج" + (r.corrected ? " · بعد إعادة البحث" : "") };
+    const warn = r.weak ? "\n(weak match: these excerpts may not answer the question. If they don't, answer from your own knowledge and don't cite them.)" : "";
+    return { out: found.length ? formatResults(reg, found) + warn : "No lecture text matched. Try other English keywords once; if still nothing, answer from your own knowledge.", info: found.length + " نتائج" + (r.corrected ? " · بعد إعادة البحث" : "") };
   }
   if (name === "search_web") {
     const got = await searchWeb(clip(args.query, 200), c.fetchImpl).catch(() => []);
-    if (!got.length) return { out: "Nothing found on Wikipedia. Answer only if you are sure, as «معلومة عامة (ليست من ملفاتك):», or say you don't know.", info: "لا نتائج" };
+    if (!got.length) return { out: "Nothing found on Wikipedia. Answer from your own knowledge if you are sure, or say you don't know.", info: "لا نتائج" };
     return {
       out: "Wikipedia (general reference, not the student's lectures):\n" + got.map((g) => "• " + g.title + ": " + g.text).join("\n") +
-        "\nUse this only for what the lectures don't cover. Start that part with «معلومة عامة (من ويكيبيديا: <title>):» and give no [مN] number for it.",
+        "\nUse this only for what the lectures don't cover. Say that this part is from Wikipedia (<title>) and give no [مN] number for it.",
       info: got.length + " مقالات"
     };
   }
@@ -196,7 +196,7 @@ async function exec(name, args, c) {
       for (const x of exams) { if (past.length > 5000) break; past += (await readDoc(env, x.doc_id, null, null, 5000 - past.length)).text + "\n"; }
       if (past.trim()) ask += " اكتب أسئلة جديدة (لا تنسخ) على نمط «أسئلة الأساتذة السابقة» أدناه ومستواها وطريقة صياغتها، ومحتواها من نص المحاضرة.";
     }
-    const gen = await c.runChain(env, [{ role: "system", content: c.systemPrompt(kind, { hasPages: true }) + "\n\nنص ملف المحاضرة:\n" + r.text + (past.trim() ? "\n\nأسئلة الأساتذة السابقة لهذه المادة (للنمط فقط):\n" + past.slice(0, 5000) : "") }, { role: "user", content: ask }], 3000, c.fetchImpl);
+    const gen = await c.runChain(env, [{ role: "system", content: c.systemPrompt(kind, { hasPages: true, lang: c.lang }) + "\n\nنص ملف المحاضرة:\n" + r.text + (past.trim() ? "\n\nأسئلة الأساتذة السابقة لهذه المادة (للنمط فقط):\n" + past.slice(0, 5000) : "") }, { role: "user", content: ask }], 3000, c.fetchImpl);
     const items = c.parseItems(gen.text, kind);
     if (!items.length) return { out: "Quiz generation failed; tell the student to try again." };
     c.quizShown[docId + kind] = true;

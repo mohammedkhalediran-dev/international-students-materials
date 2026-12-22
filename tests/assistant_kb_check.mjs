@@ -108,7 +108,7 @@ plan = [{ status: 200, text: "المناعة الفطرية تشمل العدل�
 let x = await jcall(1, { question: "ما هي المناعة الفطرية؟" });
 const sys = sent[0].body.messages[0].content;
 ok(fastCalls === 1, "سؤال عربي ← كلمات بحث إنجليزية من نموذج صغير سريع");
-ok(sys.includes("مقتطفات من محاضرات المنصة") && sys.includes("[م1]") && /neutrophils/.test(sys) && sys.includes("(م2، ص 5)"), "المقتطفات وتعليمات ذكر المصدر في السياق");
+ok(sys.includes("Lecture excerpts:") && sys.includes("[م1]") && /neutrophils/.test(sys) && sys.includes("(م2، ص 5)"), "المقتطفات وتعليمات ذكر المصدر في السياق");
 ok(x.s === 200 && x.j.sources.length && x.j.sources[0].href === "course.html?id=medical-immunology#lec-1" && x.j.sources[0].page === 1, "المصادر مع رابط المحاضرة");
 ok(sent[0].body.reasoning_effort === "low", "تفكير قصير لنموذج gpt-oss على Groq (أسرع)");
 

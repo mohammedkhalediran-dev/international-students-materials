@@ -19,6 +19,9 @@
     return e;
   }
   function lang() { try { return JSON.parse(localStorage.getItem("ms.lang")) || "ar"; } catch (e) { return "ar"; } }
+  // لغة شرح المساعد: الإنجليزية افتراضياً، أو العربية مع المصطلحات. تُحفظ في حساب الطالب (ms.explain)
+  function explainLang() { try { return JSON.parse(localStorage.getItem("ms.explain")) === "ar" ? "ar" : "en"; } catch (e) { return "en"; } }
+  function setExplain(v) { v = v === "ar" ? "ar" : "en"; if (window.MS && MS.save) MS.save("ms.explain", v); else try { localStorage.setItem("ms.explain", JSON.stringify(v)); } catch (e) { /* لا شيء */ } }
 
   /* نص عادي ← عقد DOM: المصطلحات اللاتينية في عناصر مستقلة حتى لا يختلط الاتجاه */
   function plain(parent, text) {
@@ -38,6 +41,10 @@
   function cells(line) { return line.replace(/^\||\|$/g, "").split("|").map(function (c) { return c.trim(); }); }
   function render(box, text) {
     box.textContent = "";
+    // جواب إنجليزي في أغلبه: يُكتب من اليسار إلى اليمين
+    var lat = (text.match(/[A-Za-z]/g) || []).length, arc = (text.match(/[\u0600-\u06FF]/g) || []).length;
+    var ltr = lat > 40 && lat > arc * 2;
+    box.dir = ltr ? "ltr" : ""; box.classList.toggle("ai-ltr", ltr);
     var list = null, table = null;
     text.split("\n").forEach(function (raw) {
       var line = raw.trim();
@@ -67,12 +74,12 @@
       if (h) { var hh = el("p", "ai-h"); inline(hh, h[1]); box.appendChild(hh); return; }
       var bare = line.replace(/\*\*/g, "");
       // سطر المصطلح الإنجليزي وحده: يظهر بارزاً من اليسار إلى اليمين
-      if (!ARABIC.test(bare) && /[A-Za-z]/.test(bare) && bare.length <= 90) { var tm = el("p", "ai-p ai-term"); tm.dir = "ltr"; tm.lang = "en"; tm.textContent = bare; box.appendChild(tm); return; }
+      if (!ltr && !ARABIC.test(bare) && /[A-Za-z]/.test(bare) && bare.length <= 90) { var tm = el("p", "ai-p ai-term"); tm.dir = "ltr"; tm.lang = "en"; tm.textContent = bare; box.appendChild(tm); return; }
       // سطور بعنوان (النطق، الشرح، حيلة الحفظ…): العنوان شارة صغيرة، وحيلة الحفظ في صندوق مميز
-      var lb = LABELS.exec(bare);
+      var lb = LABELS.exec(bare) || LABELS_EN.exec(bare);
       if (lb) {
-        var kind = /النطق/.test(lb[1]) ? "say" : /حيل|تذك/.test(lb[1]) ? "tip" : /ملاحظ|انتب/.test(lb[1]) ? "note" : /مثال/.test(lb[1]) ? "ex" : "def";
-        var lp = el("p", "ai-p ai-lab ai-lab-" + kind); lp.dir = "rtl";
+        var kind = /النطق|pronunc/i.test(lb[1]) ? "say" : /حيل|تذك|trick|mnemonic|remember/i.test(lb[1]) ? "tip" : /ملاحظ|انتب|note|careful/i.test(lb[1]) ? "note" : /مثال|example/i.test(lb[1]) ? "ex" : "def";
+        var lp = el("p", "ai-p ai-lab ai-lab-" + kind); lp.dir = ltr ? "ltr" : "rtl";
         lp.appendChild(el("span", "ai-lbl", lb[1]));
         inline(lp, line.replace(/^\**[^:：]*[:：]\**\s*/, ""));
         box.appendChild(lp); return;
@@ -85,6 +92,7 @@
   }
   var ARABIC = /[\u0600-\u06FF]/;
   var LABELS = /^(النطق|الشرح|حيلة الحفظ|حيلة للحفظ|الحيلة|تذكّر|تذكر|ملاحظة|انتبه|مثال|التعريف)\s*[:：]/;
+  var LABELS_EN = /^(Pronunciation|Memory trick|Mnemonic|Remember|Note|Careful|Example|Definition|Explanation)\s*:/i;
   /* «(م1، ص 2)» داخل الجواب ← شارة صغيرة واضحة */
   var CITE = /\((م\d+)\s*[،,]\s*(ص\s*\d+)\)/;
   function cites(box) {
@@ -97,7 +105,7 @@
         if (parts[i]) frag.appendChild(document.createTextNode(parts[i]));
         if (i + 2 < parts.length) {
           // الشارة والنقطة بعدها في سطر واحد، فلا تبقى النقطة وحدها في أول السطر التالي
-          var chip = el("span", "ai-cite", parts[i + 1] + " · " + parts[i + 2].replace(/\s+/, " "));
+          var chip = el("span", "ai-cite", box.classList.contains("ai-ltr") ? "S" + parts[i + 1].replace(/\D/g, "") + " · p. " + parts[i + 2].replace(/\D/g, "") : parts[i + 1] + " · " + parts[i + 2].replace(/\s+/, " "));
           var nx = parts[i + 3] || "", pm = /^[.،,؛:!؟]+/.exec(nx);
           if (pm) { var keep = el("span", "ai-cite-w"); keep.appendChild(chip); keep.appendChild(document.createTextNode(pm[0])); frag.appendChild(keep); parts[i + 3] = nx.slice(pm[0].length); }
           else frag.appendChild(chip);
@@ -327,7 +335,20 @@
     var current = opts.file ? { url: opts.file, course: opts.courseName || "", title: opts.lectureTitle || "" } : null;
     var conv = null, busy = false, ctl = null, picked = null, convs = [], convsLoaded = false, gen = 0;
     // جواب جارٍ ثم «محادثة جديدة» أو فتح محادثة أخرى: نوقفه ولا نترك نتيجته تدخل المحادثة الجديدة
-    function dropCurrent() { if (!busy) return; gen++; if (ctl) ctl.abort(); ctl = null; setBusy(false); }
+    function dropCurrent() { setQueued(null); if (!busy) return; gen++; if (ctl) ctl.abort(); ctl = null; setBusy(false); }
+    var queued = null;
+    function setQueued(q) {
+      queued = q || null; queuedBox.textContent = "";
+      if (queued) {
+        queuedBox.appendChild(el("span", "ai-queued-h", T("يُرسل بعد الجواب:")));
+        var qt = el("span", "ai-queued-t", queued); qt.dir = "auto"; queuedBox.appendChild(qt);
+        var qx = el("button", "ai-queued-x"); qx.type = "button"; qx.setAttribute("aria-label", T("إلغاء السؤال المنتظر")); qx.title = T("إلغاء"); qx.appendChild(ico("close"));
+        qx.addEventListener("click", function () { var back = queued; setQueued(null); if (!input.value.trim()) { input.value = back; grow(); } input.focus(); });
+        queuedBox.appendChild(qx);
+      }
+      queuedBox.hidden = !queued; busyRow.hidden = stop.hidden && queuedBox.hidden;
+    }
+    function flushQueued() { if (!queued || busy) return; var q = queued; setQueued(null); ask(q, "ask"); }
 
     /* ===== الهيكل: قائمة المحادثات + المحادثة ===== */
     var app = el("div", "ai-app" + (opts.full ? " ai-full" : ""));
@@ -402,11 +423,16 @@
     input.placeholder = T(opts.placeholder || "اسأل أي سؤال في موادك…");
     var toolsBtn = iconBtn("plus", "الأدوات", "ai-plus"); toolsBtn.setAttribute("aria-haspopup", "menu"); toolsBtn.setAttribute("aria-expanded", "false");
     var send = el("button", "ai-send"); send.type = "submit"; send.setAttribute("aria-label", T("إرسال")); send.title = T("إرسال"); send.appendChild(ico("send"));
-    var stop = el("button", "ai-send ai-stop"); stop.type = "button"; stop.setAttribute("aria-label", T("إيقاف")); stop.title = T("إيقاف"); stop.appendChild(ico("stop")); stop.hidden = true;
+    // زر الإيقاف في مكان مستقل فوق صندوق الكتابة، فلا يُضغط بدل «إرسال» (زر الإرسال يبقى في مكانه أثناء الجواب)
+    var busyRow = el("div", "ai-busy"); busyRow.hidden = true;
+    var stop = el("button", "ai-stop"); stop.type = "button"; stop.setAttribute("aria-label", T("إيقاف الجواب")); stop.appendChild(ico("stop")); stop.appendChild(el("span", "", T("إيقاف الجواب"))); stop.hidden = true;
+    // سؤال كُتب أثناء الجواب: ينتظر ويُرسل بعده، ويمكن إلغاؤه
+    var queuedBox = el("div", "ai-queued"); queuedBox.hidden = true; queuedBox.setAttribute("role", "status");
+    busyRow.appendChild(stop); busyRow.appendChild(queuedBox);
     var fileIn = el("input"); fileIn.type = "file"; fileIn.accept = "image/*"; fileIn.hidden = true;
-    form.appendChild(label); form.appendChild(input); form.appendChild(toolsBtn); form.appendChild(lecChip); form.appendChild(send); form.appendChild(stop); form.appendChild(fileIn);
+    form.appendChild(label); form.appendChild(input); form.appendChild(toolsBtn); form.appendChild(lecChip); form.appendChild(send); form.appendChild(fileIn);
     var note = el("p", "ai-note", T(opts.note || "قد يخطئ المساعد؛ راجع الملف للتأكد."));
-    dock.appendChild(ctxRow); dock.appendChild(form); dock.appendChild(note);
+    dock.appendChild(busyRow); dock.appendChild(ctxRow); dock.appendChild(form); dock.appendChild(note);
     main.appendChild(dock);
 
     // قائمة الأدوات (زر +)
@@ -621,6 +647,7 @@
       var lec = hasLecture();
       // المشرف: الفحص أول القائمة حتى يظهر بلا تمرير
       if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
+      if (isAdmin()) menuItem("gauge", "قارن أجوبة المساعد", "للمشرف: 5 أسئلة ثابتة، تُحفظ الأجوبة للمقارنة", runCompare);
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
       menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
       menuHead("من المحاضرة");
@@ -628,6 +655,10 @@
       menuItem("quiz", "اختبرني من المحاضرة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, lec);
       menuItem("cards", "بطاقات مراجعة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); }, lec);
       menuItem("sheet", "ورقة مذاكرة", lec ? "المصطلح والنطق والشرح وحيلة الحفظ" : "اختر محاضرة أولاً", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, lec);
+      menuHead("لغة الشرح");
+      var ex = explainLang();
+      menuItem(ex === "en" ? "check" : "chat", "English", "الشرح كله بالإنجليزية", function () { setExplain("en"); }).setAttribute("aria-checked", ex === "en" ? "true" : "false");
+      menuItem(ex === "ar" ? "check" : "chat", "العربية مع المصطلحات", "المصطلح الإنجليزي وتحته الشرح العربي", function () { setExplain("ar"); }).setAttribute("aria-checked", ex === "ar" ? "true" : "false");
       menuHead("مذاكرتي");
       menuItem("mistakes", "راجع أخطائي", "الأسئلة التي أخطأت فيها", reviewMistakes);
       if (opts.picker) {
@@ -680,6 +711,28 @@
             ul.appendChild(li);
           });
           b.appendChild(ul);
+        })
+        .catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
+        .then(function () { setBusy(false); toEnd(); });
+    }
+    // خمسة أسئلة ثابتة على النماذج الحقيقية: الجواب كاملاً، وأي نموذج أجاب، ولماذا لم يُجب ما قبله
+    function runCompare() {
+      if (busy) return;
+      showHero(false); setBusy(true);
+      var b = add("ai-bot", T("أسأل المساعد 5 أسئلة ثابتة… قد يستغرق دقيقة أو اثنتين."));
+      fetch("api/assistant/eval?set=compare", { method: "POST", credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) { fail(b, j.message || T("حدث خطأ، حاول مرة أخرى.")); return; }
+          b.textContent = "";
+          b.appendChild(el("p", "ai-sheet-h", T("مقارنة الأجوبة") + " · " + j.cases.length));
+          j.cases.forEach(function (c) {
+            var box = el("details", "ai-cmp"); box.open = true;
+            var sm = el("summary", "", c.question); sm.dir = "auto"; box.appendChild(sm);
+            box.appendChild(el("small", "", (c.error || ((c.model || c.via || "—") + " · " + c.chars + " " + T("حرفاً") + " · " + (c.english ? "English" : "عربي") + (c.cut ? " · " + T("قُطع") : "") + " · " + Math.round((c.ms || 0) / 100) / 10 + " " + T("ث"))) + (c.fails && c.fails.length ? " · " + T("قبله:") + " " + c.fails.join(" | ") : "")));
+            var body = el("div", "ai-body"); render(body, c.text || ""); box.appendChild(body);
+            b.appendChild(box);
+          });
         })
         .catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
         .then(function () { setBusy(false); toEnd(); });
@@ -1124,7 +1177,8 @@
 
 
     function setBusy(on) {
-      busy = on; send.hidden = on; stop.hidden = !on;
+      busy = on; stop.hidden = !on; busyRow.hidden = !on && queuedBox.hidden;
+      send.classList.toggle("is-wait", on); send.title = T(on ? "يُرسل بعد انتهاء الجواب" : "إرسال");
       toolsBtn.disabled = on;
     }
     function ask(q, mode, how) {
@@ -1167,7 +1221,7 @@
           method: "POST", credentials: "same-origin", signal: ctl ? ctl.signal : undefined,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: q, mode: mode, lang: lang(), stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
+            question: q, mode: mode, lang: lang(), explain: explainLang(), stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
             courseName: file ? file.course : (noFile ? "" : opts.courseName),
             lectureTitle: file ? file.title : (noFile ? "" : opts.lectureTitle),
             pages: pages || [], context: (pages && pages.length) || noFile ? "" : opts.context,
@@ -1188,7 +1242,7 @@
         })
         .then(function () {
           if (mine !== gen) return;
-          ctl = null; setBusy(false);
+          ctl = null; setBusy(false); setTimeout(flushQueued, 0);
           if (mode === "ask" && !img && wait.querySelector(".ai-tools") && ub.parentNode) editable(ub, q);
           toEnd();
         });
@@ -1198,6 +1252,7 @@
       e.preventDefault();
       var q = input.value.trim();
       if (!q && !picked) return;
+      if (busy) { if (!q) return; input.value = ""; grow(); setQueued(queued ? queued + "\n" + q : q); return; } // الجواب يُكتب: السؤال ينتظر ولا يوقفه
       input.value = ""; grow();
       ask(q, "ask");
     });

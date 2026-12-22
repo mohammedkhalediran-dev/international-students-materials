@@ -23,8 +23,8 @@ export function pickTerm(body, title) {
   return keywords(title).find((w) => /^[a-z]{5,}$/.test(w)) || null;
 }
 
-async function askOnce(env, user, question, o) {
-  const req = new Request(o.origin + "/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: o.origin }, body: JSON.stringify({ question, mode: "ask", stream: true, lang: "ar" }) });
+async function askOnce(env, user, question, o, extra = {}) {
+  const req = new Request(o.origin + "/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: o.origin }, body: JSON.stringify({ question, mode: "ask", stream: true, lang: "ar", ...extra }) });
   const t0 = Date.now();
   const res = await handleAssistant(req, env, { currentUser: async () => user, now: () => o.now, fetch: o.fetch, evalRun: true });
   const out = { text: "", sources: [], steps: 0, via: null, error: null };
@@ -36,7 +36,7 @@ async function askOnce(env, user, question, o) {
     if (typeof e.d === "string") out.text += e.d;
     if (e.sources) out.sources = e.sources;
     if (e.step && e.step.state === "done") out.steps++;
-    if (e.done) out.via = e.via || null;
+    if (e.done) { out.via = e.via || null; out.model = e.model || null; out.fails = e.fails || []; out.cut = !!e.cut; }
     if (e.error) out.error = e.error;
   }
   out.ms = Date.now() - t0;
@@ -89,4 +89,31 @@ export async function runEval(env, user, o) {
     },
     cases
   };
+}
+
+// ---- «قارن أجوبة المساعد»: أسئلة ثابتة مثل أسئلة الطالب، بالطريق نفسه الذي يسلكه (بلا حصة ولا حفظ في المحادثات).
+// تُحفظ الأجوبة كاملة في ai_eval_runs لمقارنة قبل وبعد أي تعديل. خمسة طلبات فقط من الحصة المجانية المشتركة.
+export const COMPARE = [
+  { id: "deep", q: "Explain in depth how the kidney regulates water and sodium balance." },
+  { id: "follow", q: "كمل شرح", after: "deep" },
+  { id: "arabic", q: "اشرح لي آلية الترشيح الكبيبي" },
+  { id: "english-ask", q: "اشرح بالانكلزي نظرية ألبورت للسمات الشخصية" },
+  { id: "outside", q: "What is the mechanism of action of metformin?" }
+];
+export async function runCompare(env, user, o) {
+  const cases = [], byId = {};
+  for (const c of COMPARE) {
+    const prev = c.after && byId[c.after];
+    const history = prev ? [{ role: "user", content: prev.question }, { role: "assistant", content: prev.text }] : [];
+    const a = await askOnce(env, user, c.q, o, history.length ? { history } : {});
+    const lat = (a.text.match(/[A-Za-z]/g) || []).length, ar = (a.text.match(/[\u0600-\u06FF]/g) || []).length;
+    const row = { id: c.id, question: c.q, ms: a.ms, via: a.via, model: a.model || null, fails: a.fails || [], cut: !!a.cut, error: a.error,
+      chars: a.text.length, english: lat > ar * 2, notInLectures: REFUSE_RE.test(a.text), cited: a.sources.length, text: a.text.slice(0, 6000) };
+    byId[c.id] = { question: c.q, text: a.text };
+    cases.push(row);
+  }
+  const result = { ok: true, at: o.now, cases };
+  try { await env.DB.prepare("INSERT INTO ai_eval_runs(user_id, kind, result, created_at) VALUES(?,?,?,?)").bind(user.id, "compare", JSON.stringify(result).slice(0, 60000), o.now).run(); }
+  catch { /* الجدول لم يُنشأ بعد: النتيجة تظهر في الصفحة فقط */ }
+  return result;
 }
