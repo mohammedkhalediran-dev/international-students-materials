@@ -247,6 +247,10 @@
     var bCards = act("بطاقات مراجعة", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); });
     var bSheet = act("ورقة مذاكرة", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); });
     if (opts.picker) act("ماذا أراجع اليوم؟", function () { ask(T("ماذا أراجع اليوم؟"), "ask"); });
+    /* وضع المعلّم: خطة تغطي كل محاضرات المادة حتى الامتحان (بلا ملف محدد حتى يعمل الوكيل على المادة كلها) */
+    if (opts.picker) act("خطة مذاكرة للمادة", function () {
+      ask(current ? T("ابنِ لي خطة مذاكرة تغطي كل محاضرات مادة ") + current.course + T(" حتى الامتحان.") : T("ابنِ لي خطة مذاكرة تغطي كل محاضرات موادي حتى الامتحان."), "ask", { noFile: true });
+    });
     card.appendChild(actions);
 
     /* المحادثات: جديدة أو سابقة محفوظة في حسابك */
@@ -518,23 +522,24 @@
       busy = on; send.disabled = on; send.hidden = on; stop.hidden = !on;
       bNew.disabled = past.disabled = clip_.disabled = on;
     }
-    function ask(q, mode) {
+    function ask(q, mode, how) {
       if (busy) return;
+      var file = how && how.noFile ? null : current;
       var img = mode === "ask" ? picked : null;
       if (!q && !img) return;
       if (!q) q = T("اشرح لي ما في هذه الصورة.");
       var ub = add("ai-user"); ub.appendChild(document.createTextNode(q));
       if (img) { var th = el("img", "ai-user-pic"); th.src = img; th.alt = T("الصورة المرفقة"); ub.appendChild(th); clearPic(); }
       setBusy(true);
-      var wait = add("ai-bot", current ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
+      var wait = add("ai-bot", file ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
       ctl = window.AbortController ? new AbortController() : null;
-      var pagesP = current ? pdfText(current.url).then(function (pg) { return pickPages(pg, q, mode !== "ask"); }, function () { return null; }) : Promise.resolve(null);
-      var pageNo = !img && current && mode === "ask" ? pageAsked(q) : 0;
-      var imgP = pageNo ? pageImage(current.url, pageNo).catch(function () { return null; }) : Promise.resolve(img);
+      var pagesP = file ? pdfText(file.url).then(function (pg) { return pickPages(pg, q, mode !== "ask"); }, function () { return null; }) : Promise.resolve(null);
+      var pageNo = !img && file && mode === "ask" ? pageAsked(q) : 0;
+      var imgP = pageNo ? pageImage(file.url, pageNo).catch(function () { return null; }) : Promise.resolve(img);
       Promise.all([pagesP, imgP]).then(function (got) {
         var pages = got[0]; img = got[1];
-        if (current && !pages) wait.textContent = T("تعذّرت قراءة الملف؛ سأجيب بلا نصه.");
-        else if (current && !pages.length) wait.textContent = T("هذا الملف صور بلا نص قابل للقراءة؛ سأجيب بلا نصه.");
+        if (file && !pages) wait.textContent = T("تعذّرت قراءة الملف؛ سأجيب بلا نصه.");
+        else if (file && !pages.length) wait.textContent = T("هذا الملف صور بلا نص قابل للقراءة؛ سأجيب بلا نصه.");
         else wait.textContent = T("جارٍ التفكير…");
         var streamIt = mode === "ask" && !!(window.ReadableStream && window.TextDecoder);
         return fetch("api/assistant/ask", {
@@ -542,9 +547,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             question: q, mode: mode, lang: lang(), stream: streamIt, conversation: mode === "ask" ? conv : null,
-            courseName: current ? current.course : opts.courseName,
-            lectureTitle: current ? current.title : opts.lectureTitle,
-            pages: pages || [], context: pages && pages.length ? "" : opts.context,
+            courseName: file ? file.course : (how && how.noFile ? "" : opts.courseName),
+            lectureTitle: file ? file.title : opts.lectureTitle,
+            pages: pages || [], context: (pages && pages.length) || (how && how.noFile) ? "" : opts.context,
             history: mode === "ask" ? history : [],
             image: img || undefined
           })

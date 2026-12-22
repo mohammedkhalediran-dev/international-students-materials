@@ -10,7 +10,7 @@ import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
-import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, GUIDE_HREF, SITE_COURSE } from "./kb.js";
+import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -45,6 +45,8 @@ export const SHEET_PROMPT = [
   "في النهاية قسم «## أهم النقاط للامتحان» من 5 إلى 8 نقاط قصيرة."
 ].join("\n");
 
+// يقول بوضوح إن المحاضرات لا تغطي السؤال بدل أن يخترع (فكرة الرفض عند ضعف الدليل من Typed Agentic RAG في awesome-llm-apps)
+export const WEAK_NOTE = "تنبيه: البحث لم يجد في المحاضرات المرفوعة مقطعاً وثيق الصلة بهذا السؤال (حتى بعد إعادة البحث بكلمات أخرى). إن لم تجب المقتطفات عن السؤال حرفياً فابدأ جوابك بهذه الجملة بالضبط: «لم أجد هذا في محاضراتك المرفوعة.» ثم إن كنت متأكداً أضف شرحاً قصيراً يبدأ بـ «معلومة عامة (ليست من ملفاتك):» ولا تضع بعده أي رقم مصدر.";
 const VISION_NOTE = "أرفق الطالب صورة (صفحة محاضرة أو سؤال امتحان أو شكل أو جدول). اقرأ ما فيها بدقة: النص والجداول والأشكال والأسهم والتسميات. إن كانت سؤال اختيار من متعدد فاذكر الجواب الصحيح وسببه باختصار. لا تخترع ما لا يظهر في الصورة، وإن كانت غير واضحة فقل ذلك واطلب صورة أوضح.";
 const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
@@ -67,8 +69,8 @@ export function systemPrompt(mode, o) {
   } else if (o.hasContext) {
     base.push("لديك «سياق المحاضرة». اعتمد عليه أولاً. إن لم يكن الجواب فيه فقل «لا أعرف — هذا ليس في ملخص المحاضرة.» ثم معلومة عامة موسومة بـ «معلومة عامة:» إن كنت متأكداً.");
   } else if (mode === "ask" && o.agent) {
-    base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وفي أسئلة الأساتذة السابقة وحدها (search_past_questions) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz، وstyle: past ليكون على نمط أسئلة الأساتذة) وتكتب ورقة مذاكرة كاملة تظهر له مباشرة (make_study_sheet).",
-      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
+    base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وفي أسئلة الأساتذة السابقة وحدها (search_past_questions) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz، وstyle: past ليكون على نمط أسئلة الأساتذة) وتكتب ورقة مذاكرة كاملة تظهر له مباشرة (make_study_sheet) وتبني خطة تعلّم لمادة كاملة حتى الامتحان (make_study_plan).",
+      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. «خطة» أو «كيف أذاكر المادة» أو «علّمني المادة من الصفر» ← make_study_plan ثم اكتب الخطة جدولاً (| اليوم | المحاضرات | المهمة |) يغطي كل محاضرات المادة، لا أسئلة الأساتذة وحدها. إن قالت نتيجة البحث «weak match» ولم تجب المقتطفات فقل بوضوح «لم أجد هذا في محاضراتك المرفوعة.». استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
       "اذكر المصدر بعد كل معلومة من الملفات هكذا: (م2، ص 5)، فقط بأرقام [مN] التي ظهرت لك. لا تخترع محاضرة أو صفحة. ما ليس في الملفات اكتب قبله «معلومة عامة (ليست من ملفاتك):».",
       "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
   } else if (mode === "ask" && o.hasSources) {
@@ -288,10 +290,26 @@ export async function findSources(env, question, history, sem, isAdmin) {
   let words = keywords(question);
   if (words.length < 2 && prev) words = [...words, ...keywords(prev)];
   if (latinCount(words) < 2) words = [...(await englishTerms(env, question + (prev ? " (" + prev + ")" : ""))), ...words];
-  if (!words.length) return [];
-  let found = sem && !isAdmin ? await searchKb(env, words, { courses: courseIdsOf(sem), limit: 14 }) : [];
-  if (!found.length) found = await searchKb(env, words, { limit: 14 });
-  return rerank(env, words.filter((w) => /^[a-z]/.test(w)).join(" ") || question, found, 6);
+  // بحث هجين (كلمات + معنى) يصحّح نفسه؛ weak يعني أن المحاضرات لا تجيب السؤال على الأرجح
+  const r = await retrieve(env, { query: question, words, courses: sem && !isAdmin ? courseIdsOf(sem) : null, expand: englishTerms });
+  const out = r.items; out.weak = r.weak; out.corrected = r.corrected;
+  return out;
+}
+
+/* ---------- تدقيق المصادر: أرقام [مN] في الجواب يجب أن تكون مما وجده البحث فعلاً ----------
+   يحذف الرقم المختلق، ويُبقي في قائمة المصادر ما ذُكر في الجواب فقط. */
+export function checkCitations(text, total) {
+  const cited = new Set(), bad = new Set();
+  const re = /(?<![\u0621-\u064a])م\s?(\d{1,2})(?!\d)/g; let m;
+  while ((m = re.exec(text))) { const n = Number(m[1]); if (n >= 1 && n <= total) cited.add(n); else bad.add(n); }
+  if (!bad.size) return { text, cited, changed: false };
+  let out = text;
+  for (const n of bad) {
+    out = out.replace(new RegExp("\\(\\s*م\\s?" + n + "(?:\\s*[،,]\\s*ص\\s*\\d+)?\\s*\\)", "g"), "")
+      .replace(new RegExp("\\[\\s*م\\s?" + n + "\\s*\\]", "g"), "")
+      .replace(new RegExp("(?<![\\u0621-\\u064a])م\\s?" + n + "(?!\\d)\\s*[،,]\\s*", "g"), "");
+  }
+  return { text: out.replace(/ +([.،,])/g, "$1").replace(/ {2,}/g, " "), cited, changed: true };
 }
 
 /* ---------- سياق المنصة ---------- */
@@ -566,7 +584,10 @@ export async function handleAssistant(req, env, opts = {}) {
     if (lecture) parts.push("المحاضرة: " + lecture);
     if (pages.length) parts.push("نص ملف المحاضرة:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n"));
     else if (context) parts.push("سياق المحاضرة:\n" + context);
-    else if (found.length) parts.push("مقتطفات من محاضرات المنصة:\n" + formatResults(reg, found, 1100));
+    else if (found.length) {
+      parts.push("مقتطفات من محاضرات المنصة:\n" + formatResults(reg, found, 1100));
+      if (found.weak) parts.push(WEAK_NOTE);
+    }
     else if (agentOn) parts.push("مقتطفات من محاضرات المنصة: لم يجد البحث التلقائي شيئاً؛ استعمل الأدوات إن كان السؤال عن محتوى المحاضرات.");
     if (image) parts.push(VISION_NOTE);
     const userMsg = image ? { role: "user", content: [{ type: "text", text: question }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: question };
@@ -588,11 +609,18 @@ export async function handleAssistant(req, env, opts = {}) {
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
         if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
+        if (reg.size) {
+          const chk = checkCitations(r.text, reg.size);
+          if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
+          if (chk.cited.size) send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) });
+        }
         let conversation = null;
         if (mode === "ask") {
           const isNew = !remembered;
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, reg.size ? { sources: reg.cards() } : null, now).catch(() => null);
+          const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
+          const keep = chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards;
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, keep.length ? { sources: keep } : null, now).catch(() => null);
         }
         send({ done: 1, via: r.via, steps: r.steps || 0, conversation, quota: await quotaNow() });
       } catch (e) {
@@ -614,7 +642,8 @@ export async function handleAssistant(req, env, opts = {}) {
       if (!items.length) throw new Error("bad_json");
       return json({ ok: true, mode, items, via: r.via, quota });
     }
-    return json({ ok: true, mode, answer: r.text, sources: cards, via: r.via, quota });
+    const chk = cards.length ? checkCitations(r.text, cards.length) : null;
+    return json({ ok: true, mode, answer: chk ? chk.text : r.text, sources: chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards, via: r.via, quota });
   } catch (e) {
     console.error("assistant", String(e && e.message).slice(0, 200));
     await refund();

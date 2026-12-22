@@ -96,6 +96,7 @@ export function chunkPages(pages) {
 
 /* ---------- كتابة الفهرس ---------- */
 async function writeChunks(env, doc, chunks) {
+  await dropVectors(env, doc.doc_id);
   const stmts = [env.DB.prepare("DELETE FROM kb_fts WHERE doc_id = ?").bind(doc.doc_id)];
   for (const c of chunks) stmts.push(env.DB.prepare("INSERT INTO kb_fts(body, title, doc_id, course_id, page) VALUES(?,?,?,?,?)").bind(c.t, doc.title || "", doc.doc_id, doc.course_id, c.p));
   for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
@@ -130,6 +131,7 @@ async function reconcile(env, deps) {
     } else if (old.course_id !== e.courseId || old.number !== num || old.title !== title) {
       stmts.push(env.DB.prepare("UPDATE kb_docs SET course_id=?, number=?, title=? WHERE doc_id=?").bind(e.courseId, num, title, id));
       stmts.push(env.DB.prepare("UPDATE kb_fts SET course_id=?, title=? WHERE doc_id=?").bind(e.courseId, title, id));
+      if (old.course_id !== e.courseId) await moveVectors(env, id, e.courseId);
       updated++;
     }
   }
@@ -143,6 +145,7 @@ async function reconcile(env, deps) {
     for (const id of types.keys()) if (!seen.has(id)) stmts.push(env.DB.prepare("DELETE FROM kb_meta WHERE doc_id=?").bind(id));
   } catch { /* 0028 غير مطبَّق */ }
   for (const id of have.keys()) if (!seen.has(id)) {
+    await dropVectors(env, id);
     stmts.push(env.DB.prepare("DELETE FROM kb_fts WHERE doc_id=?").bind(id));
     stmts.push(env.DB.prepare("DELETE FROM kb_docs WHERE doc_id=?").bind(id));
     removed++;
@@ -185,9 +188,11 @@ export async function syncKb(env, { now = Date.now(), deps, force = false, maxDo
       const due = (await env.DB.prepare("SELECT doc_id, course_id, number, title, tries FROM kb_docs WHERE status IN ('pending','retry') AND next_try_at <= ? ORDER BY tries, doc_id LIMIT ?").bind(now, maxDocs).all()).results || [];
       for (const d of due) done.push(await indexOne(env, deps, d, now));
     }
+    // بصمات المعنى للمقاطع الجديدة (دفعة صغيرة كل مرة حتى يكتمل الفهرس)
+    const embedded = await embedPending(env, { max: deps.embedMax || 48, embedFn: deps.embed });
     // ملف علق في «working» (انقطع الخادم) يعود للانتظار بعد مهلته
     await env.DB.prepare("UPDATE kb_docs SET status='retry' WHERE status='working' AND next_try_at <= ?").bind(now).run();
-    return { ...rec, indexed: done };
+    return { ...rec, indexed: done, embedded };
   } catch (e) {
     console.error("kb sync", String(e && e.message).slice(0, 160));
     return { error: "sync_failed" };
@@ -200,7 +205,9 @@ export async function kbStatus(env) {
   const failed = ((await env.DB.prepare("SELECT doc_id, course_id, number, title, error FROM kb_docs WHERE status IN ('failed','empty') ORDER BY course_id, number LIMIT 50").all()).results || [])
     .map((r) => ({ id: r.doc_id.slice(2), courseId: r.course_id, number: r.number, title: r.title, error: r.error }));
   const chunks = await env.DB.prepare("SELECT COUNT(*) AS n FROM kb_fts").first();
-  return { counts, chunks: Number((chunks && chunks.n) || 0), failed };
+  let vectors = 0;
+  try { const v = await env.DB.prepare("SELECT COUNT(*) AS n FROM kb_vec").first(); vectors = Number((v && v.n) || 0); } catch { /* 0030 غير مطبَّق */ }
+  return { counts, chunks: Number((chunks && chunks.n) || 0), vectors, failed };
 }
 
 export async function hasIndexed(env) {
@@ -235,15 +242,18 @@ export async function searchKb(env, terms, { courses = null, limit = 6, utype = 
   }
   if (utype) { where += " AND doc_id IN (SELECT doc_id FROM kb_meta WHERE utype = ?)"; args.push(utype); }
   let rows;
-  try { rows = (await env.DB.prepare("SELECT doc_id, course_id, page, title, body, bm25(kb_fts, 1.0, 2.5) AS s FROM kb_fts WHERE " + where + " ORDER BY s LIMIT 24").bind(...args).all()).results || []; }
+  try { rows = (await env.DB.prepare("SELECT rowid AS rid, doc_id, course_id, page, title, body, bm25(kb_fts, 1.0, 2.5) AS s FROM kb_fts WHERE " + where + " ORDER BY s LIMIT 24").bind(...args).all()).results || []; }
   catch { return []; }
   const per = {}; const out = [];
   for (const r of rows) {
     per[r.doc_id] = (per[r.doc_id] || 0) + 1;
     if (per[r.doc_id] > 2) continue;
-    out.push({ docId: r.doc_id, courseId: r.course_id, page: r.page == null ? null : Number(r.page), title: r.title, text: r.body });
+    out.push({ rid: Number(r.rid), docId: r.doc_id, courseId: r.course_id, page: r.page == null ? null : Number(r.page), title: r.title, text: r.body });
     if (out.length >= limit) break;
   }
+  return addNumbers(env, out);
+}
+async function addNumbers(env, out) {
   if (!out.length) return out;
   const ids = [...new Set(out.map((x) => x.docId))];
   const meta = new Map((((await env.DB.prepare("SELECT doc_id, number FROM kb_docs WHERE doc_id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all()).results) || []).map((r) => [r.doc_id, r.number]));
@@ -251,10 +261,96 @@ export async function searchKb(env, terms, { courses = null, limit = 6, utype = 
   return out;
 }
 
+/* ---------- البحث بالمعنى: bge-m3 متعدد اللغات (سؤال عربي يجد شريحة إنجليزية)، بصمة ثنائية 1024 بت في D1 ----------
+   فكرة البحث الهجين من مثال local_hybrid_search_rag في awesome-llm-apps (Apache-2.0)؛ الكود هنا مكتوب من جديد. */
+const BITS = 1024;
+const embedModel = (env) => env.CF_AI_EMBED_MODEL || "@cf/baai/bge-m3";
+const vectorsOn = (env) => !!env.AI && String(env.KB_VECTORS || "1") !== "0";
+const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); };
+const unb64 = (str) => { const s = atob(str), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+export function toBits(vec) {
+  const u = new Uint8Array(BITS / 8);
+  for (let i = 0; i < BITS && i < vec.length; i++) if (vec[i] > 0) u[i >> 3] |= 1 << (i & 7);
+  return b64(u);
+}
+const pop = (x) => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return Math.imul((x + (x >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+// تشابه بين 0 و1 (1 = متطابقتان) من عدد البتات المختلفة
+export function bitSim(a, b) {
+  const x = new Uint32Array(a.buffer, a.byteOffset, a.length >> 2), y = new Uint32Array(b.buffer, b.byteOffset, b.length >> 2);
+  let d = 0; for (let i = 0; i < x.length; i++) d += pop(x[i] ^ y[i]);
+  return 1 - d / BITS;
+}
+async function embedTexts(env, texts, embedFn, ms = 4000) {
+  if (embedFn) return embedFn(texts);
+  const run = env.AI.run(embedModel(env), { text: texts });
+  const out = await Promise.race([run, new Promise((ok) => setTimeout(() => ok(null), ms))]);
+  const data = out && (Array.isArray(out.data) ? out.data : Array.isArray(out.response) ? out.response : null);
+  return data && data.length === texts.length ? data : null;
+}
+async function dropVectors(env, docId) {
+  try { await env.DB.prepare("DELETE FROM kb_vec WHERE doc_id = ?").bind(docId).run(); } catch { /* 0030 غير مطبَّق */ }
+}
+async function moveVectors(env, docId, courseId) {
+  try { await env.DB.prepare("UPDATE kb_vec SET course_id = ? WHERE doc_id = ?").bind(courseId, docId).run(); } catch { /* 0030 غير مطبَّق */ }
+}
+// يحسب بصمات المعنى للمقاطع التي ليس لها بصمة بعد (دفعة واحدة صغيرة)
+export async function embedPending(env, { max = 48, embedFn = null } = {}) {
+  if (!embedFn && !vectorsOn(env)) return 0;
+  try {
+    const rows = (await env.DB.prepare("SELECT rowid AS rid, doc_id, course_id, title, body FROM kb_fts WHERE rowid NOT IN (SELECT rid FROM kb_vec) LIMIT ?").bind(max).all()).results || [];
+    if (!rows.length) return 0;
+    const vecs = await embedTexts(env, rows.map((r) => ((r.title ? r.title + ". " : "") + r.body).slice(0, 1600)), embedFn, 20000);
+    if (!vecs) return 0;
+    const stmts = rows.map((r, i) => env.DB.prepare("INSERT OR REPLACE INTO kb_vec(rid, doc_id, course_id, bits) VALUES(?,?,?,?)").bind(Number(r.rid), r.doc_id, r.course_id, toBits(vecs[i])));
+    for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+    return rows.length;
+  } catch (e) { console.error("kb embed", String(e && e.message).slice(0, 120)); return 0; }
+}
+export async function vectorSearch(env, query, { courses = null, limit = 14, utype = null, embedFn = null } = {}) {
+  if ((!embedFn && !vectorsOn(env)) || !String(query || "").trim()) return [];
+  try {
+    const [qv] = (await embedTexts(env, [String(query).slice(0, 600)], embedFn)) || [];
+    if (!qv) return [];
+    const q = unb64(toBits(qv));
+    let sql = "SELECT rid, bits FROM kb_vec WHERE 1=1"; const args = [];
+    if (Array.isArray(courses)) { const list = [...courses, SITE_COURSE]; sql += " AND course_id IN (" + list.map(() => "?").join(",") + ")"; args.push(...list); }
+    if (utype) { sql += " AND doc_id IN (SELECT doc_id FROM kb_meta WHERE utype = ?)"; args.push(utype); }
+    const rows = (await env.DB.prepare(sql + " LIMIT 6000").bind(...args).all()).results || [];
+    const top = rows.map((r) => ({ rid: Number(r.rid), sim: bitSim(q, unb64(r.bits)) })).sort((a, b) => b.sim - a.sim).slice(0, limit).filter((x) => x.sim > 0.55);
+    if (!top.length) return [];
+    const sim = new Map(top.map((x) => [x.rid, x.sim]));
+    const got = (await env.DB.prepare("SELECT rowid AS rid, doc_id, course_id, page, title, body FROM kb_fts WHERE rowid IN (" + top.map(() => "?").join(",") + ")").bind(...top.map((x) => x.rid)).all()).results || [];
+    const out = got.map((r) => ({ rid: Number(r.rid), docId: r.doc_id, courseId: r.course_id, page: r.page == null ? null : Number(r.page), title: r.title, text: r.body, sim: sim.get(Number(r.rid)) }))
+      .sort((a, b) => b.sim - a.sim);
+    return addNumbers(env, out);
+  } catch (e) { console.error("kb vector", String(e && e.message).slice(0, 120)); return []; }
+}
+
+// البحث الهجين: الكلمات (FTS5) والمعنى (bge-m3) معاً، مدمجان بترتيب الرتب المتبادل (RRF)، مقطعان على الأكثر من الملف نفسه.
+export async function hybridSearch(env, { terms = [], query = "", courses = null, utype = null, limit = 14, embedFn = null } = {}) {
+  const kwP = (async () => {
+    let r = Array.isArray(courses) && terms.length ? await searchKb(env, terms, { courses, limit, utype }) : [];
+    if (!r.length && terms.length) r = await searchKb(env, terms, { limit, utype });
+    return r;
+  })();
+  const vecP = vectorSearch(env, query, { courses, limit, utype, embedFn });
+  const [kw, vec] = await Promise.all([kwP, vecP]);
+  if (!vec.length) return kw;
+  const score = new Map(), item = new Map();
+  [kw, vec].forEach((list) => list.forEach((x, i) => { score.set(x.rid, (score.get(x.rid) || 0) + 1 / (60 + i)); if (!item.has(x.rid)) item.set(x.rid, x); }));
+  const per = {}, out = [];
+  for (const rid of [...score.keys()].sort((a, b) => score.get(b) - score.get(a))) {
+    const x = item.get(rid); per[x.docId] = (per[x.docId] || 0) + 1;
+    if (per[x.docId] > 2) continue;
+    out.push(x); if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /* ---------- ترتيب أدق، وقراءة محاضرة كاملة، وقائمة المحاضرات (أدوات الوكيل) ---------- */
 // نموذج ترتيب صغير على Workers AI يعيد ترتيب نتائج البحث حسب المعنى لا الكلمات فقط (أقل من ثانية ونصف وإلا الترتيب الأصلي).
 export async function rerank(env, query, items, topK = 6) {
-  if (!env.AI || items.length <= 1 || !String(query || "").trim()) return items.slice(0, topK);
+  if (!env.AI || !items.length || !String(query || "").trim()) return items.slice(0, topK);
   try {
     const run = env.AI.run(env.CF_AI_RERANK_MODEL || "@cf/baai/bge-reranker-base", {
       query: String(query).slice(0, 500),
@@ -267,11 +363,35 @@ export async function rerank(env, query, items, topK = 6) {
     const seen = new Set(), res = [];
     for (const r of list.slice().sort((a, b) => b.score - a.score)) {
       const i = Number(r.id);
-      if (Number.isInteger(i) && items[i] && !seen.has(i)) { seen.add(i); res.push(items[i]); }
+      const sc = Number(r.score), p = sc >= 0 && sc <= 1 ? sc : 1 / (1 + Math.exp(-sc)); // قد يعيد النموذج درجة خام: نحوّلها إلى 0..1
+      if (Number.isInteger(i) && items[i] && !seen.has(i)) { seen.add(i); res.push(Number.isFinite(p) ? { ...items[i], score: p } : items[i]); }
     }
     for (let i = 0; i < items.length && res.length < topK; i++) if (!seen.has(i)) res.push(items[i]);
     return res.slice(0, topK);
   } catch { return items.slice(0, topK); }
+}
+
+/* ---------- استرجاع يصحّح نفسه (فكرة Corrective RAG من awesome-llm-apps، Apache-2.0؛ الكود مكتوب من جديد) ----------
+   1) بحث هجين ثم ترتيب. 2) إن كانت أفضل نتيجة ضعيفة الصلة: كلمات بحث إنجليزية جديدة من نموذج صغير وبحث ثانٍ.
+   3) إن بقيت ضعيفة: weak = true فيقول المساعد بوضوح إن المحاضرات لا تغطي السؤال بدل أن يخترع. */
+export const minScore = (env) => (Number(env.KB_MIN_SCORE) > 0 ? Number(env.KB_MIN_SCORE) : 0.2);
+export async function retrieve(env, { query = "", words = [], courses = null, utype = null, topK = 6, expand = null, embedFn = null } = {}) {
+  const rq = (w) => w.filter((x) => /^[a-z]/.test(x)).join(" ") || query;
+  const run = async (w) => rerank(env, rq(w), await hybridSearch(env, { terms: w, query, courses, utype, limit: 14, embedFn }), topK);
+  const best = (list) => (list.length ? (list[0].score == null ? 1 : list[0].score) : 0);
+  const min = minScore(env);
+  let items = await run(words), corrected = false;
+  if (expand && best(items) < min) {
+    const more = ((await expand(env, query).catch(() => [])) || []).filter((w) => !words.includes(w));
+    if (more.length) {
+      const again = await run([...more, ...words]);
+      if (best(again) > best(items)) { items = again; corrected = true; }
+    }
+  }
+  const weak = best(items) < min;
+  // نُبقي المقاطع ذات الصلة فقط؛ وإن كانت كلها ضعيفة نُبقي اثنين ليعرف النموذج ما وُجد
+  const kept = items.filter((x) => x.score == null || x.score >= min * 0.5);
+  return { items: kept.length ? kept : items.slice(0, 2), weak, corrected };
 }
 
 export async function docInfo(env, docId) {
@@ -296,7 +416,7 @@ export async function readDoc(env, docId, from = null, to = null, maxChars = 900
 
 export async function listDocs(env, courses = null, limit = 80, utype = null) {
   const build = (withType) => {
-    let sql = "SELECT d.doc_id, d.course_id, d.number, d.title, d.status" + (withType ? ", COALESCE(m.utype, 'lecture') AS utype FROM kb_docs d LEFT JOIN kb_meta m ON m.doc_id = d.doc_id" : ", 'lecture' AS utype FROM kb_docs d") + " WHERE d.kind = 'lecture'";
+    let sql = "SELECT d.doc_id, d.course_id, d.number, d.title, d.status, d.pages" + (withType ? ", COALESCE(m.utype, 'lecture') AS utype FROM kb_docs d LEFT JOIN kb_meta m ON m.doc_id = d.doc_id" : ", 'lecture' AS utype FROM kb_docs d") + " WHERE d.kind = 'lecture'";
     const args = [];
     if (Array.isArray(courses) && courses.length) { sql += " AND d.course_id IN (" + courses.map(() => "?").join(",") + ")"; args.push(...courses); }
     if (utype && withType) { sql += " AND COALESCE(m.utype, 'lecture') = ?"; args.push(utype); }
