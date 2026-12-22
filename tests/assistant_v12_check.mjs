@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling } from "../functions/_lib/assistant.js";
+import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail } from "../functions/_lib/assistant.js";
 import { runProbe, CHECK } from "../functions/_lib/assistant-eval.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -96,7 +96,12 @@ ok(sent[0].body.messages.length === 4 && sent[0].body.messages[1].content === "�
 // 3) الافتراضي للشرح: الإنجليزية، أو العربية لمن اختارها — بلا تخمين من الكلمات
 plan = [{ sse: ["**Glomerular filtration** …"] }]; sent = [];
 await ask({ question: "اشرح لي آلية الترشيح الكبيبي" }, env);
-ok(/Medical explanations and exam questions: explain in English, even when the question is written in Arabic/.test(sys()) && userText() === "اشرح لي آلية الترشيح الكبيبي", "سؤال عربي بلا طلب لغة ← الشرح بالإنجليزية، والرسالة كما هي");
+ok(/Medical explanations and exam questions: explain in English, even when the question is written in Arabic/.test(sys()) && userText() === "اشرح لي آلية الترشيح الكبيبي\n\n(Explain in English.)", "سؤال عربي بلا طلب لغة ← الشرح بالإنجليزية مع سطر قصير بعد السؤال (Lite تجاهل قاعدة النظام وحدها في الفحص الحقيقي)");
+plan = [{ sse: ["الترشيح…"] }]; sent = [];
+await ask({ question: "اشرح لي آلية الترشيح الكبيبي", history: [{ role: "user", content: "تكلم عربي" }, { role: "assistant", content: "أبشر." }] }, env);
+ok(userText() === "اشرح لي آلية الترشيح الكبيبي", "بعد «تكلم عربي» في المحادثة: بلا ذيل، فطلبه يستمر");
+ok(askedLang("ليش؟", [{ role: "user", content: "عربي" }, { role: "user", content: "in English please" }]) === "en" && askedLang("اشرح بالانكلزي مع ترجمة عربي", []) === "bi" && askedLang("أضف المصطلحات الإنجليزية", [{ role: "user", content: "بالعربي" }]) === "ar", "آخر لغة طلبها الطالب هي التي تبقى، و«المصطلحات الإنجليزية» ليست طلب لغة");
+ok(v12Tail("هلو", [], "en", true) === "" && v12Tail("اشرح الكلية", [], "ar", false) === "", "التحية ومن اختار العربية: بلا ذيل");
 plan = [{ sse: ["**Glomerular filtration**\nالترشيح…"] }]; sent = [];
 await ask({ question: "اشرح لي آلية الترشيح الكبيبي", explain: "ar" }, env);
 ok(/Medical explanations and exam questions: explain in Arabic/.test(sys()), "من اختار «العربية مع المصطلحات» ← الشرح عربي");
@@ -119,7 +124,7 @@ await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: un
 ok(/\(Answer in English\.\)$/.test(userText()), "الطالب: لا تغيير قبل التفعيل");
 plan = [{ sse: ["الكلية…"] }]; sent = [];
 await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: undefined, GROQ_API_KEY: "k", ASSISTANT_V12: "1" }, "student");
-ok(userText() === "ما هي الكلية؟" && /Language:/.test(sys()), "ASSISTANT_V12=1 يفعّله للجميع");
+ok(userText() === "ما هي الكلية؟\n\n(Explain in English.)" && /Language:/.test(sys()), "ASSISTANT_V12=1 يفعّله للجميع");
 
 // 6) فحص النماذج: طلب صغير لكل نموذج، بالبث وبدونه، ونص الخطأ كما هو
 clearCool();

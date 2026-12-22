@@ -112,6 +112,29 @@ function lastBotLang(history) {
   const t = String(m.content || ""), lat = (t.match(/[A-Za-z]/g) || []).length, ar = (t.match(/[\u0600-\u06FF]/g) || []).length;
   return ar * 2 >= lat ? "ar" : "en";
 }
+// v14: آخر لغة طلبها الطالب صراحةً في هذه المحادثة («عربي»، «بالعربي»، «بالانكليزي»…)، أو null
+const AR_REQ = /(?:^|[^\u0600-\u06FF])(?:ب|بال|باللغة\s*ال|اللغة\s*ال|ال)?عربي(?:ة|ه)?(?![\u0600-\u06FF])|\bin arabic\b|\barabic\b/i;
+const BI_REQ = /ترجم|مع\s*(?:ال)?(?:ترجمة\s*)?(?:ال)?عرب|arabic translation|with arabic/i;
+export function askedLang(question, history) {
+  const msgs = [...(Array.isArray(history) ? history : []).filter((m) => m && m.role === "user").map((m) => typeof m.content === "string" ? m.content : ""), String(question || "")];
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const s = msgs[i];
+    if (/مصطلح/.test(s) && !/فقط|بس/.test(s)) continue; // «مع المصطلحات الإنجليزية» ليس طلب لغة
+    if (BI_REQ.test(s)) return "bi";
+    const en = EN_ASK.test(s), ar = AR_REQ.test(s);
+    if (en && !ar) return "en";
+    if (ar && !en) return "ar";
+  }
+  return null;
+}
+// v14: Flash-Lite يتبع رسالة الطالب أكثر من تعليمات النظام: سؤال طبي بالعربي ولغة الشرح الإنجليزية ولم يطلب الطالب العربية
+// يأخذ سطراً قصيراً بعده؛ التحية والشكر وطلب العربية بلا ذيل
+export function v12Tail(question, history, explain, smallTalk) {
+  if (smallTalk || explain === "ar") return "";
+  const asked = askedLang(question, history);
+  if (asked === "ar" || asked === "bi") return "";
+  return "\n\n(Explain in English.)";
+}
 const FOLLOW_NOTE = "The student's last message is an instruction about your previous answer, not a new question: apply it to the same topic. «كمل» / \"continue\": if the previous answer stopped mid-way, go on from exactly where it stopped; if it was complete, add what it left out (deeper mechanism, clinical relevance, likely exam points). Never repeat what was already said.";
 // «اشرح بعمق»، «بالتفصيل»، صورة صفحة، أو «كمل»: جواب أطول
 export const DEEP_RE = /عميق|بعمق|تفصيل|بالتفصيل|مفص[ّ]?ل|كامل|كل شي|كل شيء|ك[ـ]?م[ّ]?ل|أكمل|اكمل|in depth|deep|detailed|in detail|whole|continue/i;
@@ -878,7 +901,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (image) parts.push(VISION_NOTE);
     if (follow) parts.push(FOLLOW_NOTE);
     if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
-    const asked = v12 ? question : question + langTail(replyLang); // v12: رسالة الطالب كما كتبها، بلا ذيل يغلب طلبه
+    const asked = v12 ? question + v12Tail(question, history, explain, smallTalk) : question + langTail(replyLang); // v12: ذيل الإنجليزية فقط حين لم يطلب الطالب العربية
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
     return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
   };
