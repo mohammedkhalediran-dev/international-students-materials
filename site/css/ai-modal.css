@@ -187,3 +187,7 @@ body.ai-modal-open { overflow: hidden; }
 
 /* صفحة المساعد الكاملة */
 body.ai-page { margin: 0; background: var(--color-bg); overflow: hidden; }
+/* الشاشة الواسعة: التحية وصندوق الكتابة في وسط الصفحة قبل أول سؤال، كما في تطبيقات المحادثة */
+.ai-wide.ai-empty .ai-scroll { flex: 0 1 auto; margin-block-start: auto; }
+.ai-wide.ai-empty .ai-hero { padding-block-start: var(--space-4); }
+.ai-wide.ai-empty .ai-dock { margin-block-end: auto; padding-block-end: var(--space-7); }
