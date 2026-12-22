@@ -7,7 +7,7 @@ import { syncKb, rerank } from "../functions/_lib/kb.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
 DB._db.prepare("INSERT INTO user_data(user_id,k,v,t) VALUES(1,'ms.sem','3',1)").run();
 const U1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", U2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const texts = {
@@ -65,7 +65,7 @@ let ev = await ask(1, { question: "ما هو معقد الهجوم الغشائ�
 const steps = ev.filter((e) => e.step);
 ok(steps.map((s) => s.step.tool + ":" + s.step.state).join() === "search_lectures:run,search_lectures:done,read_lecture:run,read_lecture:done", "خطوات الوكيل تُبث للواجهة بالترتيب");
 ok(answer(ev) === "معقد الهجوم الغشائي يحلّ البكتيريا (م1، ص 2).", "كلام ما قبل الأداة يُمحى والجواب النهائي كاملاً");
-ok(sent.length === 3 && sent[0].body.tools.length === 4 && sent[0].body.tool_choice === "auto", "الأدوات الأربع تُرسل للنموذج");
+ok(sent.length === 3 && sent[0].body.tools.length === 6 && sent[0].body.tool_choice === "auto", "الأدوات الست تُرسل للنموذج");
 const toolMsgs = sent[2].body.messages.filter((m) => m.role === "tool");
 ok(toolMsgs.length === 2 && /\[م1\] L1 · المناعة الطبية — lecture 5: Complement \(p\.2\)/.test(toolMsgs[0].content) && /\[p\.2\] The classical pathway/.test(toolMsgs[1].content) && !/\[p\.1\]/.test(toolMsgs[1].content), "نتائج البحث برقم المصدر ومرجع المحاضرة، والقراءة من الصفحة المطلوبة");
 const asst = sent[1].body.messages.find((m) => m.role === "assistant" && m.tool_calls);

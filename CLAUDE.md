@@ -395,3 +395,4 @@
 - ملء الشاشة: داخل محادثة خاصة (≤900px) ودردشة الكورس (≤640px) يختفي رأس الموقع ويبقى رأس المحادثة وحده؛ زر الرجوع فيه.
 - المعاينة بلا خادم: صفحات dev-dm.html وdev-chat.html ببيانات وهمية كانت على فرع preview/chat-harness فقط (لا تُدمج). جُرّبت بمتصفح على 500px (فاتح وداكن) و1180px.
 - الإصدار: chat/dm/i18n ?v=tg30 وV = "medixa-tg123" (بعد دمج المساعد ai122). فحوص: msg_edit_reply_check (21) وcss_comment_check ضمن npm test.
+- (2026-12-22، بطلب محمد: «اريد ان يكون المساعد خارق»، مجاني فقط) الصور (📎 وصورة الصفحة تلقائياً، Gemini/Groq-vision/llama-4-scout)، kb_meta migrations/0028 وأداة search_past_questions وmake_quiz style:past، make_study_sheet ووضع sheet، أدوات متوازية، جداول في الواجهة. ASSISTANT.md «الخارق (ai125)». ai-chat.js وai-modal.css وi18n.js ?v=ai125، وV = "medixa-ai125". فحص tests/assistant_super_check.mjs. لا مفتاح مدفوع.

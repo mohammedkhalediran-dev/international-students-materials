@@ -133,6 +133,15 @@ async function reconcile(env, deps) {
       updated++;
     }
   }
+  // نوع الملف (محاضرة/أسئلة سابقة/اختبار) في جدول مستقل؛ قاعدة لم يُطبَّق فيها 0028 تتجاهله
+  try {
+    const types = new Map(((await env.DB.prepare("SELECT doc_id, utype FROM kb_meta").all()).results || []).map((r) => [r.doc_id, r.utype]));
+    for (const e of list) {
+      const t = ["exam", "quiz"].includes(e.type) ? e.type : "lecture";
+      if (types.get("u:" + e.id) !== t) stmts.push(env.DB.prepare("INSERT INTO kb_meta(doc_id, utype) VALUES(?,?) ON CONFLICT(doc_id) DO UPDATE SET utype=excluded.utype").bind("u:" + e.id, t));
+    }
+    for (const id of types.keys()) if (!seen.has(id)) stmts.push(env.DB.prepare("DELETE FROM kb_meta WHERE doc_id=?").bind(id));
+  } catch { /* 0028 غير مطبَّق */ }
   for (const id of have.keys()) if (!seen.has(id)) {
     stmts.push(env.DB.prepare("DELETE FROM kb_fts WHERE doc_id=?").bind(id));
     stmts.push(env.DB.prepare("DELETE FROM kb_docs WHERE doc_id=?").bind(id));
@@ -215,7 +224,7 @@ export function keywords(text) {
 export const latinCount = (words) => words.filter((w) => /^[a-z]/.test(w)).length;
 
 // يعيد أفضل المقاطع من كورس الطالب (ودليل الموقع)، مقطعين على الأكثر من الملف نفسه.
-export async function searchKb(env, terms, { courses = null, limit = 6 } = {}) {
+export async function searchKb(env, terms, { courses = null, limit = 6, utype = null } = {}) {
   const words = (terms || []).filter(Boolean).slice(0, 14);
   if (!env.DB || !words.length) return [];
   const match = words.map((w) => '"' + w.replace(/"/g, "") + '"' + (w.length >= 4 ? "*" : "")).join(" OR ");
@@ -224,6 +233,7 @@ export async function searchKb(env, terms, { courses = null, limit = 6 } = {}) {
     const list = [...courses, SITE_COURSE];
     where += " AND course_id IN (" + list.map(() => "?").join(",") + ")"; args.push(...list);
   }
+  if (utype) { where += " AND doc_id IN (SELECT doc_id FROM kb_meta WHERE utype = ?)"; args.push(utype); }
   let rows;
   try { rows = (await env.DB.prepare("SELECT doc_id, course_id, page, title, body, bm25(kb_fts, 1.0, 2.5) AS s FROM kb_fts WHERE " + where + " ORDER BY s LIMIT 24").bind(...args).all()).results || []; }
   catch { return []; }
@@ -284,8 +294,14 @@ export async function readDoc(env, docId, from = null, to = null, maxChars = 900
   return { text: out.join("\n"), truncated: used >= maxChars, chunks: rows.length };
 }
 
-export async function listDocs(env, courses = null, limit = 80) {
-  let sql = "SELECT doc_id, course_id, number, title, status FROM kb_docs WHERE kind = 'lecture'", args = [];
-  if (Array.isArray(courses) && courses.length) { sql += " AND course_id IN (" + courses.map(() => "?").join(",") + ")"; args = courses; }
-  return (await env.DB.prepare(sql + " ORDER BY course_id, number LIMIT ?").bind(...args, limit).all()).results || [];
+export async function listDocs(env, courses = null, limit = 80, utype = null) {
+  const build = (withType) => {
+    let sql = "SELECT d.doc_id, d.course_id, d.number, d.title, d.status" + (withType ? ", COALESCE(m.utype, 'lecture') AS utype FROM kb_docs d LEFT JOIN kb_meta m ON m.doc_id = d.doc_id" : ", 'lecture' AS utype FROM kb_docs d") + " WHERE d.kind = 'lecture'";
+    const args = [];
+    if (Array.isArray(courses) && courses.length) { sql += " AND d.course_id IN (" + courses.map(() => "?").join(",") + ")"; args.push(...courses); }
+    if (utype && withType) { sql += " AND COALESCE(m.utype, 'lecture') = ?"; args.push(utype); }
+    return env.DB.prepare(sql + " ORDER BY d.course_id, d.number LIMIT ?").bind(...args, limit).all();
+  };
+  try { return (await build(true)).results || []; }
+  catch { return utype && utype !== "lecture" ? [] : ((await build(false)).results || []); }
 }

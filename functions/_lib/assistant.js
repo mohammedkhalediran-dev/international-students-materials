@@ -20,7 +20,7 @@ const fail = (error, status, message) => json({ ok: false, error, message }, sta
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 
 export const dayKeyOf = (now) => new Date(now + 3 * 3600 * 1000).toISOString().slice(0, 10); // يوم بغداد
-const MODES = ["ask", "quiz", "cards", "anatomy"];
+const MODES = ["ask", "quiz", "cards", "anatomy", "sheet"];
 const PAGES_CHARS = 14000;
 
 const STYLE_AR = [
@@ -31,6 +31,22 @@ const STYLE_AR = [
   "- لكل معلومة طبية مهمة أضف حيلة حفظ قصيرة. لا حيل حفظ ولا نطق في أسئلة المواعيد والجدول والامتحانات والتبليغات: أجب عنها مباشرة في سطر لكل موعد.",
   "- الجواب قصير ومنظم بنقاط."
 ].join("\n");
+
+// ورقة المذاكرة: على طريقة الطالب المفضلة (المصطلح الإنجليزي عنواناً، النطق بالعربية، شرح عربي، حيلة حفظ)
+export const SHEET_PROMPT = [
+  "أنت «مساعد Medixa». اكتب «ورقة مذاكرة» من نص المحاضرة المرفق فقط، تغطي أجزاءه كلها بالترتيب، لطالب طب دولي يقرأ العربية.",
+  "لكل مصطلح أو مفهوم مهم اكتب هذا الشكل بالضبط:",
+  "### المصطلح الإنجليزي كما في الملف",
+  "النطق: بحروف عربية في جزأين أو ثلاثة بشرطة، مثل هايبو-ثالاموس",
+  "الشرح: جملتان أو ثلاث بعربية بسيطة، بلا أي كلمة إنجليزية داخل السطر العربي",
+  "حيلة الحفظ: قصيرة وطريفة",
+  "(ص N) رقم الصفحة من [p.N]",
+  "لا تستعمل اختصاراً أو رقماً روميّاً وحده؛ اكتب الاسم الكامل. لا تخترع معلومة ليست في النص.",
+  "في النهاية قسم «## أهم النقاط للامتحان» من 5 إلى 8 نقاط قصيرة."
+].join("\n");
+
+const VISION_NOTE = "أرفق الطالب صورة (صفحة محاضرة أو سؤال امتحان أو شكل أو جدول). اقرأ ما فيها بدقة: النص والجداول والأشكال والأسهم والتسميات. إن كانت سؤال اختيار من متعدد فاذكر الجواب الصحيح وسببه باختصار. لا تخترع ما لا يظهر في الصورة، وإن كانت غير واضحة فقل ذلك واطلب صورة أوضح.";
+const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 export function systemPrompt(mode, o) {
   const lang = o.lang === "en" ? "en" : "ar";
@@ -51,8 +67,8 @@ export function systemPrompt(mode, o) {
   } else if (o.hasContext) {
     base.push("لديك «سياق المحاضرة». اعتمد عليه أولاً. إن لم يكن الجواب فيه فقل «لا أعرف — هذا ليس في ملخص المحاضرة.» ثم معلومة عامة موسومة بـ «معلومة عامة:» إن كنت متأكداً.");
   } else if (mode === "ask" && o.agent) {
-    base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz).",
-      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل أو التلخيص، واستعمل make_quiz إن طلب اختباراً أو بطاقات أو مراجعة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
+    base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وفي أسئلة الأساتذة السابقة وحدها (search_past_questions) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz، وstyle: past ليكون على نمط أسئلة الأساتذة) وتكتب ورقة مذاكرة كاملة تظهر له مباشرة (make_study_sheet).",
+      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
       "اذكر المصدر بعد كل معلومة من الملفات هكذا: (م2، ص 5)، فقط بأرقام [مN] التي ظهرت لك. لا تخترع محاضرة أو صفحة. ما ليس في الملفات اكتب قبله «معلومة عامة (ليست من ملفاتك):».",
       "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
   } else if (mode === "ask" && o.hasSources) {
@@ -191,7 +207,8 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
   let text = "";
   const push = (d) => { if (d) { text += d; emit(d); } };
   if (p.name === "workers") {
-    const models = [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fp8"].filter((m, i, a) => a.indexOf(m) === i);
+    const models = p.vision ? [env.CF_AI_VISION_MODEL || "@cf/meta/llama-4-scout-17b-16e-instruct"]
+      : [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fp8"].filter((m, i, a) => a.indexOf(m) === i);
     let last = new Error("empty_response");
     for (const model of models) {
       try {
@@ -223,9 +240,18 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
 }
 
 // يجرّب المزوّدين بالترتيب. إن انقطع مزوّد بعد أن بدأ يكتب نرسل reset ونبدأ من جديد مع التالي.
-export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset) {
-  let last = new Error("no_provider");
-  for (const p of providerChain(env)) {
+// مزوّدون يفهمون الصور: Gemini، ونماذج Groq البصرية، وWorkers AI (llama-4-scout).
+export function visionCapable(p) {
+  if (p.name === "gemini" || p.name === "workers") return true;
+  if (p.name === "groq") return /llama-4|vision|scout|maverick/i.test(p.model);
+  return false;
+}
+
+export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false } = {}) {
+  let last = new Error(vision ? "no_vision_provider" : "no_provider");
+  for (const p0 of providerChain(env)) {
+    if (vision && !visionCapable(p0)) continue;
+    const p = vision ? { ...p0, vision: true } : p0;
     let started = false;
     try {
       const text = await streamOne(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); });
@@ -480,11 +506,16 @@ export async function handleAssistant(req, env, opts = {}) {
   const pages = cleanPages(b.pages);
   const structure = clip(b.structure, 120).trim(), region = clip(b.region, 80).trim();
   let question = clip(b.question, 600).trim();
+  // صورة يرفقها الطالب (صورة من الكاميرا أو صفحة المحاضرة) للسؤال والتشريح فقط، حتى 1.5 ميغا تقريباً
+  const image = (mode === "ask" || mode === "anatomy") && typeof b.image === "string" && b.image ? b.image : null;
+  if (image && (image.length > 1600000 || !IMAGE_RE.test(image))) return fail("bad_image", 400, "الصورة غير صالحة أو كبيرة جداً.");
+  if (!question && image) question = "اشرح لي ما في هذه الصورة.";
   if (!question && mode === "quiz") question = "اصنع 5 أسئلة اختيار من متعدد.";
   if (!question && mode === "cards") question = "اصنع 8 بطاقات مراجعة.";
+  if (!question && mode === "sheet") question = "اكتب ورقة مذاكرة لهذه المحاضرة.";
   if (!question && mode === "anatomy" && structure) question = "اشرح لي هذه البنية.";
   if (!question) return fail("bad_request", 400, "اكتب سؤالك.");
-  if ((mode === "quiz" || mode === "cards") && !pages.length && !clip(b.context, 50).trim()) return fail("no_lecture", 400, "اختر محاضرة أولاً ليصنع المساعد الأسئلة من ملفها.");
+  if ((mode === "quiz" || mode === "cards" || mode === "sheet") && !pages.length && !clip(b.context, 50).trim()) return fail("no_lecture", 400, "اختر محاضرة أولاً ليصنع المساعد الأسئلة من ملفها.");
   if (!providerChain(env).length) return fail("ai_not_configured", 503, "المساعد الذكي غير مفعّل بعد على الخادم.");
 
   const globalCap = Number(env.GLOBAL_DAILY_UNITS) > 0 ? Number(env.GLOBAL_DAILY_UNITS) : 0;
@@ -507,12 +538,16 @@ export async function handleAssistant(req, env, opts = {}) {
     .filter((m) => m && (m.role === "user" || m.role === "assistant"))
     .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : []);
   // الوكيل (أدوات على المنصة) للسؤال العام مع البث؛ سؤال عن ملف مختار يبقى مباشراً وسريعاً
-  const agentOn = b.stream === true && mode === "ask" && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
+  const agentOn = b.stream === true && mode === "ask" && !image && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
   const reg = makeRegistry();
   let courses = null;
 
   // يبني الرسائل: سياق المنصة والبحث في المحاضرات يجريان معاً
   const prepare = async () => {
+    if (mode === "sheet") { // ورقة مذاكرة لملف المحاضرة المختار: المصطلح، النطق، الشرح، حيلة الحفظ، الصفحة
+      const src = pages.length ? pages.map((x) => "[p." + x.p + "] " + x.t).join("\n") : context;
+      return { messages: [{ role: "system", content: SHEET_PROMPT + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
+    }
     let platform = "", found = [];
     if (mode === "ask") {
       const k = await studentKeys(env, user);
@@ -533,7 +568,9 @@ export async function handleAssistant(req, env, opts = {}) {
     else if (context) parts.push("سياق المحاضرة:\n" + context);
     else if (found.length) parts.push("مقتطفات من محاضرات المنصة:\n" + formatResults(reg, found, 1100));
     else if (agentOn) parts.push("مقتطفات من محاضرات المنصة: لم يجد البحث التلقائي شيئاً؛ استعمل الأدوات إن كان السؤال عن محتوى المحاضرات.");
-    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, { role: "user", content: question }], cards: reg.cards() };
+    if (image) parts.push(VISION_NOTE);
+    const userMsg = image ? { role: "user", content: [{ type: "text", text: question }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: question };
+    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
   };
 
   // البث: الكلمات تصل للطالب فور كتابتها بدل انتظار الجواب كاملاً
@@ -547,15 +584,15 @@ export async function handleAssistant(req, env, opts = {}) {
         if (reg.size) send({ sources: reg.cards() });
         let r = null;
         if (agentOn) {
-          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, parseItems, aiText, extraParams, providerChain }); }
+          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: SHEET_PROMPT, parseItems, aiText, extraParams, providerChain }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
-        if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }));
+        if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
         let conversation = null;
         if (mode === "ask") {
           const isNew = !remembered;
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
-          conversation = await saveTurn(env, user, id, isNew, question, r.text, reg.size ? { sources: reg.cards() } : null, now).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, reg.size ? { sources: reg.cards() } : null, now).catch(() => null);
         }
         send({ done: 1, via: r.via, steps: r.steps || 0, conversation, quota: await quotaNow() });
       } catch (e) {
@@ -570,7 +607,7 @@ export async function handleAssistant(req, env, opts = {}) {
 
   try {
     const { messages, cards } = await prepare();
-    const r = await runChain(env, messages, json_ ? 3000 : 1800, fetchImpl);
+    const r = image ? await streamChain(env, messages, 1800, fetchImpl, () => {}, () => {}, { vision: true }) : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : 1800, fetchImpl);
     const quota = await quotaNow();
     if (json_) {
       const items = parseItems(r.text, mode);
