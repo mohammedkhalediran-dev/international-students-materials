@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-ai141";
+var V = "medixa-nav142";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -32,7 +32,7 @@ var SHELL = [
   "css/studio-search.css?v=ink2",
   "css/studio-settings.css?v=nw65b",
   "css/studio-textactions.css?v=nw65c",
-  "css/studio.css?v=hl70",
+  "css/studio.css?v=nav142",
   "css/study-mode-v5.css",
   "css/study-suite-v85.css",
   "css/style.css?v=home128",
@@ -81,13 +81,13 @@ var SHELL = [
   "js/studio-assistant.js?v=ai141",
   "js/studio-compact.js?v=nw65b",
   "js/studio-core.js?v=compact2",
-  "js/studio-ink.js?v=my138",
+  "js/studio-ink.js?v=nav142",
   "js/studio-laser.js?v=nw65b",
   "js/studio-panels.js?v=compact1",
-  "js/studio-reader.js?v=bk81",
+  "js/studio-reader.js?v=nav142",
   "js/studio-search.js?v=ink2",
   "js/studio-shell.js?v=nw65b",
-  "js/studio-smart.js?v=tr78",
+  "js/studio-smart.js?v=nav142",
   "js/studio-split.js?v=studio4",
   "js/studio-tabs.js?v=my138",
   "js/studio-timer.js?v=nw65b",

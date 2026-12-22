@@ -127,7 +127,7 @@ try:
         chk(len(stored(pg)) == n0, 'large contact (palm) is rejected')
         # after a stylus was used, fingers navigate (auto stylus mode)
         y0 = pg.evaluate("scrollY"); line(pg, 'touch', 65, P(pg, 0.5, 0.8), P(pg, 0.5, 0.4), steps=8, wait=80)
-        chk(len(stored(pg)) == n0 and pg.evaluate("scrollY") > y0, 'after a stylus is seen, one finger scrolls instead of drawing')
+        chk(len(stored(pg)) == n0 and pg.evaluate("MedixaStudio.gesture.native || scrollY > " + str(y0)), 'after a stylus is seen, one finger scrolls (natively) instead of drawing')
         pg.evaluate("MedixaStudio.gesture.forgetPen(); scrollTo(0,0)"); pg.wait_for_timeout(200)
         # stylus-only setting
         pg.evaluate("MedixaStudio.setInput({stylusOnly:true})"); n0 = len(stored(pg))

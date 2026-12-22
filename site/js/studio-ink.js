@@ -524,7 +524,6 @@
     pg.base = pg.ink;                                              /* older callers read committed ink from pg.base */
     pg.px = (u, v) => [(u + pg.ext.l) * pg.pw, (v + pg.ext.t) * pg.ph];
     S.pages.set(pg.n, pg); inkPages.set(o.ink, pg);
-    o.ink.style.touchAction = 'none';
     sizePage(pg); paint(pg);
     /* a resize clears the canvas: redraw in the same callback (before paint), so annotations never blink while zooming */
     if (window.ResizeObserver) new ResizeObserver(() => { const w = pg.ink.width, h = pg.ink.height; sizePage(pg); if (pg.on && (pg.ink.width !== w || pg.ink.height !== h)) renderInk(pg); paint(pg); }).observe(o.ink);
@@ -546,7 +545,7 @@
      limits (28-46) took most fingers for palms and the finger could neither scroll nor zoom (2026-10-21, محمد). */
   const PALM = { low: { window: 250, size: 130 }, medium: { window: 500, size: 100 }, high: { window: 900, size: 80 } };
   const PENDING_MS = 70, PENDING_PX = 7, HOLD_MS = 520;
-  const G = { ptrs: new Map(), state: 'idle', penDown: null, lastPenUp: 0, nav: null, drag: null, hover: null, lastScroll: 0, selfScroll: 0, inertia: 0 };
+  const G = { native: false, ptrs: new Map(), state: 'idle', penDown: null, lastPenUp: 0, nav: null, drag: null, hover: null, lastScroll: 0, selfScroll: 0, inertia: 0 };
   let penSeenAt = +(rd(PEN_SEEN_KEY, 0)) || 0;
   /* «القلم يكتب والإصبع يحرّك» (pen mode). fingerMode: 'auto' = on once an Apple Pencil was used on this device (the
      switch is automatic); 'nav' = always on; 'draw' = off (the finger writes too). The toolbar toggle sets nav / draw. */
@@ -558,7 +557,7 @@
   };
   function markPen() {
     const t = Date.now(), first = !penSeenAt || t - penSeenAt > 60 * 864e5;
-    if (t - penSeenAt > 60000) { penSeenAt = t; wr(PEN_SEEN_KEY, t); emit('input', S.input); }
+    if (t - penSeenAt > 60000) { penSeenAt = t; syncNative(); wr(PEN_SEEN_KEY, t); emit('input', S.input); }
     if (first && (S.input.fingerMode || 'auto') === 'auto') emit('pen-detected', true);   /* the toolbar tells the student once */
   }
   const setG = st => { if (G.state !== st) { G.state = st; document.documentElement.dataset.gesture = st; emit('gesture', st); } };
@@ -572,6 +571,22 @@
   const stopInertia = () => { if (G.inertia) { cancelAnimationFrame(G.inertia); G.inertia = 0; } };
   for (const ev of ['wheel', 'keydown']) addEventListener(ev, stopInertia, { passive: true, capture: true });
 
+  /* Native scrolling (2026-12-22, محمد: «التنقل لا زال فيه مشكلة»): when the finger only navigates (pen mode / hand tool)
+     and the page fits the screen, the browser itself scrolls — its own speed, momentum and catch — and the engine stays
+     out. Two fingers, the Pencil, palms and a held word are kept from the browser by preventDefault below. A page wider
+     than the screen (zoomed in) still uses dragBy, which moves freely in both directions. */
+  function syncNative() {
+    const c = col(), wide = !!c && c.scrollWidth > c.clientWidth + 2, on = !wide && (S.tool === 'hand' || penMode());
+    if (on === G.native) return; G.native = on; document.documentElement.classList.toggle('st-native', on);
+  }
+  const keepTouch = e => {
+    if (!G.native || !e.cancelable || !e.target.closest || !e.target.closest('#pages') || (blocked(e.target) && !e.target.closest('canvas.ink'))) return;
+    const r = [...G.ptrs.values()];
+    if (api.touchHold || G.nav || G.penDown != null || r.some(x => x.role === 'rejected' || x.role === 'draw' || x.role === 'ignored' || x.role === 'pan')
+      || (S.input.twoFinger && e.touches.length > 1) || (S.tool !== 'hand' && [...e.changedTouches].some(t => t.touchType === 'stylus'))) e.preventDefault();
+  };
+  for (const ev of ['touchstart', 'touchmove']) document.addEventListener(ev, keepTouch, { passive: false, capture: true });
+
   function onDown(e) {
     stopInertia(); if (G.drag && ![...G.ptrs.values()].some(r => r.role === 'pan' || r.role === 'nav')) dragEnd();   /* a finger the system took away without telling us */
     if (api.reader && api.reader.cancelSettle) api.reader.cancelSettle();
@@ -581,6 +596,7 @@
     if (e.pointerType === 'touch') return touchDown(e, pg);
     if (e.pointerType === 'pen') markPen();
     if (!pg) { if (e.pointerType === 'mouse' && e.button === 1) startPan(e, null); return; }
+    if (e.pointerType === 'pen' && G.native && S.tool === 'hand') { G.ptrs.set(e.pointerId, { id: e.pointerId, type: 'pen', pg, role: 'native', t0: now() }); return; }
     if (e.pointerType === 'pen') { G.penDown = e.pointerId; palmSweep(); }
     if (e.pointerType === 'mouse' && e.button === 1) { e.preventDefault(); return startPan(e, pg); }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -596,13 +612,14 @@
     if (!S.input.palm) return;
     for (const r of G.ptrs.values()) {
       if (r.type !== 'touch') continue;
-      if (r.role === 'pending') { clearTimeout(r.timer); r.role = 'rejected'; continue; }
+      if (r.role === 'pending' || r.role === 'native') { clearTimeout(r.timer); r.role = 'rejected'; continue; }
       if (r.role === 'draw') { const fresh = now() - r.t0 < 450 || r.len < 30; endTool(r, fresh ? 'discard' : 'commit'); r.role = 'rejected'; }
       else if (r.role === 'pan' && now() - r.t0 < 450) { stopInertia(); dragEnd(); r.role = 'rejected'; }   /* a palm landing just before the pen does not move the page */
     }
   }
   function touchDown(e, pg) {
     const t = now(), P = PALM[S.input.palmSens] || PALM.medium;
+    if (e.isPrimary) for (const r of [...G.ptrs.values()]) if (r.type === 'touch' && r.id !== e.pointerId && ['native', 'ignored', 'rejected'].includes(r.role)) G.ptrs.delete(r.id);   /* a first finger: anything left from before was lost by the system */
     const rec = { id: e.pointerId, type: 'touch', pg, role: null, t0: t, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, buf: [e], len: 0 };
     G.ptrs.set(e.pointerId, rec);
     const pm = penMode();
@@ -611,6 +628,7 @@
     if (G.nav) { rec.role = 'ignored'; return; }                   /* a third finger during a pinch changes nothing */
     const live = [...G.ptrs.values()].filter(r => r.type === 'touch' && r.role !== 'rejected' && r.role !== 'ignored');
     if (live.length >= 2) { if (S.input.twoFinger) startNav(live.slice(-2)); else rec.role = 'ignored'; return; }
+    if (G.native) { rec.role = 'native'; rec.buf = null; return; }   /* the browser scrolls; it sends pointercancel when it starts */
     if (!pg || pm || S.tool === 'hand') return startPan(e, pg, rec);
     try { pg.ink.setPointerCapture(e.pointerId); } catch {}
     rec.role = 'pending'; rec.timer = setTimeout(() => promote(rec), PENDING_MS);
@@ -633,6 +651,7 @@
       if (Math.hypot(e.clientX - rec.x0, e.clientY - rec.y0) > PENDING_PX) promote(rec);
       return;
     }
+    if (rec.role === 'native') { rec.x = e.clientX; rec.y = e.clientY; return; }
     if (rec.role === 'pan') return panMove(rec, e);
     if (rec.role === 'nav') return navMove(e);
     if (rec.role === 'draw') moveTool(rec, e);
@@ -1082,7 +1101,7 @@
     S.tool = t; document.querySelectorAll('[data-tool]').forEach(b => { b.classList.toggle('active', b.dataset.tool === t); b.setAttribute('aria-pressed', String(b.dataset.tool === t)); });
     document.documentElement.dataset.studioTool = t;
     if (G.hover) { const pg = G.hover.pg; G.hover = null; paint(pg); }
-    emit('tool', t);
+    syncNative(); emit('tool', t);
   }
   const KEYS = { p: 'pen', h: 'highlight', e: 'eraser', l: 'lasso', t: 'text', v: 'hand' };
   function bindUi() {
@@ -1234,7 +1253,7 @@
   }
   function commit(ops) { if (ops && ops.length) { S.hist.push(ops); markDirty(); } }
   function setStyle(tool, props) { const g = GROUPS[tool] || tool; if (!S.styles[g]) return null; S.styles[g] = cleanStyle(g, Object.assign({}, S.styles[g], props)); saveStyles(); emit('style'); return S.styles[g]; }
-  function setInput(props) { Object.assign(S.input, props || {}); S.input = Object.assign({}, DEF_INPUT, S.input); if (!['auto', 'nav', 'draw'].includes(S.input.fingerMode)) S.input.fingerMode = 'auto'; wr(INPUT_KEY, S.input); try { localStorage.setItem('medixa.penOnly', String(!!S.input.stylusOnly)); } catch {} emit('input', S.input); emit('penonly', S.input.stylusOnly); }
+  function setInput(props) { Object.assign(S.input, props || {}); S.input = Object.assign({}, DEF_INPUT, S.input); if (!['auto', 'nav', 'draw'].includes(S.input.fingerMode)) S.input.fingerMode = 'auto'; wr(INPUT_KEY, S.input); try { localStorage.setItem('medixa.penOnly', String(!!S.input.stylusOnly)); } catch {} syncNative(); emit('input', S.input); emit('penonly', S.input.stylusOnly); }
   /* the saved highlights of one page, multiplied straight onto the page pixels (ctx of the page canvas): the text stays black */
   function bakeHighlights(n, ctx, w, h) {
     const list = S.items.filter(s => s && s.page === n && C.validStroke(s) && isHl(s));
@@ -1245,7 +1264,8 @@
     S, C, init, draftKeys, setPageActive, pageOrder, addBlank, removeBlank, moveBlank, detachPage, setSources(n) { S.nSources = n; }, marginReport, setMargins, marginsOf, needExt, saveLayout, registerTool(n, t) { TOOLS[n] = t; }, addItem, removeItems, clearPage, patchItem, reorder, commit, fitTextHeight, rebuildIndexPage, setState, banner,
     page: n => S.pages.get(n), bakeHighlights, ready, attachPage, setTool, undo, redo, flush, mergeAndSave, recoverDraft, exportPdf, on, emit, markDirty, rebuildAll, invalidate, paint, idx, rebuildIndex, drawStroke, drawTextBox, aspect, downloadJson,
     style: tool => S.styles[GROUPS[tool] || tool] || null, setStyle, input: () => S.input, setInput, penMode, markPen,
-    gesture: { get state() { return G.state; }, get pointers() { return [...G.ptrs.values()].map(r => ({ id: r.id, type: r.type, role: r.role })); }, get penSeen() { return penSeenAt; }, forgetPen() { penSeenAt = 0; wr(PEN_SEEN_KEY, 0); emit('input', S.input); } },
+    gesture: { get state() { return G.state; }, get pointers() { return [...G.ptrs.values()].map(r => ({ id: r.id, type: r.type, role: r.role })); }, get penSeen() { return penSeenAt; }, get native() { return G.native; }, forgetPen() { penSeenAt = 0; syncNative(); wr(PEN_SEEN_KEY, 0); emit('input', S.input); } },
+    syncNative, touchHold: false,
     setPenOnly(v) { setInput({ stylusOnly: !!v }); },
     penMode() { return penMode(); },
     /* the toolbar toggle: 'nav' = the pen writes, the finger scrolls and zooms; 'draw' = the finger writes too; 'auto' */
