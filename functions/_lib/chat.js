@@ -8,6 +8,7 @@
 // الإشراف: rep وadmin يحذفان ويكتمان. الدردشة مفعّلة افتراضياً؛ CHAT_ENABLED=0 يغلقها (404).
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
+import { bump, stopTyping, roomScope, claimPhoto, purgeMessage, reactionsFor, pinFor, IMG } from "./msgcore.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
@@ -34,9 +35,10 @@ const RE = "[[re]]";
 function plainOf(body) {
   let t = String(body || ""), title = "";
   for (;;) {
-    const m = t.startsWith(ATT) ? ATT : t.startsWith(RE) ? RE : null;
+    const m = t.startsWith(ATT) ? ATT : t.startsWith(RE) ? RE : t.startsWith(IMG) ? IMG : null;
     if (!m) break;
     const nl = t.indexOf("\n"), line = nl < 0 ? t.slice(m.length) : t.slice(m.length, nl);
+    if (m === IMG) title = "📷 صورة";
     if (m === ATT) { try { title = String(JSON.parse(line).title || ""); } catch { /* تالف */ } }
     t = nl < 0 ? "" : t.slice(nl + 1);
   }
@@ -45,7 +47,7 @@ function plainOf(body) {
 /* سطور [[att]]/[[re]] في أول الرسالة (تبقى عند التعديل) */
 function headOf(body) {
   let t = String(body || ""), head = "";
-  while (t.startsWith(ATT) || t.startsWith(RE)) {
+  while (t.startsWith(ATT) || t.startsWith(RE) || t.startsWith(IMG)) {
     const nl = t.indexOf("\n");
     if (nl < 0) return head + t + "\n";
     head += t.slice(0, nl + 1); t = t.slice(nl + 1);
@@ -67,7 +69,7 @@ async function allowedSlugs(env, user) {
   const sem = await semesterOf(env, user.id);
   return sem ? ["s" + sem] : [];
 }
-const roomOk = async (env, user, roomId) => {
+export const roomOk = async (env, user, roomId) => {
   const slugs = await allowedSlugs(env, user);
   if (!slugs.length) return false;
   const q = "SELECT 1 AS x FROM chat_rooms WHERE id=? AND slug IN (" + slugs.map(() => "?").join(",") + ")";
@@ -122,7 +124,9 @@ export async function handleChat(req, env, opts = {}) {
     });
     if (before) { // رسائل أقدم عند التمرير للأعلى
       const old = (await env.DB.prepare(COLS + "AND m.id<? ORDER BY m.id DESC LIMIT ?").bind(user.id, room, before, OLDER + 1).all()).results || [];
-      return json({ ok: true, items: shape(old.slice(0, OLDER).reverse()), older: old.length > OLDER });
+      const items = shape(old.slice(0, OLDER).reverse());
+      const rx = items.length ? await reactionsFor(env, "room", "m.room_id=?", [room], user.id, items[0].id, before - 1) : {};
+      return json({ ok: true, items, older: old.length > OLDER, rx });
     }
     let rows, older = false, more = false;
     if (after > 0) { // الجديد بالترتيب: لا قفز فوق رسائل إن وصل أكثر من صفحة بين استعلامين
@@ -149,7 +153,11 @@ export async function handleChat(req, env, opts = {}) {
     const rd = await env.DB.prepare("SELECT last_read FROM chat_reads WHERE room_id=? AND user_id=?").bind(room, user.id).first();
     const lastRead = rd ? rd.last_read : null;
     const unread = rd ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE room_id=? AND id>? AND user_id<>? AND deleted_at IS NULL").bind(room, rd.last_read, user.id).first()) || {}).n || 0 : 0;
-    return json({ ok: true, items: rows, older, more, gone, edited, ticks, lastRead, unread, now: Date.now() });
+    /* التفاعلات لكل ما على شاشة العميل (from = أقدم رسالة عنده) والرسالة المثبتة */
+    const rxFrom = Math.max(idOf(url.searchParams.get("from")) || (rows[0] ? rows[0].id : after), after - 2000, 1);
+    const rx = await reactionsFor(env, "room", "m.room_id=?", [room], user.id, rxFrom, 9e15);
+    const pin = await pinFor(env, "room", roomScope(room));
+    return json({ ok: true, items: rows, older, more, gone, edited, ticks, lastRead, unread, rx, rxFrom, pin: pin && { id: pin.id, t: plainOf(pin.body) }, now: Date.now() });
   }
   if (op === "seenby" && req.method === "GET") {
     /* من قرأ رسالتي: لصاحب الرسالة وللمشرف فقط؛ الاسم الظاهر وعلامة الصورة، بلا بريد ولا أرقام */
@@ -178,7 +186,8 @@ export async function handleChat(req, env, opts = {}) {
       const room = idOf(b.room);
       let body = clean(b.body, MAX_BODY);
       const att = b.attach ? cleanAttach(b.attach) : null;
-      if (b.attach && !att) return fail("bad_request", 400);
+      if ((b.attach && !att) || (att && b.photo) || body.startsWith(IMG)) return fail("bad_request", 400);
+      if (b.photo && body === "") body = "\u200b"; // صورة بلا نص: يُستبدل أدناه بسطر الصورة
       if (att) body = ATT + JSON.stringify(att) + (body ? "\n" + body : "");
       let replyTo = null;
       if (b.reply_to) {
@@ -188,7 +197,7 @@ export async function handleChat(req, env, opts = {}) {
         replyTo = src.user_id;
         body = RE + JSON.stringify({ id: src.id, n: src.user_name, t: plainOf(src.body) }) + "\n" + body;
       }
-      if (!room || !body || (b.reply_to && !clean(b.body, 1) && !att)) return fail("bad_request", 400);
+      if (!room || !body || (b.reply_to && !clean(b.body, 1) && !att && !b.photo)) return fail("bad_request", 400);
       if (!(await roomOk(env, user, room))) return fail("forbidden", 403);
       const mute = await env.DB.prepare("SELECT until_at FROM chat_mutes WHERE user_id=?").bind(user.id).first();
       if (mute && mute.until_at > now) return fail("muted", 403);
@@ -196,8 +205,16 @@ export async function handleChat(req, env, opts = {}) {
       if (recent && now - recent.created_at < 1200) return fail("slow_down", 429);
       const hourly = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE user_id=? AND created_at>?").bind(user.id, now - 3600000).first();
       if (hourly && hourly.n >= 120) return fail("slow_down", 429);
+      if (b.photo) { // الصورة تُربط بالغرفة بعد كل الفحوص؛ سطرها بعد سطر الرد وقبل النص
+        const line = await claimPhoto(env, b.photo, user.id, "room", room);
+        if (!line) return fail("bad_request", 400);
+        const cut = body.startsWith(RE) ? body.indexOf("\n") + 1 : 0, text = body.slice(cut);
+        body = body.slice(0, cut) + line + (text === "\u200b" ? "" : "\n" + text);
+      }
       const r = await env.DB.prepare("INSERT INTO chat_messages(room_id,user_id,user_name,body,created_at) VALUES(?,?,?,?,?)")
         .bind(room, user.id, shortName(user.name), body, now).run();
+      await stopTyping(env, roomScope(room), user.id);
+      await bump(env, roomScope(room));
       if (replyTo && replyTo !== user.id) { // إشعار لصاحب الرسالة المردود عليها فقط
         const task = notifyUser(env, replyTo, { title: "رد على رسالتك · " + shortName(user.name), body: plainOf(body).slice(0, 120), url: "chat.html", tag: "chat-reply" }).catch(() => null);
         if (opts.waitUntil) opts.waitUntil(task); else await task;
@@ -217,6 +234,7 @@ export async function handleChat(req, env, opts = {}) {
       const body = headOf(msg.body) + text;
       if (body === msg.body) return json({ ok: true, item: { id, body, edited_at: null } });
       await env.DB.prepare("UPDATE chat_messages SET body=?, edited_at=? WHERE id=?").bind(body, now, id).run();
+      await bump(env, roomScope(msg.room_id));
       return json({ ok: true, item: { id, body, edited_at: now } });
     }
     if (op === "read") {
@@ -247,13 +265,16 @@ export async function handleChat(req, env, opts = {}) {
     const id = idOf(b.message_id);
     if (op === "delete") {
       if (!id) return fail("bad_request", 400);
-      const msg = await env.DB.prepare("SELECT user_id, created_at, deleted_at, room_id FROM chat_messages WHERE id=?").bind(id).first();
+      const msg = await env.DB.prepare("SELECT user_id, created_at, deleted_at, room_id, body FROM chat_messages WHERE id=?").bind(id).first();
       if (!msg || msg.deleted_at) return fail("not_found", 404);
       if (!(await roomOk(env, user, msg.room_id))) return fail("forbidden", 403);
       if (msg.user_id === user.id) { if (!isMod && now - msg.created_at > 15 * 60 * 1000) return fail("forbidden", 403); }
       else if (!isMod || rankOf(await roleOf(env, msg.user_id)) >= rankOf(user.role)) return fail("forbidden", 403); // لا يحذف الممثل رسالة المشرف
       await env.DB.prepare("INSERT INTO chat_message_archive(message_id,body,reason,created_at) SELECT id,body,'delete',? FROM chat_messages WHERE id=?").bind(now, id).run();
       await env.DB.prepare("UPDATE chat_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
+      const reported = await env.DB.prepare("SELECT 1 AS x FROM chat_reports WHERE message_id=? LIMIT 1").bind(id).first();
+      await purgeMessage(env, "room", id, roomScope(msg.room_id), msg.body, !!reported);
+      await bump(env, roomScope(msg.room_id));
       return json({ ok: true });
     }
     if (op === "mute") {
