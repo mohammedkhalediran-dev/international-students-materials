@@ -3,9 +3,11 @@
 //   GET  /api/profile/public       {display_name, has_avatar, updated_at} للحساب الحالي
 //   POST /api/profile/public       {name?} أو {image?: "data:image/jpeg;base64,..."} أو {remove: true}
 //   GET  /api/profile/overview     أرقام حساب الطالب نفسه لصفحة الملف الشخصي (functions/_lib/overview.js)
+//   /api/profile/username          اسم المستخدم @ (functions/_lib/username.js)
 // لا يغيّر الاسم الحقيقي ولا رقم الجواز ولا بيانات الدرجات: هذا اسم عرض فقط.
 import { currentUser } from "./auth.js";
 import { overview } from "./overview.js";
+import { handleUsername } from "./username.js";
 
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra }
@@ -20,12 +22,14 @@ export async function handleAvatar(req, env, opts = {}) {
   const img = /^\/api\/avatar\/(\d{1,12})$/.exec(path);
   const isPub = path === "/api/profile/public";
   const isOverview = path === "/api/profile/overview";
-  if (!img && !isPub && !isOverview) return null;
+  const isUsername = path === "/api/profile/username";
+  if (!img && !isPub && !isOverview && !isUsername) return null;
   if (!env.DB) return fail("not_configured", 503);
   const now = (opts.now || Date.now)();
   const user = await (opts.currentUser || currentUser)(req, env, now);
   if (!user) return fail("unauthorized", 401);
 
+  if (isUsername) return handleUsername(req, env, user, now);
   if (isOverview) return req.method === "GET" ? json(await overview(env, user, now)) : fail("not_found", 404);
 
   try {

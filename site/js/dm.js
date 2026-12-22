@@ -605,7 +605,8 @@
     b.appendChild(avatar({ id: p.id, name: p.name, av: p.hasAvatar === false ? 0 : p.av }, "dm-av"));
     var tx = el("span", "dm-sheet-txt");
     tx.appendChild(el("strong", "", p.name));
-    tx.appendChild(el("small", "", ROLE[p.role] ? t(ROLE[p.role]) : t("طالب")));
+    if (p.username) { var un = el("small", "dm-un", "@" + p.username); un.dir = "ltr"; un.setAttribute("data-i18n-skip", ""); tx.appendChild(un); }
+    if (ROLE[p.role] || !p.username) tx.appendChild(el("small", "", ROLE[p.role] ? t(ROLE[p.role]) : t("طالب")));
     b.appendChild(tx);
     if (p.sem) b.appendChild(el("span", "dm-chip", semLabel(p.sem)));
     b.addEventListener("click", function () { closeSheet(); go(p.id); });

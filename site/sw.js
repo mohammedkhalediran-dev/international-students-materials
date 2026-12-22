@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-pf140";
+var V = "medixa-pf141";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -13,7 +13,7 @@ var SHELL = [
   "css/ai-modal.css?v=ai134",
   "css/chat.css?v=tg30",
   "css/dafter.css?v=my137",
-  "css/dm.css?v=tg30",
+  "css/dm.css?v=un1",
   "css/exams.css?v=ex96",
   "css/fonts.css?v=fnt102",
   "css/grades.css?v=pf1",
@@ -22,7 +22,7 @@ var SHELL = [
   "css/medical-banner.css?v=home128",
   "css/motion.css?v=side66c",
   "css/msgx.css?v=mx1",
-  "css/profile.css?v=pf1",
+  "css/profile.css?v=pf2",
   "css/report.css?v=rep23",
   "css/semester.css?v=step58",
   "css/studio-annotations.css?v=ink2",
@@ -53,7 +53,7 @@ var SHELL = [
   "js/chat.js?v=mx1",
   "js/dafter.js?v=my137",
   "js/delete-account.js?v=my136",
-  "js/dm.js?v=mx1",
+  "js/dm.js?v=un1",
   "js/exams-home.js?v=lz105",
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
@@ -74,7 +74,7 @@ var SHELL = [
   "js/pdf-viewer.js?v=net104",
   "js/planner.js?v=step58",
   "js/profile-form.js?v=step63",
-  "js/profile.js?v=pf1",
+  "js/profile.js?v=pf2",
   "js/questions.js?v=step58",
   "js/report-problem.js?v=rep23",
   "js/studio-assets.js?v=img66",
