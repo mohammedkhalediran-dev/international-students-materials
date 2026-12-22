@@ -420,3 +420,4 @@ body.ai-page { margin: 0; background: var(--color-bg); overflow: hidden; }
 .ai-jump[hidden] { display: none; }
 /* الاختبار: زرّا الحفظ وفتح الملف صغيران هادئان */
 .ai-save .btn { min-height: 34px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); font-size: var(--text-xs); }
+.ai-cite-w { white-space: nowrap; }

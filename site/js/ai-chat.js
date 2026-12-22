@@ -91,7 +91,13 @@
       var parts = t.nodeValue.split(/\((م\d+)\s*[،,]\s*(ص\s*\d+)\)/), frag = document.createDocumentFragment();
       for (var i = 0; i < parts.length; i += 3) {
         if (parts[i]) frag.appendChild(document.createTextNode(parts[i]));
-        if (i + 2 < parts.length) frag.appendChild(el("span", "ai-cite", parts[i + 1] + " · " + parts[i + 2].replace(/\s+/, " ")));
+        if (i + 2 < parts.length) {
+          // الشارة والنقطة بعدها في سطر واحد، فلا تبقى النقطة وحدها في أول السطر التالي
+          var chip = el("span", "ai-cite", parts[i + 1] + " · " + parts[i + 2].replace(/\s+/, " "));
+          var nx = parts[i + 3] || "", pm = /^[.،,؛:!؟]+/.exec(nx);
+          if (pm) { var keep = el("span", "ai-cite-w"); keep.appendChild(chip); keep.appendChild(document.createTextNode(pm[0])); frag.appendChild(keep); parts[i + 3] = nx.slice(pm[0].length); }
+          else frag.appendChild(chip);
+        }
       }
       t.parentNode.replaceChild(frag, t);
     });
