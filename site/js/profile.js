@@ -262,6 +262,7 @@
         ov && ov.sessions != null && [L("جلسات الدخول المفتوحة", "Open sign-ins", "ورودهای باز"), String(ov.sessions)],
         ov && ov.devices != null && [L("الإشعارات", "Notifications", "اعلان‌ها"), ov.devices ? L("مفعّلة على ", "On for ", "فعال در ") + count(ov.devices, ["جهاز واحد", "جهازين", "أجهزة", "جهازاً"], ["device", "devices"], "دستگاه") : L("غير مفعّلة", "Off", "غیرفعال")]
       ]));
+      if (user.method === "password") drawPassword(b);
       if (danger) b.appendChild(danger); // قسم حذف الحساب من js/delete-account.js
     } }
   };
@@ -271,6 +272,32 @@
     var w = el("div", "pf-field"), l = el("label", "", label), i = el("input", "field"), s = el("small", "", note);
     l.htmlFor = i.id = id; s.id = id + "Note"; i.setAttribute("aria-describedby", s.id); i.type = "text"; i.maxLength = max; i.value = value; i.dir = "auto"; i.autocomplete = "off";
     add(w, l, i, s); return { box: w, i: i, note: s };
+  }
+  function drawPassword(b) {
+    var f = el("form", "pf-form pf-pass"), h = el("h2", "", L("تغيير كلمة المرور", "Change password", "تغییر گذرواژه")); f.noValidate = true;
+    var cur = input("pfPwCur", L("كلمة المرور الحالية", "Current password", "گذرواژه فعلی"), "", "", 100),
+      nw = input("pfPwNew", L("كلمة المرور الجديدة", "New password", "گذرواژه جدید"), L("8 أحرف على الأقل. تُنهى جلساتك على الأجهزة الأخرى.", "At least 8 characters. Your other devices are signed out.", "حداقل ۸ نویسه. از دستگاه‌های دیگر خارج می‌شوید."), "", 100);
+    [cur, nw].forEach(function (x) { x.i.type = "password"; x.i.dir = "ltr"; if (!x.note.textContent) { x.note.remove(); x.i.removeAttribute("aria-describedby"); } });
+    cur.i.autocomplete = "current-password"; nw.i.autocomplete = "new-password";
+    var show = el("label", "pf-show"), ck = el("input"); ck.type = "checkbox"; add(show, ck, el("span", "", L("إظهار", "Show", "نمایش")));
+    ck.addEventListener("change", function () { cur.i.type = nw.i.type = ck.checked ? "text" : "password"; });
+    var err = el("p", "pf-err"); err.setAttribute("role", "alert"); err.hidden = true;
+    var go = btn(L("تغيير كلمة المرور", "Change password", "تغییر گذرواژه"), "btn btn-secondary"); go.type = "submit";
+    add(f, h, cur.box, nw.box, show, err, go); b.appendChild(f);
+    function fail(s, i) { go.disabled = false; err.textContent = s; err.hidden = false; if (i) i.focus(); }
+    f.addEventListener("submit", function (e) {
+      e.preventDefault(); err.hidden = true;
+      if (!cur.i.value) return fail(L("اكتب كلمة المرور الحالية.", "Write your current password.", "گذرواژه فعلی را بنویسید."), cur.i);
+      if (nw.i.value.length < 8) return fail(L("كلمة المرور الجديدة 8 أحرف على الأقل.", "The new password needs at least 8 characters.", "گذرواژه جدید باید حداقل ۸ نویسه باشد."), nw.i);
+      go.disabled = true;
+      post("api/auth/password", { current: cur.i.value, next: nw.i.value }).then(function (d) {
+        if (d.__status === 200) { cur.i.value = nw.i.value = ""; go.disabled = false; if (ov) ov.sessions = 1; draw(); return say(L("تغيّرت كلمة المرور.", "Password changed.", "گذرواژه تغییر کرد.")); }
+        if (d.error === "bad_credentials") return fail(L("كلمة المرور الحالية غير صحيحة.", "The current password is wrong.", "گذرواژه فعلی درست نیست."), cur.i);
+        if (d.error === "same_password") return fail(L("اختر كلمة مرور مختلفة عن الحالية.", "Choose a password different from the current one.", "گذرواژه‌ای متفاوت انتخاب کنید."), nw.i);
+        if (d.error === "too_many") return fail(L("محاولات كثيرة. انتظر 15 دقيقة.", "Too many attempts. Wait 15 minutes.", "تلاش‌های زیاد. ۱۵ دقیقه صبر کنید."));
+        fail(d.__status ? L("تعذّر التغيير. حاول مرة أخرى.", "Could not change it. Try again.", "تغییر انجام نشد. دوباره تلاش کنید.") : L("لا اتصال بالإنترنت.", "No internet connection.", "اتصال اینترنت نیست."));
+      });
+    });
   }
   function drawInfo(b) {
     var p = prof(), sem = semName(MS.load("ms.sem", null)), ph = el("div", "pf-photo"), acts = el("div", "pf-photo-a");

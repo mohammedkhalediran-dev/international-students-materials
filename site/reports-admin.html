@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="assets/icon-192.png">
   <meta name="theme-color" content="#0b1019">
   <link rel="stylesheet" href="css/admin.css?v=pw3">
-  <link rel="stylesheet" href="css/reports-admin.css?v=rep23">
+  <link rel="stylesheet" href="css/reports-admin.css?v=ra159">
   <script>
     /* تفضيل المظهر فقط (مشترك مع مركز الإدارة) */
     try { if (localStorage.getItem("ms.admin.theme") === "light") document.documentElement.setAttribute("data-admin-theme", "light"); } catch (e) {}
@@ -59,7 +59,22 @@
       <div class="heading">
         <div><div class="eyebrow">PROBLEM REPORTS</div><h1>بلاغات الطلاب</h1><p>ما يرسله الطلاب والزوار من زر «الإبلاغ عن مشكلة» في القائمة الجانبية. ردّك يظهر للطالب صاحب الحساب.</p></div>
       </div>
-      <div class="panel">
+      <div class="rpa-tabs" role="group" aria-label="نوع البلاغات">
+        <button type="button" data-tab="problems" aria-pressed="true">مشاكل المنصة <span class="num" id="tProblems"></span></button>
+        <button type="button" data-tab="messages" aria-pressed="false">الرسائل المُبلَّغ عنها <span class="num" id="tMessages"></span></button>
+      </div>
+      <div class="panel" id="msgPanel" hidden>
+        <div class="toolbar rpa-toolbar">
+          <div class="seg rpa-seg" role="group" aria-label="حالة بلاغات الرسائل">
+            <button type="button" data-mdone="0" aria-pressed="true">مفتوحة</button>
+            <button type="button" data-mdone="1" aria-pressed="false">تمت المعالجة</button>
+          </div>
+          <span class="subtle">ترى الرسالة المُبلَّغ عنها وحدها، لا بقية المحادثة.</span>
+        </div>
+        <ul class="rpa-list" id="mList"></ul>
+        <div id="mState" class="state" hidden></div>
+      </div>
+      <div class="panel" id="probPanel">
         <div class="toolbar rpa-toolbar">
           <div class="seg rpa-seg" role="group" aria-label="تصفية حسب الحالة">
             <button type="button" data-status="open" aria-pressed="true">مفتوحة <span class="num" id="cOpen"></span></button>
@@ -85,6 +100,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="js/auth.js?v=cp158"></script>
-<script src="js/reports-admin.js?v=rep23"></script>
+<script src="js/reports-admin.js?v=ra159"></script>
 </body>
 </html>

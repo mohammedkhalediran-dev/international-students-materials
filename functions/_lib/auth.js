@@ -237,6 +237,23 @@ async function pwLogin(req, env, now) {
   try { await env.DB.prepare("DELETE FROM pw_attempts WHERE k = ?").bind("e:" + email).run(); } catch { /* لا شيء */ }
   return finishLogin(env, req, row, now);
 }
+/* الطالب يغيّر كلمة مروره: الحالية إلزامية، والمحاولات محدودة كالدخول، وتُنهى جلساته الأخرى */
+async function pwChange(req, user, env, now) {
+  const b = await readJson(req);
+  if (!b || typeof b.current !== "string") return fail("bad_request", 400);
+  const row = await env.DB.prepare("SELECT u.google_sub, c.salt, c.hash, c.iterations FROM users u JOIN password_credentials c ON c.user_id = u.id WHERE u.id = ?").bind(user.id).first();
+  if (!row || !String(row.google_sub).startsWith("pw:")) return fail("not_password_account", 400);
+  if (!okPw(b.next)) return fail("weak_password", 400);
+  const keys = ["e:" + String(row.google_sub).slice(3), "i:" + ipOf(req)];
+  if (await tooMany(env, keys, now)) return fail("too_many", 429);
+  if (!sameStr(await pwHash(b.current.slice(0, 100), row.salt, row.iterations), row.hash)) { await noteFail(env, keys, now); return fail("bad_credentials", 403); }
+  if (b.next === b.current) return fail("same_password", 400);
+  await setPassword(env, user.id, b.next, now);
+  try { await env.DB.prepare("DELETE FROM pw_attempts WHERE k = ?").bind(keys[0]).run(); } catch { /* لا شيء */ }
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").bind(user.id, await sha(readCookie(req) || "")).run();
+  await userEvent(env, user, "pw_change", now);
+  return json({ ok: true });
+}
 /* المشرف: كلمة مرور مؤقتة لحساب بريد (لا خدمة بريد للاستعادة). تنهي كل جلساته. */
 async function pwAdminReset(req, user, env, now) {
   const b = await readJson(req);
@@ -282,7 +299,7 @@ async function deleteAccount(req, user, env, now) {
   await wipeMine(env, id); // ملفاته الخاصة ودفاتره
   const run = async (sql, ...args) => { try { await env.DB.prepare(sql).bind(...args).run(); } catch { /* الجدول غير موجود في قاعدة قديمة */ } };
   for (const t of ["sessions", "user_data", "password_credentials", "profiles", "user_avatars", "usernames", "pdf_notes", "pdf_assets", "user_activity", "ai_quota",
-    "chat_mutes", "chat_reads", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads", "ai_messages", "ai_conversations", "ai_mistakes", "msg_typing", "msg_reactions", "chat_poll_votes", "msg_quiet"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
+    "chat_mutes", "chat_reads", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads", "ai_messages", "ai_conversations", "ai_mistakes", "msg_typing", "msg_reactions", "chat_poll_votes", "msg_quiet", "dm_prefs"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
   await run("DELETE FROM msg_media_chunks WHERE owner_id = ?", id);
   await run("DELETE FROM msg_media WHERE owner_id = ?", id);
   await run("DELETE FROM msg_pins WHERE pinned_by = ?", id);
@@ -295,7 +312,7 @@ async function deleteAccount(req, user, env, now) {
   await run("DELETE FROM dm_reports WHERE reporter_id = ? OR sender_id = ?", id, id);
   await run("DELETE FROM grade_people WHERE user_id = ? AND name = ''", id);
   await run("UPDATE grade_people SET user_id = NULL, linked_at = NULL WHERE user_id = ?", id);
-  await run("DELETE FROM audit_log WHERE (actor_id = ? OR target_id = ?) AND action IN ('user_login', 'user_logout')", id, id);
+  await run("DELETE FROM audit_log WHERE (actor_id = ? OR target_id = ?) AND action IN ('user_login', 'user_logout', 'pw_change')", id, id);
   await run("UPDATE audit_log SET actor_name = 'حساب محذوف' WHERE actor_id = ?", id);
   await run("UPDATE audit_log SET target_name = 'حساب محذوف' WHERE target_id = ?", id);
   await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
@@ -312,7 +329,7 @@ const WIPE = [
   ["dm_reads", "user_id"], ["dm_reads", "peer_id"], ["dm_blocks", "blocker_id"], ["dm_blocks", "blocked_id"],
   ["dm_reports", "reporter_id"], ["dm_reports", "sender_id"], ["anatomy_progress", "user_id"], ["rep_scopes", "user_id"], ["grade_attempts", "user_id"],
   ["ai_messages", "user_id"], ["ai_conversations", "user_id"], ["ai_mistakes", "user_id"],
-  ["msg_typing", "user_id"], ["msg_reactions", "user_id"], ["chat_poll_votes", "user_id"], ["msg_quiet", "user_id"], ["msg_pins", "pinned_by"], ["msg_media_chunks", "owner_id"], ["msg_media", "owner_id"]
+  ["msg_typing", "user_id"], ["msg_reactions", "user_id"], ["chat_poll_votes", "user_id"], ["msg_quiet", "user_id"], ["dm_prefs", "user_id"], ["dm_prefs", "peer_id"], ["msg_pins", "pinned_by"], ["msg_media_chunks", "owner_id"], ["msg_media", "owner_id"]
 ];
 async function adminDeleteAccount(req, user, env, now) {
   const b = await readJson(req);
@@ -515,6 +532,7 @@ export async function handleAuth(req, env, opts = {}) {
   if (!user) return fail("unauthorized", 401);
 
   if (p === "/api/auth/ping" && req.method === "POST") return ping(req, user, env, now);
+  if (p === "/api/auth/password" && req.method === "POST") return pwChange(req, user, env, now);
   if (p === "/api/auth/delete" && req.method === "POST") return deleteAccount(req, user, env, now);
   if (p === "/api/sync" && req.method === "GET") return syncGet(user, env);
   if (p === "/api/sync" && req.method === "PUT") return syncPut(req, user, env);

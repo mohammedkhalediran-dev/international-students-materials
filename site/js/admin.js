@@ -22,7 +22,7 @@
       can: ["كل ذلك لكورسه فقط (يختاره المشرف): الجدول والامتحانات، التبليغات والإشعارات لطلاب كورسه، قائمة طلاب كورسه (بلا بريد ولا درجات)، رفع محاضرات مواد كورسه", "كل ما يستطيعه الطالب"], cannot: ["لا تعديل أدوار ولا إيقاف حسابات", "لا درجات ولا تصدير ولا سجل", "لا شيء من الكورسات الأخرى"] }
   };
   var SEM = { 1: "الكورس الأول", 2: "الكورس الثاني", 3: "الكورس الثالث" };
-  var ACTION = { role: "تغيير الدور", status: "تغيير الحالة", semester: "تغيير الكورس", export: "تصدير CSV", push_test: "إشعار اختبار", timetable_add: "إضافة محاضرة للجدول", timetable_edit: "تعديل محاضرة في الجدول", timetable_delete: "حذف محاضرة من الجدول", timetable_publish: "نشر الجدول", timetable_unpublish: "إخفاء محاضرة من الجدول", timetable_cancel: "إلغاء محاضرة بتاريخ", timetable_move: "نقل محاضرة", timetable_restore: "إرجاع موعد محاضرة", timetable_import: "استيراد الجدول" };
+  var ACTION = { message_delete: "حذف رسالة مُبلَّغ عنها", role: "تغيير الدور", status: "تغيير الحالة", semester: "تغيير الكورس", export: "تصدير CSV", push_test: "إشعار اختبار", timetable_add: "إضافة محاضرة للجدول", timetable_edit: "تعديل محاضرة في الجدول", timetable_delete: "حذف محاضرة من الجدول", timetable_publish: "نشر الجدول", timetable_unpublish: "إخفاء محاضرة من الجدول", timetable_cancel: "إلغاء محاضرة بتاريخ", timetable_move: "نقل محاضرة", timetable_restore: "إرجاع موعد محاضرة", timetable_import: "استيراد الجدول" };
   var ERR = {
     self_locked: "لا يمكنك إيقاف حسابك أنت من هذه الصفحة.", last_admin: "هذا آخر مشرف فعّال؛ لا يمكن إيقافه.",
     admin_locked: "دور المشرف مقفل: يُحدَّد من ADMIN_EMAILS في Cloudflare.", bad_role: "هذا الدور غير مسموح.",
@@ -204,7 +204,7 @@
 
   /* ---------- التفاصيل ---------- */
   var detailId = null;
-  var LOGS = { user_login: "تسجيل دخول", user_logout: "تسجيل خروج", role_change: "تغيير الدور", status_change: "إيقاف أو تفعيل", semester_change: "تغيير الكورس", push_group: "إشعار من المشرف", signout_all: "إنهاء كل الجلسات", push_test: "اختبار إشعار" };
+  var LOGS = { pw_change: "غيّر كلمة مروره", message_delete: "حذف رسالة مُبلَّغ عنها", user_login: "تسجيل دخول", user_logout: "تسجيل خروج", role_change: "تغيير الدور", status_change: "إيقاف أو تفعيل", semester_change: "تغيير الكورس", push_group: "إشعار من المشرف", signout_all: "إنهاء كل الجلسات", push_test: "اختبار إشعار" };
   function kv(rows) { return rows.map(function (x) { return '<div class="info-row"><span class="muted">' + x[0] + "</span><span>" + x[1] + "</span></div>"; }).join(""); }
   function listBy(items) {
     if (!items || !items.length) return '<p class="muted">لا شيء بعد</p>';

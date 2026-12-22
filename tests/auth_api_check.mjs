@@ -262,5 +262,17 @@ r = await call("GET", "/api/auth/admin/users", null, adm.cookie);
 const row = r.body.users && r.body.users.find((u) => u.id === chosen.body.user.id);
 ok(row && row.email === "@chooseme" && row.pw === true, "admin list shows username " + JSON.stringify(row && { e: row.email, pw: row.pw }));
 
+// الطالب يغيّر كلمة مروره
+const s1 = await pw("/api/auth/login", { login: "chooseme", password: "Chosen-Pass-9" }, "12.1.1.3"), s2 = await pw("/api/auth/login", { login: "chooseme", password: "Chosen-Pass-9" }, "12.1.1.4");
+r = await call("POST", "/api/auth/password", { current: "Chosen-Pass-9", next: "short" }, s1.cookie); ok(r.status === 400 && r.body.error === "weak_password", "new password too short");
+r = await call("POST", "/api/auth/password", { current: "wrong-one", next: "My-New-Pass-1" }, s1.cookie); ok(r.status === 403 && r.body.error === "bad_credentials", "wrong current password");
+r = await call("POST", "/api/auth/password", { current: "Chosen-Pass-9", next: "Chosen-Pass-9" }, s1.cookie); ok(r.body.error === "same_password", "same password refused");
+r = await call("POST", "/api/auth/password", { current: "Chosen-Pass-9", next: "My-New-Pass-1" }, s1.cookie); ok(r.status === 200, "password changed " + JSON.stringify(r.body));
+ok((await call("GET", "/api/auth/me", null, s1.cookie)).status === 200 && (await call("GET", "/api/auth/me", null, s2.cookie)).status === 401, "this session stays, others end");
+ok((await pw("/api/auth/login", { login: "chooseme", password: "Chosen-Pass-9" }, "12.1.1.5")).status === 401 && (await pw("/api/auth/login", { login: "chooseme", password: "My-New-Pass-1" }, "12.1.1.6")).status === 200, "only the new password works");
+r = await call("POST", "/api/auth/password", { current: "x", next: "My-New-Pass-1" }, adm.cookie); ok(r.status === 400 && r.body.error === "not_password_account", "google account has no password");
+for (let i = 0; i < 9; i++) r = await call("POST", "/api/auth/password", { current: "guess" + i, next: "My-New-Pass-2" }, s1.cookie);
+ok(r.status === 429, "guessing is limited"); ok((await call("POST", "/api/auth/password", { current: "a", next: "My-New-Pass-2" })).status === 401, "needs login");
+
 console.log(fails ? fails + " failures" : "AUTH API OK");
 process.exit(fails ? 1 : 0);

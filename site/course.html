@@ -113,7 +113,7 @@
 
   <script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script>
   <script src="api/uploads.js"></script>
-  <script src="js/i18n.js?v=cp158"></script>
+  <script src="js/i18n.js?v=ra159"></script>
   <script src="js/app.js?v=my136"></script><script src="js/study-summary.js?v=step58"></script><script src="js/auth.js?v=cp158"></script>
   <script src="js/nav.js?v=cp158"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/offline-auto.js?v=off97"></script><script src="js/my-course.js?v=step58"></script><script src="js/pdf-viewer.js?v=net104"></script><script src="js/ai-chat.js?v=ai154"></script>
   <script>
@@ -357,6 +357,14 @@
         return SITE.filesBase + path.split("/").map(encodeURIComponent).join("/");
       }
 
+      function loadShare(cb) {
+        if (window.MsgX) return cb();
+        var css = document.createElement("link"), js = document.createElement("script");
+        css.rel = "stylesheet"; css.href = "css/msgx.css?v=ra159"; js.src = "js/msgx.js?v=ra159";
+        js.onload = cb; js.onerror = function () { js.remove(); MS.toast(I18N.t("تعذر الاتصال، تحقق من الإنترنت.")); };
+        document.head.appendChild(css); document.head.appendChild(js);
+      }
+
       /* عنصر ملف أو رابط: المحاضرات والاختبارات وأسئلة السنوات السابقة تستعمل الشكل نفسه.
          الرابط الخارجي يُفتح في تبويب جديد، والـ PDF في العارض. */
       var DATE_LOCALE = MS.lang === "en" ? "en-GB" : MS.lang === "fa" ? "fa-IR-u-nu-latn" : "ar-u-nu-latn";
@@ -461,6 +469,19 @@
             MS.toast(on ? "تم تعليم المحاضرة كمقروءة" : "أُزيل تعليم القراءة");
           });
           tools.appendChild(mark);
+
+          if (lec.files.length && MS.load("ms.authed", false)) { // مشاركة مع الدردشة أو زميل (نافذة msgx.js تُحمَّل عند أول ضغط)
+            var sb = el("button", "mark-btn");
+            sb.type = "button";
+            sb.appendChild(MS.icon("share", 18));
+            sb.appendChild(el("span", "", "مشاركة"));
+            sb.addEventListener("click", function () {
+              loadShare(function () {
+                MsgX.forward({ share: { title: lec.title || lec.files[0].label, sub: course.name + " · " + I18N.t("المحاضرة") + " " + lec.number, href: "course.html?id=" + encodeURIComponent(course.id) + "#lec-" + lec.number } }, function () {});
+              });
+            });
+            tools.appendChild(sb);
+          }
 
           var rv = el("button", "mark-btn review");
           rv.type = "button";

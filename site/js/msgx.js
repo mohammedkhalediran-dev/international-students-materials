@@ -340,7 +340,7 @@
   /* ---------- إعادة التوجيه ---------- src: {kind: room|dm, id}. done(target) بعد النجاح */
   var FW_ERR = { muted: "أنت مكتوم مؤقتاً.", slow_down: "تمهّل قليلاً قبل الرسالة التالية.", cant_message: "لا يمكنك مراسلة هذا الحساب.", you_blocked: "حظرتَ هذا الحساب. ارفع الحظر أولاً.", photo_limit: PHOTO_ERR.photo_limit, voice_limit: VOICE_ERR.voice_limit, storage_full: VOICE_ERR.storage_full, not_found: "الرسالة الأصلية غير متاحة." };
   function forward(src, done) {
-    var sh = sheet("إعادة توجيه إلى"), q = el("input", "mx-find-in"), msg = el("p", "mx-sheet-note"), list = el("div", "mx-sheet-list"), rooms = [], people = [], found = null, busy = false, seq = 0, tm = null;
+    var sh = sheet(src.share ? "مشاركة مع" : "إعادة توجيه إلى"), q = el("input", "mx-find-in"), msg = el("p", "mx-sheet-note"), list = el("div", "mx-sheet-list"), rooms = [], people = [], found = null, busy = false, seq = 0, tm = null;
     q.type = "search"; q.placeholder = t("ابحث بالاسم"); q.setAttribute("aria-label", t("ابحث بالاسم")); msg.setAttribute("role", "status"); msg.hidden = true;
     [q, msg, list].forEach(function (n) { sh.box.appendChild(n); });
     function say(s) { msg.textContent = s ? t(s) : ""; msg.hidden = !s; }
@@ -351,10 +351,10 @@
       b.appendChild(av); var tx = el("span", "mx-sheet-tx"), nm = el("strong", "", o.name); if (!o.room) nm.setAttribute("data-i18n-skip", ""); tx.appendChild(nm); tx.appendChild(el("small", "", o.room ? "دردشة الكورس" : "رسالة خاصة")); b.appendChild(tx);
       b.addEventListener("click", function () {
         if (busy) return; busy = true; b.classList.add("is-busy"); say("");
-        var body = { forward: { kind: src.kind, id: src.id } }; body[o.room ? "room" : "peer"] = o.id;
+        var s = src.share, body = !s ? { forward: { kind: src.kind, id: src.id } } : o.room ? { body: "", attach: { type: "lecture", title: s.title, sub: s.sub, href: s.href } } : { body: "📎 " + s.title + "\n" + new URL(s.href, location.href).href }; body[o.room ? "room" : "peer"] = o.id;
         post(o.room ? "chat/send" : "dm/send", body).then(function (r) {
           busy = false; b.classList.remove("is-busy");
-          if (r.status === 201) { sh.close(); MS.toast(t("أُعيد توجيه الرسالة.")); done(o, r.j.item); }
+          if (r.status === 201) { sh.close(); MS.toast(t(src.share ? "أُرسلت المحاضرة." : "أُعيد توجيه الرسالة.")); done(o, r.j.item); }
           else say(r.status === 0 ? "تعذر الاتصال، تحقق من الإنترنت." : FW_ERR[r.j.error] || "حدث خطأ، حاول مرة أخرى.");
         });
       });
@@ -365,7 +365,7 @@
       rows.forEach(function (o) { if (!o.room) have[o.id] = 1; });
       (found || []).forEach(function (o) { if (!have[o.id]) rows.push(o); });
       list.textContent = ""; rows.forEach(function (o) { list.appendChild(row(o)); });
-      if (!rows.length) list.appendChild(el("p", "mx-sheet-none", k ? "لا نتائج." : "ابحث عن اسم لإعادة التوجيه إليه."));
+      if (!rows.length) list.appendChild(el("p", "mx-sheet-none", k ? "لا نتائج." : src.share ? "ابحث عن اسم زميل لإرسالها إليه." : "ابحث عن اسم لإعادة التوجيه إليه."));
     }
     list.appendChild(el("p", "mx-sheet-none", "جارٍ التحميل…"));
     Promise.all([get("chat/rooms"), get("dm/threads")]).then(function (r) {
@@ -552,6 +552,23 @@
     f.addEventListener("input", function () { msg.hidden = true; });
     sh.box.appendChild(f); q.focus({ preventScroll: true });
   }
+
+  /* ارتفاع الشاشة الظاهر فعلاً: 100dvh أكبر من الظاهر في بعض متصفحات الهاتف (ومع لوحة المفاتيح) فتخرج خانة الكتابة من الأسفل */
+  (function () {
+    var vv = window.visualViewport, root = document.documentElement, log = document.getElementById("log"), raf = 0;
+    function fit() {
+      raf = 0; if (vv && vv.scale > 1.02) return; // تكبير بالأصابع: لا نغيّر القياس
+      var h = Math.round(Math.min(vv ? vv.height : Infinity, window.innerHeight)), top = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+      if (!h) return;
+      var end = log && log.scrollHeight - log.scrollTop - log.clientHeight < 90;
+      root.style.setProperty("--app-h", h + "px"); root.style.setProperty("--app-top", top + "px");
+      if (end) log.scrollTop = log.scrollHeight;
+    }
+    function ask() { if (!raf) raf = requestAnimationFrame(fit); }
+    if (vv) { vv.addEventListener("resize", ask); vv.addEventListener("scroll", ask); }
+    ["resize", "orientationchange", "pageshow", "focusin", "focusout"].forEach(function (n) { window.addEventListener(n, ask); });
+    document.addEventListener("visibilitychange", ask); fit();
+  })();
 
   window.MsgX = { draft: draft, mentions: mentions, atText: atText, pollBox: pollBox, pollForm: pollForm, IMG: IMG, VOICE: VOICE, live: live, typing: typing, typingText: typingText, lastSeenText: lastSeenText, rxRow: rxRow, rxBar: rxBar, same: same, parts: parts, brief: brief, fwBox: fwBox, voiceBox: voiceBox, recorder: recorder, uploadVoice: uploadVoice, stopVoice: stopVoice, forward: forward, finder: finder, photoBox: photoBox, choose: choose, onPaste: onPaste, compose: compose, upload: upload, pinBar: pinBar, pin: pin };
 })();

@@ -11,6 +11,7 @@ import { usernameIds, usernamesOf } from "./username.js";
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
 import { roomOk } from "./chat.js";
+import { onReport } from "./msgreports.js";
 import { bump, stopTyping, dmScope, userScope, pairRef, claimMedia, purgeMessage, reactionsFor, pinFor, plain, headOf, forwardBody, norm, searchRows, MARK, FW, RE, isQuiet } from "./msgcore.js";
 
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
@@ -30,9 +31,27 @@ const person = (r) => r && ({ id: r.id, name: short(r.name), role: r.role, av: r
 const SEM = "(SELECT CASE WHEN CAST(TRIM(d.v, '\"') AS INTEGER) BETWEEN 1 AND 3 THEN CAST(TRIM(d.v, '\"') AS INTEGER) END FROM user_data d WHERE d.user_id=u.id AND d.k='ms.sem')";
 const entry = (r) => ({ ...person(r), hasAvatar: !!r.av, sem: r.sem || null });
 
+/* حذف رسالة خاصة عند الطرفين (من dm/delete ومن بلاغات الرسائل). msg: {a_id, b_id, body} */
+export async function removeDm(env, id, msg, now) {
+  const db = env.DB;
+  await db.prepare("UPDATE dm_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
+  // معاينة القائمة: إن كانت آخر رسالة فتحلّ محلها السابقة
+  const th = await db.prepare("SELECT last_id FROM dm_threads WHERE a_id=? AND b_id=?").bind(msg.a_id, msg.b_id).first();
+  if (th && th.last_id === id) {
+    const prev = await db.prepare("SELECT id, sender_id, body, created_at FROM dm_messages WHERE a_id=? AND b_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1").bind(msg.a_id, msg.b_id).first();
+    if (prev) await db.prepare("UPDATE dm_threads SET last_id=?, last_at=?, last_sender=?, last_body=? WHERE a_id=? AND b_id=?").bind(prev.id, prev.created_at, prev.sender_id, plain(prev.body).slice(0, 80), msg.a_id, msg.b_id).run();
+    else await db.prepare("DELETE FROM dm_threads WHERE a_id=? AND b_id=?").bind(msg.a_id, msg.b_id).run();
+  }
+  const reported = await db.prepare("SELECT 1 AS x FROM dm_reports WHERE message_id=? LIMIT 1").bind(id).first();
+  await purgeMessage(env, "dm", id, dmScope(msg.a_id, msg.b_id), msg.body, !!reported);
+  await bump(env, dmScope(msg.a_id, msg.b_id), userScope(msg.a_id), userScope(msg.b_id));
+}
+/* تفضيلاتي لمحادثة: {pin, cleared}. بلا الجدول: لا شيء */
+const prefOf = async (db, me, peer) => { try { return (await db.prepare("SELECT pin, cleared FROM dm_prefs WHERE user_id=? AND peer_id=?").bind(me, peer).first()) || { pin: 0, cleared: 0 }; } catch { return { pin: 0, cleared: 0 }; } };
+
 export async function handleDm(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports|edit|search|quiet)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports|edit|search|quiet|pin|clear)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.DM_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -51,14 +70,25 @@ export async function handleDm(req, env, opts = {}) {
                   COALESCE((SELECT last_read FROM dm_reads r2 WHERE r2.peer_id=?1 AND r2.user_id=CASE WHEN t.a_id=?1 THEN t.b_id ELSE t.a_id END),0) AS peer_read,
                   (SELECT COUNT(*) FROM dm_messages d WHERE d.a_id=t.a_id AND d.b_id=t.b_id AND d.sender_id!=?1 AND d.deleted_at IS NULL
                      AND d.id>COALESCE((SELECT last_read FROM dm_reads r WHERE r.user_id=?1 AND r.peer_id=CASE WHEN t.a_id=?1 THEN t.b_id ELSE t.a_id END),0)) AS unread
-           FROM dm_threads t WHERE t.a_id=?1 OR t.b_id=?1 ORDER BY t.last_at DESC LIMIT 50`
+           FROM dm_threads t WHERE t.a_id=?1 OR t.b_id=?1 ORDER BY t.last_at DESC LIMIT 100`
         ).bind(me.id).all()).results || [];
-        const out = [];
-        for (const t of rows) {
-          const pid = t.a_id === me.id ? t.b_id : t.a_id;
-          const p = await getUser(pid);
-          if (p) out.push({ peer: person(p), last: { id: t.last_id, body: t.last_body, at: t.last_at, mine: t.last_sender === me.id }, lastMine: t.last_sender === me.id, lastSeen: t.last_sender === me.id && (t.peer_read || 0) >= t.last_id, unread: t.unread || 0 });
+        const all = async (sql, ...a) => { try { return (await db.prepare(sql).bind(...a).all()).results || []; } catch { return []; } }; // جدول غير مطبَّق ← فارغ
+        const prefs = new Map((await all("SELECT peer_id, pin, cleared FROM dm_prefs WHERE user_id=?", me.id)).map((x) => [x.peer_id, x]));
+        const quiet = new Set((await all("SELECT scope FROM msg_quiet WHERE user_id=? AND scope LIKE 'dm:%'", me.id)).map((x) => x.scope));
+        const peerOf = (t) => (t.a_id === me.id ? t.b_id : t.a_id);
+        const live = rows.filter((t) => t.last_id > ((prefs.get(peerOf(t)) || {}).cleared || 0)); // المحذوفة من عندي تعود مع أول رسالة جديدة
+        for (const t of live) { // عادت بعد حذفها من عندي: لا تُحسب رسائلها القديمة
+          const c = (prefs.get(peerOf(t)) || {}).cleared || 0;
+          if (c && t.unread) t.unread = (await db.prepare("SELECT COUNT(*) AS n FROM dm_messages d WHERE a_id=?1 AND b_id=?2 AND sender_id<>?3 AND deleted_at IS NULL AND id>MAX(?4, COALESCE((SELECT last_read FROM dm_reads WHERE user_id=?3 AND peer_id=?5),0))").bind(t.a_id, t.b_id, me.id, c, peerOf(t)).first()).n;
         }
+        const ids = live.map(peerOf).filter(Number.isSafeInteger); // استعلام واحد لكل الأشخاص (حد استعلامات الخطة المجانية)
+        const people = new Map(ids.length ? ((await db.prepare(`SELECT ${PERSON} FROM users u LEFT JOIN user_avatars av ON av.user_id=u.id WHERE u.id IN (${ids.join(",")})`).all()).results || []).map((p) => [p.id, p]) : []);
+        const out = [];
+        for (const t of live) {
+          const pid = peerOf(t), p = people.get(pid), mine = t.last_sender === me.id;
+          if (p) out.push({ peer: person(p), last: { id: t.last_id, body: t.last_body, at: t.last_at, mine }, lastMine: mine, lastSeen: mine && (t.peer_read || 0) >= t.last_id, unread: t.unread || 0, pin: (prefs.get(pid) || {}).pin || 0, quiet: quiet.has(dmScope(me.id, pid)) });
+        }
+        out.sort((x, y) => y.pin - x.pin || y.last.at - x.last.at);
         return json({ ok: true, items: out, me: { id: me.id, mod: me.role === "admin" } });
       }
       if (op === "messages") {
@@ -67,20 +97,21 @@ export async function handleDm(req, env, opts = {}) {
         const [a, b] = pair(me.id, peer);
         const after = Number(url.searchParams.get("after")) || 0, since = Number(url.searchParams.get("since")) || 0;
         const before = idOf(url.searchParams.get("before"));
+        const { pin: top, cleared } = await prefOf(db, me.id, peer);
         if (before) { // رسائل أقدم عند التمرير للأعلى
           const upto = idOf(url.searchParams.get("upto")), max = upto ? 600 : 50; // upto: القفز إلى رسالة بعيدة دفعة واحدة
-          const old = (await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id<? AND id>=? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?").bind(a, b, before, upto ? Math.max(upto - 15, 1) : 0, max + 1).all()).results || [];
+          const old = (await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id<? AND id>=? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?").bind(a, b, before, Math.max(upto ? upto - 15 : 0, cleared + 1), max + 1).all()).results || [];
           const page = old.slice(0, max).reverse();
-          const older = old.length > max || !!(upto && await db.prepare("SELECT 1 AS x FROM dm_messages WHERE a_id=? AND b_id=? AND id<? AND deleted_at IS NULL LIMIT 1").bind(a, b, page[0] ? page[0].id : before).first());
+          const older = old.length > max || !!(upto && await db.prepare("SELECT 1 AS x FROM dm_messages WHERE a_id=? AND b_id=? AND id<? AND id>? AND deleted_at IS NULL LIMIT 1").bind(a, b, page[0] ? page[0].id : before, cleared).first());
           for (const y of page) if (y.edited_at == null) delete y.edited_at;
           return json({ ok: true, items: page, older, rx: page.length ? await reactionsFor(env, "dm", "m.a_id=? AND m.b_id=?", [a, b], me.id, page[0].id, before - 1) : {} });
         }
-        const items = ((await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at IS NULL ORDER BY id DESC LIMIT 60").bind(a, b, after).all()).results || []).reverse();
+        const items = ((await db.prepare("SELECT id, sender_id, body, created_at, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at IS NULL ORDER BY id DESC LIMIT 60").bind(a, b, Math.max(after, cleared)).all()).results || []).reverse();
         // قراءة الطرفين (استعلام واحد، بلا كتابة): peerRead = ما رآه الطرف الآخر، myRead = ما رأيتُه
         const rd = (await db.prepare("SELECT user_id, last_read FROM dm_reads WHERE (user_id=?1 AND peer_id=?2) OR (user_id=?2 AND peer_id=?1)").bind(me.id, peer).all()).results || [];
         let myRead = 0, peerRead = 0;
         for (const x of rd) { if (x.user_id === me.id) myRead = x.last_read || 0; else peerRead = x.last_read || 0; }
-        const unreadRow = await db.prepare("SELECT COUNT(*) AS n FROM dm_messages WHERE a_id=? AND b_id=? AND sender_id!=? AND deleted_at IS NULL AND id>?").bind(a, b, me.id, myRead).first();
+        const unreadRow = await db.prepare("SELECT COUNT(*) AS n FROM dm_messages WHERE a_id=? AND b_id=? AND sender_id!=? AND deleted_at IS NULL AND id>?").bind(a, b, me.id, Math.max(myRead, cleared)).first();
         const gone = since ? ((await db.prepare("SELECT id FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at>? LIMIT 100").bind(a, b, Math.max(after - 1000, 0), since).all()).results || []).map((x) => x.id) : [];
         const edited = since ? ((await db.prepare("SELECT id, body, edited_at FROM dm_messages WHERE a_id=? AND b_id=? AND edited_at>? AND deleted_at IS NULL ORDER BY edited_at LIMIT 100").bind(a, b, since).all()).results || []) : [];
         const p = await getUser(peer);
@@ -90,12 +121,12 @@ export async function handleDm(req, env, opts = {}) {
         const rxFrom = Math.max(idOf(url.searchParams.get("from")) || (out[0] ? out[0].id : after), after - 2000, 1);
         const rx = await reactionsFor(env, "dm", "m.a_id=? AND m.b_id=?", [a, b], me.id, rxFrom, 9e15);
         const pin = await pinFor(env, "dm", dmScope(me.id, peer));
-        return json({ ok: true, older: !after && items.length === 60, rx, rxFrom, pin: pin && { id: pin.id, t: clean(plain(pin.body).replace(/\s+/g, " "), 80) }, items: out, gone, edited, now: Date.now(), peer: person(p), blocked, quiet: await isQuiet(env, me.id, dmScope(me.id, peer)), me: me.id, peerRead, myRead, unread: (unreadRow && unreadRow.n) || 0 });
+        return json({ ok: true, older: !after && items.length === 60, rx, rxFrom, pinned: !!top, pin: pin && pin.id > cleared && { id: pin.id, t: clean(plain(pin.body).replace(/\s+/g, " "), 80) }, items: out, gone, edited, now: Date.now(), peer: person(p), blocked, quiet: await isQuiet(env, me.id, dmScope(me.id, peer)), me: me.id, peerRead, myRead, unread: (unreadRow && unreadRow.n) || 0 });
       }
       if (op === "search") { // داخل محادثتي مع peer فقط، في آخر 2000 رسالة
         const peer = idOf(url.searchParams.get("peer")), q = norm(clean(url.searchParams.get("q"), 60));
         if (!peer || peer === me.id || q.length < 2) return fail("bad_request", 400);
-        const rows = (await db.prepare("SELECT id, sender_id AS by, body, created_at FROM dm_messages WHERE a_id=? AND b_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 2000").bind(...pair(me.id, peer)).all()).results || [];
+        const rows = (await db.prepare("SELECT id, sender_id AS by, body, created_at FROM dm_messages WHERE a_id=? AND b_id=? AND id>? AND deleted_at IS NULL ORDER BY id DESC LIMIT 2000").bind(...pair(me.id, peer), (await prefOf(db, me.id, peer)).cleared).all()).results || [];
         return json({ ok: true, items: searchRows(rows, q) });
       }
       if (op === "staff") {
@@ -225,6 +256,17 @@ export async function handleDm(req, env, opts = {}) {
       await bump(env, dmScope(msg.a_id, msg.b_id), userScope(msg.a_id), userScope(msg.b_id));
       return json({ ok: true, item: { id, body, edited_at: now } });
     }
+    if (op === "pin" || op === "clear") { // لي وحدي: تثبيت المحادثة أعلى القائمة، أو حذفها من عندي (تبقى عند الطرف الآخر)
+      const peer = idOf(b.peer); if (!peer || peer === me.id) return fail("bad_request", 400);
+      if (op === "pin") {
+        if (b.on) { const n = await db.prepare("SELECT COUNT(*) AS n FROM dm_prefs WHERE user_id=? AND pin>0 AND peer_id<>?").bind(me.id, peer).first(); if (n.n >= 5) return fail("pin_limit", 409); }
+        await db.prepare("INSERT INTO dm_prefs(user_id,peer_id,pin) VALUES(?,?,?) ON CONFLICT(user_id,peer_id) DO UPDATE SET pin=excluded.pin").bind(me.id, peer, b.on ? now : 0).run();
+      } else {
+        const last = await db.prepare("SELECT MAX(id) AS n FROM dm_messages WHERE a_id=? AND b_id=?").bind(...pair(me.id, peer)).first();
+        await db.prepare("INSERT INTO dm_prefs(user_id,peer_id,pin,cleared) VALUES(?,?,0,?) ON CONFLICT(user_id,peer_id) DO UPDATE SET pin=0, cleared=excluded.cleared").bind(me.id, peer, (last && last.n) || 0).run();
+      }
+      return json({ ok: true });
+    }
     if (op === "quiet") { // كتم إشعارات هذه المحادثة لي وحدي؛ الطرف لا يعرف
       const peer = idOf(b.peer); if (!peer || peer === me.id) return fail("bad_request", 400);
       if (b.on) await db.prepare("INSERT OR IGNORE INTO msg_quiet(user_id,scope) VALUES(?,?)").bind(me.id, dmScope(me.id, peer)).run();
@@ -242,17 +284,7 @@ export async function handleDm(req, env, opts = {}) {
       const msg = await db.prepare("SELECT a_id, b_id, body, sender_id, deleted_at FROM dm_messages WHERE id=?").bind(id).first();
       if (!msg || msg.deleted_at) return fail("not_found", 404);
       if (msg.sender_id !== me.id) return fail("forbidden", 403);
-      await db.prepare("UPDATE dm_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
-      // معاينة القائمة: إن كانت آخر رسالة فتحلّ محلها السابقة
-      const th = await db.prepare("SELECT last_id FROM dm_threads WHERE a_id=? AND b_id=?").bind(msg.a_id, msg.b_id).first();
-      if (th && th.last_id === id) {
-        const prev = await db.prepare("SELECT id, sender_id, body, created_at FROM dm_messages WHERE a_id=? AND b_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1").bind(msg.a_id, msg.b_id).first();
-        if (prev) await db.prepare("UPDATE dm_threads SET last_id=?, last_at=?, last_sender=?, last_body=? WHERE a_id=? AND b_id=?").bind(prev.id, prev.created_at, prev.sender_id, plain(prev.body).slice(0, 80), msg.a_id, msg.b_id).run();
-        else await db.prepare("DELETE FROM dm_threads WHERE a_id=? AND b_id=?").bind(msg.a_id, msg.b_id).run();
-      }
-      const reported = await db.prepare("SELECT 1 AS x FROM dm_reports WHERE message_id=? LIMIT 1").bind(id).first();
-      await purgeMessage(env, "dm", id, dmScope(msg.a_id, msg.b_id), msg.body, !!reported);
-      await bump(env, dmScope(msg.a_id, msg.b_id), userScope(msg.a_id), userScope(msg.b_id));
+      await removeDm(env, id, msg, now);
       return json({ ok: true });
     }
     if (op === "report") {
@@ -262,7 +294,9 @@ export async function handleDm(req, env, opts = {}) {
       if (!msg || (msg.a_id !== me.id && msg.b_id !== me.id) || msg.sender_id === me.id) return fail("not_found", 404);
       const rc = await db.prepare("SELECT COUNT(*) AS n FROM dm_reports WHERE reporter_id=? AND created_at>?").bind(me.id, now - 86400000).first();
       if (rc && rc.n >= 20) return fail("slow_down", 429);
+      const had = await db.prepare("SELECT 1 AS x FROM dm_reports WHERE message_id=? AND reporter_id=?").bind(id, me.id).first();
       await db.prepare("INSERT OR IGNORE INTO dm_reports(message_id,reporter_id,sender_id,body,reason,created_at) VALUES(?,?,?,?,?,?)").bind(id, me.id, msg.sender_id, msg.body, reason, now).run();
+      if (!had) await onReport(env, "dm", id, opts);
       return json({ ok: true });
     }
   } catch (e) {

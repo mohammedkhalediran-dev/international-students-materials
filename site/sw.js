@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-cp158";
+var V = "medixa-ra159";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -11,9 +11,9 @@ var SHELL = [
   "chat.html",
   "course.html",
   "css/ai-modal.css?v=ai154",
-  "css/chat.css?v=bk146",
+  "css/chat.css?v=ra159",
   "css/dafter.css?v=crs150",
-  "css/dm.css?v=bk146",
+  "css/dm.css?v=ra159",
   "css/exams.css?v=ex96",
   "css/fonts.css?v=fnt102",
   "css/grades.css?v=pf1",
@@ -21,8 +21,8 @@ var SHELL = [
   "css/login.css?v=pw5",
   "css/medical-banner.css?v=home128",
   "css/motion.css?v=side66c",
-  "css/msgx.css?v=cp158",
-  "css/profile.css?v=pf4",
+  "css/msgx.css?v=ra159",
+  "css/profile.css?v=ra159",
   "css/report.css?v=rep23",
   "css/semester.css?v=step58",
   "css/studio-annotations.css?v=ink2",
@@ -50,21 +50,21 @@ var SHELL = [
   "js/app.js?v=my136",
   "js/assistant-page.js?v=ai141",
   "js/auth.js?v=cp158",
-  "js/chat.js?v=cp158",
+  "js/chat.js?v=ra159",
   "js/dafter.js?v=crs150",
   "js/delete-account.js?v=ai154",
-  "js/dm.js?v=cp158",
+  "js/dm.js?v=ra159",
   "js/exams-home.js?v=lz105",
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
   "js/home.js?v=home128",
-  "js/i18n.js?v=cp158",
+  "js/i18n.js?v=ra159",
   "js/lab-card.js?v=lab129",
   "js/login-i18n.js?v=ai144",
   "js/login.js?v=my136",
   "js/medical-banner.js?v=step58",
   "js/motion.js?v=mv82",
-  "js/msgx.js?v=cp158",
+  "js/msgx.js?v=ra159",
   "js/my-course.js?v=step58",
   "js/nav.js?v=cp158",
   "js/offline-auto.js?v=off97",
@@ -74,7 +74,7 @@ var SHELL = [
   "js/pdf-viewer.js?v=net104",
   "js/planner.js?v=step58",
   "js/profile-form.js?v=step63",
-  "js/profile.js?v=pf4",
+  "js/profile.js?v=ra159",
   "js/questions.js?v=step58",
   "js/report-problem.js?v=rep23",
   "js/studio-assets.js?v=img66",
@@ -250,6 +250,11 @@ self.addEventListener("fetch", function (e) {
   if (HEAVY.test(path)) { e.respondWith(cacheFirst(req, S)); return; }
   // JS/CSS: من الحفظ فوراً ثم تحديث خفيف في الخلفية (الرابط يحمل ?v= فنادراً يتغير)
   if (VERSIONED.test(path)) { e.respondWith(staleWhileRevalidate(req, S, e)); return; }
+  // الدردشة والرسائل الخاصة تحتاج إنترنت أصلاً: الصفحة الأحدث من الشبكة، والمحفوظة إن تأخرت أو انقطع الاتصال
+  if (/^\/(chat|dm)(\.html)?$/.test(path)) {
+    e.respondWith(timeoutFetch(req, API_TIMEOUT).then(function (res) { putIn(V, req, res); return res; }).catch(function () { return offlineHit(req); }));
+    return;
+  }
   // الصفحات: من الحفظ فوراً ثم تحديث في الخلفية؛ وإن لم تُحفظ بعد فمن الشبكة
   e.respondWith(staleWhileRevalidate(req, V, e).catch(function () { return offlineHit(req); }));
 });
