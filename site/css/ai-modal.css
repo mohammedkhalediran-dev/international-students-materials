@@ -193,3 +193,22 @@ body.ai-page { margin: 0; background: var(--color-bg); overflow: hidden; }
 .ai-wide.ai-empty .ai-dock { margin-block-end: auto; padding-block-end: var(--space-7); }
 [data-theme="dark"] .ai-send { background: var(--color-secondary); color: #06222a; }
 [data-theme="dark"] .ai-send:hover { background: var(--color-secondary-ink); }
+/* المرحلة السادسة: أدوات هادئة تحت الجواب، تعديل آخر سؤال، فحص الجودة */
+.ai-acts { display: flex; align-items: center; gap: 2px; margin-inline-end: var(--space-1); }
+.ai-act { width: 30px; height: 30px; }
+.ai-act .ai-ico { width: 17px; height: 17px; }
+.ai-act[aria-pressed="true"] { color: var(--color-secondary); background: var(--color-surface-alt); }
+.ai-app .ai-user { position: relative; }
+.ai-edit { position: absolute; inset-block-start: 50%; inset-inline-end: -36px; transform: translateY(-50%); opacity: 0; transition: opacity .15s; }
+.ai-user:hover .ai-edit, .ai-edit:focus-visible { opacity: 1; }
+@media (hover: none) { .ai-edit { opacity: .7; } }
+.ai-editbox { align-self: stretch; display: grid; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.ai-edit-in { width: 100%; box-sizing: border-box; resize: vertical; border: 0; background: transparent; color: var(--color-text); font: inherit; line-height: 1.8; outline: none; }
+.ai-edit-row { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.ai-eval { display: grid; gap: var(--space-2); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.ai-eval li { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-inline-start-width: 3px; border-radius: var(--radius-sm); }
+.ai-eval .is-pass { border-inline-start-color: var(--color-success, #2e7d32); }
+.ai-eval .is-fail { border-inline-start-color: var(--color-danger, #c62828); }
+.ai-eval-q { margin: 0; font-weight: 600; }
+.ai-eval small { color: var(--color-muted); }
+.ai-eval-x { margin: var(--space-1) 0 0; color: var(--color-muted); font-size: var(--text-sm); }

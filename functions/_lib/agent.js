@@ -6,6 +6,7 @@
 // يعمل مع أي مزوّد يدعم استدعاء الأدوات بصيغة OpenAI (Gemini، Groq، OpenRouter) ومع Workers AI (llama-3.3-70b).
 import { retrieve, readDoc, listDocs, docInfo, keywords, latinCount, SITE_COURSE, GUIDE_HREF } from "./kb.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
+import { listMistakes } from "./assistant-study.js";
 
 export const MAX_STEPS = 4;
 
@@ -24,10 +25,12 @@ export const AGENT_TOOLS = [
   fn("make_study_sheet", "Write a complete study sheet for a lecture (or a page range) and show it to the student directly: each key English term as a heading, Arabic-letter pronunciation, a simple Arabic explanation and a memory trick, then high-yield points. Use for 'summarize', 'لخّص', 'ورقة مذاكرة', 'explain the whole lecture'.",
     { lecture: { type: "string", description: "Lecture ref like L2" }, from_page: { type: "integer" }, to_page: { type: "integer" } }, ["lecture"]),
   fn("make_study_plan", "Teacher mode: gather every lecture of one course (pages, and how often its topic appears in the professors' past exams) to build a study plan that covers the WHOLE course until the exam. Then write the plan yourself as a day-by-day table.",
-    { course: { type: "string", description: "Course id (from list_lectures or the platform data)" }, days: { type: "integer", description: "Days available, if the student said so" } }, ["course"])
+    { course: { type: "string", description: "Course id (from list_lectures or the platform data)" }, days: { type: "integer", description: "Days available, if the student said so" } }, ["course"]),
+  fn("review_mistakes", "Show the student, as an interactive quiz, the multiple-choice questions they answered wrongly before (their weak points), so they can review them. Use for 'راجع أخطائي', 'review my mistakes', 'what am I weak in'.",
+    { course: { type: "string", description: "Optional course id" } })
 ];
 
-const LABELS = { search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً", search_past_questions: "يبحث في أسئلة الأساتذة السابقة", make_study_sheet: "يكتب ورقة مذاكرة", make_study_plan: "يبني خطة تعلّم" };
+const LABELS = { search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً", search_past_questions: "يبحث في أسئلة الأساتذة السابقة", make_study_sheet: "يكتب ورقة مذاكرة", make_study_plan: "يبني خطة تعلّم", review_mistakes: "يراجع أخطاءك السابقة" };
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 const cname = (id) => (COURSE_SEMESTERS[id] && COURSE_SEMESTERS[id].name) || id;
 
@@ -64,6 +67,8 @@ const head = (reg, x) => {
 export function formatResults(reg, found, maxText = 700) {
   return found.map((x) => "[م" + reg.add(x) + "] " + head(reg, x) + (x.page ? " (p." + x.page + ")" : "") + "\n" + clip(x.text, maxText)).join("\n\n");
 }
+
+const w0File = (items) => { const f = items.map((x) => x.file).filter(Boolean); return f.length && f.every((x) => x === f[0]) ? f[0] : null; };
 
 /* ---------- تنفيذ الأدوات ---------- */
 async function exec(name, args, c) {
@@ -144,13 +149,25 @@ async function exec(name, args, c) {
       } catch { return 0; }
     }));
     const days = Number.isInteger(args.days) && args.days > 0 && args.days <= 120 ? args.days : null;
+    // نقاط ضعف الطالب في هذه المادة: أسئلة أخطأ فيها ولم يتقنها بعد
+    const weak = c.userId ? await listMistakes(env, c.userId, { course: course[0], limit: 8 }).catch(() => []) : [];
     const lines = lectures.map((r, i) => reg.ref(r.doc_id) + " · lecture " + (Number.isInteger(r.number) ? r.number : "?") + (r.title ? ": " + clip(r.title, 80) : "") + " — " + (r.pages || "?") + " pages — past-exam mentions: " + hits[i]);
     return {
       out: "Course: " + cname(course[0]) + " (" + course[0] + "), " + lectures.length + " lectures, " + exams + " past-exam files.\n" + lines.join("\n") +
         "\n\nWrite the plan now: " + (days ? days + " days" : "from today until this course's exam date in the platform data (if no date, 14 days)") +
+        (weak.length ? ". The student's weak points (questions they got wrong, not yet mastered):\n" + weak.map((w) => "- " + clip(w.q, 160) + (w.page ? " (p." + w.page + ")" : "") + " — missed " + w.misses + "x").join("\n") + "\nAdd short review sessions for these early in the plan, and a final 'review my mistakes' step" : "") +
         ". Rules: cover EVERY lecture above (past questions show emphasis but will not all repeat); give more time and earlier review to lectures with more past-exam mentions and more pages; one light review day every 4-5 days; the last day is a mock exam (make_quiz style past). Output a markdown table | اليوم | المحاضرات | المهمة | then 3 short tips. Names of lectures in English as in the list.",
       info: lectures.length + " محاضرة"
     };
+  }
+  if (name === "review_mistakes") {
+    if (!c.userId) return { out: "Not available." };
+    if (c.quizShown["mistakes"]) return { out: "Already shown to the student." };
+    const items = await listMistakes(env, c.userId, { course: okCourse(args.course) ? args.course : null, limit: 8 }).catch(() => []);
+    if (!items.length) return { out: "The student has no unmastered mistakes saved" + (args.course ? " in this course" : "") + ". Tell them so in one line and offer a new quiz.", info: "لا أخطاء محفوظة" };
+    c.quizShown["mistakes"] = true;
+    c.emit({ quiz: { mode: "quiz", review: true, items: items.map((w) => ({ mid: w.mid, q: w.q, options: w.options, correct: w.correct, why: w.why, page: w.page, course: w.course })), file: w0File(items) } });
+    return { out: "Shown " + items.length + " questions the student got wrong before, as a quiz. Each counts as mastered after two correct answers. Encourage them briefly; do not repeat the questions.", info: items.length + " أسئلة" };
   }
   if (name === "make_quiz") {
     const docId = reg.docOf(args.lecture);

@@ -12,6 +12,8 @@ import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
+import { handleStudy } from "./assistant-study.js";
+import { runEval } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -70,7 +72,7 @@ export function systemPrompt(mode, o) {
     base.push("لديك «سياق المحاضرة». اعتمد عليه أولاً. إن لم يكن الجواب فيه فقل «لا أعرف — هذا ليس في ملخص المحاضرة.» ثم معلومة عامة موسومة بـ «معلومة عامة:» إن كنت متأكداً.");
   } else if (mode === "ask" && o.agent) {
     base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وفي أسئلة الأساتذة السابقة وحدها (search_past_questions) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz، وstyle: past ليكون على نمط أسئلة الأساتذة) وتكتب ورقة مذاكرة كاملة تظهر له مباشرة (make_study_sheet) وتبني خطة تعلّم لمادة كاملة حتى الامتحان (make_study_plan).",
-      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. «خطة» أو «كيف أذاكر المادة» أو «علّمني المادة من الصفر» ← make_study_plan ثم اكتب الخطة جدولاً (| اليوم | المحاضرات | المهمة |) يغطي كل محاضرات المادة، لا أسئلة الأساتذة وحدها. إن قالت نتيجة البحث «weak match» ولم تجب المقتطفات فقل بوضوح «لم أجد هذا في محاضراتك المرفوعة.». استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
+      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. «خطة» أو «كيف أذاكر المادة» أو «علّمني المادة من الصفر» ← make_study_plan ثم اكتب الخطة جدولاً (| اليوم | المحاضرات | المهمة |) يغطي كل محاضرات المادة، لا أسئلة الأساتذة وحدها. «راجع أخطائي» أو «ما نقاط ضعفي» ← review_mistakes. إن قالت نتيجة البحث «weak match» ولم تجب المقتطفات فقل بوضوح «لم أجد هذا في محاضراتك المرفوعة.». استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
       "اذكر المصدر بعد كل معلومة من الملفات هكذا: (م2، ص 5)، فقط بأرقام [مN] التي ظهرت لك. لا تخترع محاضرة أو صفحة. ما ليس في الملفات اكتب قبله «معلومة عامة (ليست من ملفاتك):».",
       "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
   } else if (mode === "ask" && o.hasSources) {
@@ -436,8 +438,13 @@ async function convHistory(env, user, id) {
     return rows.reverse().map((r) => ({ role: r.role, content: clip(r.content, 1500) }));
   } catch { return null; }
 }
-async function saveTurn(env, user, conv, isNew, question, answer, meta, now) {
+async function saveTurn(env, user, conv, isNew, question, answer, meta, now, replaceLast = false) {
   const stmts = [];
+  // «أعد الجواب» أو «عدّل السؤال»: يحلّ السؤال والجواب الجديدان محل آخر سؤال وجواب
+  if (replaceLast && !isNew) {
+    const last = (await env.DB.prepare("SELECT id, role FROM ai_messages WHERE conv_id = ? AND user_id = ? ORDER BY id DESC LIMIT 2").bind(conv, user.id).all()).results || [];
+    if (last.length === 2 && last[0].role === "assistant" && last[1].role === "user") stmts.push(env.DB.prepare("DELETE FROM ai_messages WHERE id IN (?, ?) AND user_id = ?").bind(last[0].id, last[1].id, user.id));
+  }
   if (isNew) stmts.push(env.DB.prepare("INSERT INTO ai_conversations(id, user_id, title, created_at, updated_at) VALUES(?,?,?,?,?)").bind(conv, user.id, clip(question.replace(/\s+/g, " "), 70), now, now));
   else stmts.push(env.DB.prepare("UPDATE ai_conversations SET updated_at = ? WHERE id = ? AND user_id = ?").bind(now, conv, user.id));
   stmts.push(env.DB.prepare("INSERT INTO ai_messages(conv_id, user_id, role, content, meta, created_at) VALUES(?,?,?,?,?,?)").bind(conv, user.id, "user", clip(question, 2000), null, now));
@@ -474,8 +481,10 @@ async function handleConversations(p, req, env, user) {
     const own = await env.DB.prepare("SELECT id, title FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id).first();
     if (!own) return fail("not_found", 404);
     if (req.method === "GET") {
-      const rows = (await env.DB.prepare("SELECT role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || [];
-      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { role: r.role, content: r.content, sources: meta && meta.sources || [] }; }) });
+      let rows;
+      try { rows = (await env.DB.prepare("SELECT id, role, content, meta, rating FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || []; }
+      catch { rows = (await env.DB.prepare("SELECT id, role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || []; } // 0032 لم يُطبَّق
+      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { id: r.id, role: r.role, content: r.content, sources: meta && meta.sources || [], rating: r.rating || 0 }; }) });
     }
     if (req.method === "PATCH") { // إعادة التسمية والتثبيت
       if (!sameOrigin()) return fail("forbidden", 403);
@@ -523,6 +532,16 @@ export async function handleAssistant(req, env, opts = {}) {
   }
   const cvRes = await handleConversations(p, req, env, user);
   if (cvRes) return cvRes;
+  const stRes = await handleStudy(p, req, env, user, now);
+  if (stRes) return stRes;
+  // فحص جودة الأجوبة على النماذج الحقيقية (المشرف فقط): أسئلة من نص المحاضرات المفهرسة نفسها
+  if (p === "/api/assistant/eval") {
+    if (user.role !== "admin") return fail("forbidden", 403);
+    if (req.method !== "POST") return fail("not_found", 404);
+    const origin = req.headers.get("origin");
+    if (origin && origin !== url.origin) return fail("forbidden", 403);
+    return json(await runEval(env, user, { now, fetch: opts.fetch, n: Number(url.searchParams.get("n")) || 4, origin: url.origin }));
+  }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
   if (opts.waitUntil) opts.waitUntil(syncKb(env, { now, deps: opts.kbDeps }).catch(() => null));
 
@@ -564,16 +583,21 @@ export async function handleAssistant(req, env, opts = {}) {
     if (Number((g && g.n) || 0) >= globalCap) return fail("busy", 429, "المساعد مزدحم حالياً. حاول لاحقاً.");
   }
   // حجز ذرّي لوحدة واحدة: لا يتجاوز الطالب حده بطلبات متوازية
-  await env.DB.prepare("INSERT OR IGNORE INTO ai_quota(user_id, day_key, used) VALUES(?,?,0)").bind(user.id, day).run();
-  const got = await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=? AND used < ?").bind(user.id, day, limit).run();
-  if (got && got.meta && got.meta.changes === 0) return fail("quota", 429, "انتهت حصتك اليومية من الأسئلة. عد غداً.");
-  const refund = () => env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
+  const evalRun = opts.evalRun === true; // فحص المشرف: بلا حصة ولا حفظ في المحادثات
+  if (!evalRun) {
+    await env.DB.prepare("INSERT OR IGNORE INTO ai_quota(user_id, day_key, used) VALUES(?,?,0)").bind(user.id, day).run();
+    const got = await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=? AND used < ?").bind(user.id, day, limit).run();
+    if (got && got.meta && got.meta.changes === 0) return fail("quota", 429, "انتهت حصتك اليومية من الأسئلة. عد غداً.");
+  }
+  const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
   const json_ = mode === "quiz" || mode === "cards";
   const fetchImpl = opts.fetch || fetch;
   // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
-  const remembered = mode === "ask" && b.conversation ? await convHistory(env, user, b.conversation) : null;
+  let remembered = mode === "ask" && b.conversation ? await convHistory(env, user, b.conversation) : null;
+  const replaceLast = b.replaceLast === true && !!remembered;
+  if (replaceLast && remembered.length >= 2 && remembered[remembered.length - 1].role === "assistant") remembered = remembered.slice(0, -2);
   const history = remembered || (mode === "ask" || mode === "anatomy" ? (Array.isArray(b.history) ? b.history : []).slice(-6)
     .filter((m) => m && (m.role === "user" || m.role === "assistant"))
     .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : []);
@@ -627,7 +651,7 @@ export async function handleAssistant(req, env, opts = {}) {
         if (reg.size) send({ sources: reg.cards() });
         let r = null;
         if (agentOn) {
-          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: SHEET_PROMPT, parseItems, aiText, extraParams, providerChain }); }
+          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: SHEET_PROMPT, parseItems, aiText, extraParams, providerChain, userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
         if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
@@ -636,15 +660,19 @@ export async function handleAssistant(req, env, opts = {}) {
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
           if (chk.cited.size) send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) });
         }
-        let conversation = null;
-        if (mode === "ask") {
+        let conversation = null, msg = null;
+        if (mode === "ask" && !evalRun) {
           const isNew = !remembered;
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards;
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, keep.length ? { sources: keep } : null, now).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, keep.length ? { sources: keep } : null, now, replaceLast).catch(() => null);
+          if (conversation) {
+            const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
+            msg = row ? row.id : null;
+          }
         }
-        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, quota: await quotaNow() });
+        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         await refund().catch(() => null);
