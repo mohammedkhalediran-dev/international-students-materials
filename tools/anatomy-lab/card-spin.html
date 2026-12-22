@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:transparent"><script src="../../site/anatomy/game/three.min.js"></script>
+<script>
+/* يرسم إطارات دوران نماذج المختبر لبطاقة الرئيسية؛ يشغّله card-spin.py فقط. */
+function dec(b, T) { var s = atob(b), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new T(u.buffer); }
+var MODELS = {
+  brain: { d: function () { return BRAIN_DATA; }, turn: 90, tilt: 0.1, parts: { frontal_lobe: 0xe9b24c, parietal_lobe: 0xe08a7d, temporal_lobe: 0xc96a68, occipital_lobe: 0xd9785f, precentral_gyrus: 0xe59a86, postcentral_gyrus: 0xdc8478, insula: 0xc96a68, cerebellum: 0xb8646e, pons: 0xe0b79a, medulla: 0xe0b79a, midbrain: 0xe0b79a } },
+  skull: { d: function () { return SKULL_DATA; }, turn: 0, tilt: 0.05, parts: { occipital: 0xd9c49c, parietal_r: 0xe9d9b6, parietal_l: 0xe9d9b6, frontal: 0xf0e2c2, sphenoid: 0xcdb58a, temporal_r: 0xdcc79f, temporal_l: 0xdcc79f, ethmoid: 0xbfa77d, concha_r: 0xbfa77d, concha_l: 0xbfa77d, lacrimal_r: 0xcdb58a, lacrimal_l: 0xcdb58a, nasal_r: 0xe9d9b6, nasal_l: 0xe9d9b6, vomer: 0xbfa77d, maxilla_r: 0xe6d3ab, maxilla_l: 0xe6d3ab, palatine_r: 0xcdb58a, palatine_l: 0xcdb58a, zygomatic_r: 0xe2cda3, zygomatic_l: 0xe2cda3, mandible: 0xe6d3ab, teeth_up: 0xf7f3ea, teeth_lo: 0xf7f3ea } },
+  heart: { d: function () { return HEART_DATA; }, cut: true, turn: 0, tilt: 0.05, parts: { left_ventricle: 0xc4453f, right_ventricle: 0xd0574c, left_atrium: 0xb9524f, right_atrium: 0xa94a55, great_vessels: 0xd9423c, pulmonary_trunk_h: 0x4f7fc4, circumflex: 0xf0a03c, lad: 0xf0a03c, left_coronary: 0xf0a03c, right_coronary: 0xf0a03c, coronary_sinus: 0x4a78bd, great_cardiac_vein: 0x4a78bd, middle_cardiac_vein: 0x4a78bd } }
+};
+var W, H, R, scene, cam, pivot;
+function setup(name, w, h) {
+  W = w; H = h; var M = MODELS[name], D = M.d();
+  R = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); R.setSize(w, h); R.setClearColor(0, 0); R.outputEncoding = THREE.sRGBEncoding; document.body.appendChild(R.domElement);
+  scene = new THREE.Scene(); pivot = new THREE.Group(); var g = new THREE.Group(), box = new THREE.Box3(), cutBox = null;
+  Object.keys(M.parts).forEach(function (k) {
+    if (!D[k]) return; var p = dec(D[k].p, Int16Array), geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(p), 3));
+    geo.setIndex(new THREE.BufferAttribute(D[k].i.length * 3 / 4 / 2 > 0 ? dec(D[k].i, Uint16Array) : null, 1)); geo.computeVertexNormals();
+    var m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color(M.parts[k]).convertSRGBToLinear(), roughness: .55, side: THREE.DoubleSide })); m.name = k; g.add(m); geo.computeBoundingBox(); if (!(M.cut && k === "great_vessels")) box.union(geo.boundingBox); else cutBox = geo.boundingBox;
+  });
+  // القلب: يُقص الأبهر النازل تحت القلب حتى يملأ القلب الإطار
+  if (cutBox) { var low = box.min.y + (box.max.y - box.min.y) * .42; box.max.y = cutBox.max.y; R.localClippingEnabled = true; var mid = (box.max.y + box.min.y) / 2; g.children.forEach(function (m) { m.material.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -(low - mid))]; }); g.children.forEach(function (m) { if (m.name !== "great_vessels") m.material.clippingPlanes = null; }); }
+  var c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()); g.position.copy(c).negate(); pivot.add(g); scene.add(pivot);
+  var rad = Math.hypot(s.x, s.z) / 2, half = Math.max(s.y / 2 * 1.08, rad * 1.03 * h / w);
+  cam = new THREE.OrthographicCamera(-half * w / h, half * w / h, half, -half, 1, 1e6); cam.position.set(0, rad * 4 * Math.sin(M.tilt * 2), rad * 4); cam.lookAt(0, 0, 0);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x35505c, .75));
+  var a = new THREE.DirectionalLight(0xffffff, .95); a.position.set(-1, 1.4, 2); scene.add(a); var b = new THREE.DirectionalLight(0x7fe3d8, .55); b.position.set(2, .6, -1.5); scene.add(b);
+  pivot.userData.t = M.turn * Math.PI / 180; return [s.x, s.y, s.z];
+}
+function frame(f) { pivot.rotation.y = pivot.userData.t + f * Math.PI * 2; R.render(scene, cam); return R.domElement.toDataURL("image/png"); }
+</script>

@@ -413,4 +413,9 @@
 - «تقدّمك محفوظ في حسابك» لمن سجّل الدخول (#toolsNote، حدث ms:user)، و«على هذا الجهاز» للزائر فقط.
 - سهم اللغة مرسوم منا (سهم سفاري أسود في الليلي)، شارة «الحالي» بيضاء في الليلي، أسماء أحدث المحاضرات سطران، أيقونة spark للمساعد، وأزرار اللمس 44px. الرأس يتسع حتى عرض 320px.
 - الإصدار ?v=home128 وV = "medixa-home128".
-- (2026-12-22، المرحلة الخامسة: «يبدو مثل كلود عند فتحه … واجهة نظيفة أقل تعقيداً») site/assistant.html وjs/assistant-page.js، واجهة ai-chat.js الجديدة (قائمة محادثات ببحث وتسمية وتثبيت وحذف، زر + للأدوات)، PATCH وبحث q في /api/assistant/conversations، migrations/0031 (pinned). ai-chat.js وai-modal.css وi18n.js ?v=ai127، وV = "medixa-ai127". assistant.html في PAGES بـ scripts/gen-sw-shell.py.
+
+## بطاقة مختبر التشريح المتحركة (2026-12-22، بطلب محمد)
+- البطاقة في الرئيسية صارت بشكل بقية الأدوات (صف واحد) وفيها نماذج المختبر الحقيقية تدور دورة كاملة وتتبدّل: دماغ ← جمجمة ← قلب (js/lab-card.js، canvas). الإطارات site/assets/lab/{brain,skull,heart}.webp (نحو 246KB معاً، تُحمَّل واحداً بعد الآخر عند ظهور البطاقة فقط) وstill.webp للصورة الثابتة.
+- تتوقف خارج الشاشة، ومع تقليل الحركة أو توفير البيانات تبقى الصورة الثابتة ولا يُحمَّل شيء.
+- لإعادة التوليد بعد تحديث النماذج: python3 -I tools/anatomy-lab/card-spin.py (عدد الإطارات 48 يطابق N في lab-card.js، ثم غيّر V فيه). الإصدار ?v=lab129 وV = "medixa-lab129".
+- (2026-12-22، المرحلة الخامسة: «يبدو مثل كلود عند فتحه … واجهة نظيفة أقل تعقيداً») site/assistant.html وjs/assistant-page.js، واجهة ai-chat.js الجديدة (قائمة محادثات ببحث وتسمية وتثبيت وحذف، زر + للأدوات)، PATCH وبحث q في /api/assistant/conversations، migrations/0031 (pinned). ai-chat.js وai-modal.css وi18n.js ?v=ai128، وV = "medixa-ai128". assistant.html في PAGES بـ scripts/gen-sw-shell.py.
