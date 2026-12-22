@@ -37,6 +37,9 @@
 /* ===== لوحة القائمة ===== */
 .dm-side { display: flex; flex-direction: column; min-height: 0; background: var(--color-surface); border-inline-end: 1px solid var(--color-border); }
 .dm-side-top { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+/* الرجوع إلى المنصة من قائمة المحادثات */
+.dm-home { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; padding-inline: var(--space-2) var(--space-3); border-radius: var(--radius-pill); background: var(--color-surface-alt); color: var(--color-text); font-size: var(--text-sm); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.dm-home:hover { color: var(--tg-accent); }
 .dm-side-title { flex: 1; font-family: var(--font-display); font-size: var(--text-md); color: var(--color-heading); }
 .dm-new { display: inline-flex; align-items: center; gap: var(--space-2); border: 0; border-radius: var(--radius-pill); min-height: 38px; padding: 0 var(--space-3); background: var(--tg-accent); color: #fff; font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
 .dm-new:hover { filter: brightness(1.08); }
