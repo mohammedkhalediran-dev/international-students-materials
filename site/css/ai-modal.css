@@ -221,8 +221,9 @@ body.ai-modal-open { overflow: hidden; }
 .ai-roomy .ai-bot.has-rail { display: grid; grid-template-columns: minmax(0, 1fr) 232px; column-gap: var(--space-6); align-items: start; }
 .ai-roomy .ai-bot.has-rail > * { grid-column: 1; }
 .ai-roomy .ai-bot.has-rail > .ai-rail { grid-column: 2; grid-row: 1 / span 6; position: sticky; inset-block-start: var(--space-3); margin-block-start: 0; }
-.ai-roomy .ai-next { flex-direction: column; }
-.ai-roomy .ai-next .ai-chip { justify-content: flex-start; border-radius: var(--radius-sm); }
+.ai-roomy .ai-next { display: grid; gap: var(--space-2); }
+.ai-roomy .ai-next .ai-rail-h { margin-block-end: 0; }
+.ai-roomy .ai-next .ai-chip { justify-content: flex-start; width: 100%; border-radius: var(--radius-sm); }
 
 /* الخطأ: بطاقة هادئة مع زر إعادة */
 .ai-app .ai-err { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); align-self: stretch; padding: var(--space-3) var(--space-4); border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent); border-radius: var(--radius-md); background: var(--color-danger-soft); color: var(--color-text); font-size: var(--text-sm); line-height: 1.7; }
