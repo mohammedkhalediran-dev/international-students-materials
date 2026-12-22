@@ -98,6 +98,11 @@ body.st-compact .st-quick .st-qpop{top:calc(100% + 8px);left:auto;right:0}
 body.st-compact.medixa-dark .st-fingermode{--ts-line:#3b4853;--ts-soft:#26323c;--ts-bg:#202a33;--ts-ink:#e7edf2;--ts-teal-2:#7ad0d0}
 
 /* ---- page, page pill, page arrows ---- */
+/* «جلسة سابقة»: سطر واحد فوق حبة الصفحة، لا تحتها */
+html body.st-compact #mx88-recovery{bottom:calc(72px + env(safe-area-inset-bottom))!important;width:max-content;max-width:calc(100vw - 24px)!important;padding:6px 14px!important;border:0!important;border-radius:22px!important;font-size:14px!important;line-height:1.5}
+html body.st-compact #mx88-recovery[hidden]{display:none!important}
+html body.st-compact #mx88-recovery button{min-height:36px;margin:0!important;margin-inline-start:6px!important;padding:0 12px;border:0;border-radius:18px;background:var(--reader-hover);color:var(--reader-text);font:inherit}
+html body.st-compact #mx88-recovery button:first-of-type{background:var(--reader-accent);font-weight:600}
 body.st-compact main#pages{padding-top:var(--reader-reserve);padding-bottom:12px}
 body.st-compact #pages>section{scroll-margin-top:var(--reader-reserve)}
 body.st-compact .page{box-shadow:0 1px 8px #00000012}
@@ -154,6 +159,7 @@ body.st-compact.st-has-quick #st-edge-nav{top:calc(var(--reader-tools-top) + 104
  body.st-compact #studio-toolbar>div>.st-btn,body.st-compact #studio-toolbar .st-stylewrap>.st-btn{width:44px;min-width:44px;height:44px;min-height:44px}
  html body.st-compact.mx-docked{padding-bottom:calc(var(--st-tb-h,60px) + 78px)!important}
  html body.st-compact #mx-dock{top:auto;bottom:calc(var(--st-tb-h,60px) + 20px + env(safe-area-inset-bottom));left:8px;max-width:calc(100vw - 16px);padding:2px 4px;gap:0}
+ html body.st-compact #mx88-recovery{bottom:calc(var(--st-tb-h,60px) + 82px + env(safe-area-inset-bottom))!important}
  html body.st-compact #mx-dock #mx-reader-nav{gap:0}
  body.st-compact .st-pop:not(#st-docmenu):not(#st-addpage-pop){position:fixed;inset:auto 8px calc(var(--st-tb-h,60px) + 20px + env(safe-area-inset-bottom));width:auto;max-width:none;max-height:calc(100dvh - var(--st-tb-h,60px) - 110px)}
  body.st-compact .st-panel{top:76px;bottom:calc(var(--st-tb-h,60px) + 76px);inset-inline:8px;width:auto}
