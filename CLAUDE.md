@@ -413,3 +413,4 @@
 - «تقدّمك محفوظ في حسابك» لمن سجّل الدخول (#toolsNote، حدث ms:user)، و«على هذا الجهاز» للزائر فقط.
 - سهم اللغة مرسوم منا (سهم سفاري أسود في الليلي)، شارة «الحالي» بيضاء في الليلي، أسماء أحدث المحاضرات سطران، أيقونة spark للمساعد، وأزرار اللمس 44px. الرأس يتسع حتى عرض 320px.
 - الإصدار ?v=home128 وV = "medixa-home128".
+- (2026-12-22، المرحلة الخامسة: «يبدو مثل كلود عند فتحه … واجهة نظيفة أقل تعقيداً») site/assistant.html وjs/assistant-page.js، واجهة ai-chat.js الجديدة (قائمة محادثات ببحث وتسمية وتثبيت وحذف، زر + للأدوات)، PATCH وبحث q في /api/assistant/conversations، migrations/0031 (pinned). ai-chat.js وai-modal.css وi18n.js ?v=ai127، وV = "medixa-ai127". assistant.html في PAGES بـ scripts/gen-sw-shell.py.
