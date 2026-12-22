@@ -232,6 +232,13 @@ body.ai-modal-open { overflow: hidden; }
 .ai-retry { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 36px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .ai-retry .ai-ico { width: 15px; height: 15px; }
 .ai-retry:hover { border-color: var(--color-secondary); }
+.ai-body .ai-list li.ai-sub { margin-inline-start: var(--space-5); }
+.ai-body .ai-list li.ai-sub::before { width: 5px; height: 5px; background: transparent; border: 1.5px solid var(--color-secondary); }
+/* جواب لم يكتمل: سطر واضح وزر «أكمل الجواب» */
+.ai-cut { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md, 12px); color: var(--color-muted); font-size: var(--text-sm); }
+.ai-cut-t { flex: 1 1 auto; }
+.ai-cut-go { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; padding: var(--space-1) var(--space-4); border: 1px solid var(--color-secondary); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.ai-cut-go .ai-ico { width: 16px; height: 16px; }
 
 /* الاختبارات والبطاقات */
 .ai-items { display: grid; gap: var(--space-3); width: 100%; max-width: 100%; }

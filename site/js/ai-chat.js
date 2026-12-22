@@ -56,7 +56,10 @@
       var li = /^(?:[*-]|\d+[.)])\s+(.*)$/.exec(line);
       if (li) {
         if (!list) { list = el("ul", "ai-list"); box.appendChild(list); }
-        inline(list.appendChild(el("li")), li[1]);
+        var item = list.appendChild(el("li"));
+        // نقطة فرعية (مسافتان أو أكثر قبل الشرطة) تظهر تحت أصلها بإزاحة
+        if (/^(?: {2,}|\t)/.test(raw) && list.children.length > 1) item.className = "ai-sub";
+        inline(item, li[1]);
         return;
       }
       list = null;
@@ -1039,6 +1042,20 @@
       if (res.j && res.j.quota) setQuota(res.j.quota);
     }
 
+    /* جواب لم يكتمل (أوقفه الطالب أو انقطع الاتصال أو طال): يبقى ما وصل، ويدخل الذاكرة، وزر «أكمل الجواب» */
+    function keepPartial(q, text) { history.push({ role: "user", content: q }, { role: "assistant", content: text + "\n…" }); history = history.slice(-6); }
+    function cutShort(m, msg, canGo) {
+      var old = m.querySelector(".ai-cut"); if (old) old.remove();
+      var row = el("div", "ai-cut"); row.setAttribute("role", "status");
+      row.appendChild(el("span", "ai-cut-t", msg));
+      if (canGo !== false) {
+        var go = el("button", "ai-cut-go"); go.type = "button"; go.appendChild(ico("redo")); go.appendChild(el("span", "", T("أكمل الجواب")));
+        go.addEventListener("click", function () { if (busy) return; row.remove(); ask(T("كمل من حيث توقفت"), "ask", { noFile: false }); });
+        row.appendChild(go);
+      }
+      m.appendChild(row);
+    }
+
     /* البث: الخطوات والكلمات تظهر فور وصولها */
     function readStream(r, wait, q, hadPic, mine) {
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", sources = null, end = null, queued = false, closed = false;
@@ -1089,13 +1106,16 @@
             if (end.conversation) onConv(end.conversation, q);
             tools(wait, text, sources, { mid: end.msg, q: hadPic ? "" : q });
             history.push({ role: "user", content: q }, { role: "assistant", content: text }); history = history.slice(-6);
-          } else fail(wait, (end && end.message) || T("حدث خطأ، حاول مرة أخرى."));
+            if (end.cut) cutShort(wait, T("الجواب طويل ولم يكتمل."), true);
+          } else if (!end && text.trim()) { foldSteps(stepsBox); render(body, text); keepPartial(q, text); cutShort(wait, T("انقطع الجواب قبل أن يكتمل."), true); }
+          else fail(wait, (end && end.message) || T("حدث خطأ، حاول مرة أخرى."));
           if (end && end.quota) setQuota(end.quota);
         }, function (err) {
           closed = true; clearTimeout(idle); body.classList.remove("ai-typing");
           if (mine !== gen) return;
           if (slow) { fail(wait, T("تأخر الجواب كثيراً. حاول مرة أخرى.")); return; }
-          if (err && err.name === "AbortError") { render(body, text); body.appendChild(el("p", "ai-note", T("أوقفتَ الجواب."))); }
+          if (err && err.name === "AbortError") { foldSteps(stepsBox); render(body, text); if (text.trim()) keepPartial(q, text); cutShort(wait, T("أوقفتَ الجواب قبل أن يكتمل."), !!text.trim()); }
+          else if (text.trim()) { foldSteps(stepsBox); render(body, text); keepPartial(q, text); cutShort(wait, T("انقطع الجواب قبل أن يكتمل."), true); }
           else throw err;
         });
       }
