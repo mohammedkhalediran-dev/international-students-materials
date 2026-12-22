@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { runEval, runCompare } from "./assistant-eval.js";
+import { runEval, runCompare, runProbe, runCheckCase, CHECK } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -49,6 +49,33 @@ const STYLE_BI = [
   "- Key terms in bold, full names instead of bare abbreviations, a short «Memory trick:» for key facts.",
   "- Length follows the request; a page photo or «in depth» gets every point covered to the end."
 ].join("\n");
+/* v12 (المشرف أولاً، ثم الجميع): لغة الجواب يقرّرها النموذج من المحادثة نفسها.
+   لا قوائم كلمات تخمّن اللغة، ولا ذيل يُلصق برسالة الطالب يغلب ما يطلبه («تكلم عربي» كان يُجاب بالإنجليزية). */
+export function languageRule(explain) {
+  return [
+    "Language:",
+    "- Reply in the language the student writes in or asks for. A greeting or casual message gets a short, friendly reply in the same language.",
+    "- When the student asks to switch language (for example «عربي», «تكلم عربي», «بالعربي», «بالانكليزي», «English please»), switch at once and keep that language for the rest of the conversation until they ask otherwise. Their request always beats the default below.",
+    explain === "ar"
+      ? "- Default for medical explanations, when nobody asked for a language: explain in Arabic and keep each medical term in English as written in the lecture."
+      : "- Default for medical explanations, when nobody asked for a language: explain in English (the students study and sit their exams in English), even if the question is in Arabic."
+  ].join("\n");
+}
+export const FORMAT_V12 = [
+  "Format:",
+  "- Length follows the request: a greeting or small talk gets one or two lines; a medical question gets a clear, complete answer; «in depth», «بالتفصيل» or a page photo gets every point covered in order, to the end.",
+  "- For explanations: short headings, bullet points (sub-points indented two spaces under their parent), key terms in bold, full names instead of bare abbreviations or numerals (abducens nerve (VI), not VI), and a one-line memory trick for key facts.",
+  "- When writing in Arabic: put each English term on its own line in bold with the Arabic explanation on the next line, never start an Arabic line with an English word, and for a hard term add its pronunciation in Arabic letters in two or three chunks joined by hyphens, like هايبو-ثالاموس."
+].join("\n");
+// تحية أو طلب لغة أو شكر: لا يحتاج بحثاً في المحاضرات (توفير ثوانٍ فقط؛ النموذج نفسه يقرّر كيف يرد)
+const CHAT_WORDS = new Set("هلو هلا هلاو هاي مرحبا مرحباً اهلا أهلا اهلين السلام عليكم سلام صباح مساء الخير النور شكرا شكراً مشكور تسلم تمام اوكي طيب زين عربي بالعربي العربية بالعربية انجليزي إنجليزي انكليزي بالانكليزي بالإنجليزي بالانجليزي الإنجليزية تكلم احكي اكتب رد كيف حالك شلونك hi hello hey thanks thank you ok okay arabic english speak please".split(" "));
+export function isSmallTalk(q) {
+  const w = String(q || "").toLowerCase().replace(/[!؟?.،,…ـ]/g, " ").split(/\s+/).filter(Boolean);
+  return w.length > 0 && w.length <= 4 && w.every((x) => CHAT_WORDS.has(x) || CHAT_WORDS.has(x.replace(/^(?:و|ب)/, "")));
+}
+// كلمات إنجليزية بحدود كلمة («explanation» لم تعد تشغّل الوكيل لأنها تحوي «plan»، ولا «opposite» بيانات المنصة)
+export const TOOL_INTENT_V12 = /اختبر|امتحن[ي]|كويز|بطاق|ورق[ةه] مذاكرة|لخ[ّ]?ص|ملخص|خط[ةه] مذاكرة|جدول مذاكرة|أخطائ|اخطائ|نقاط ضعفي|الأساتذة|الاساتذة|السنوات السابقة|محاضرات(?:ي| الكورس| المادة)|اقرأ|صفح[ةه] ?\d|كل المحاضرة|\b(?:quiz|test me|flash ?cards?|study sheet|summari[sz]e|summary|study plan|my mistakes|past (?:questions|exams|papers)|list (?:my )?lectures|read (?:the )?(?:lecture|page)|page ?\d+|whole lecture)\b/i;
+export const PLATFORM_RE_V12 = /امتحان|امتحاني|اختبار(?:ي)? القادم|جدول|موعد|مواعيد|محاضر(?:ة|ات) (?:اليوم|غد|بكرة|بكره|الغد)|اليوم|غداً|غدا|بكرة|بكره|الأسبوع|الاسبوع|تبليغ|إعلان|اعلان|قاعة|درجات|درجتي|موادي|مادتي|كورسي|أراجع|اراجع|أذاكر|اذاكر|خط[ةه]|تقدمي|تقدّمي|قرأت|مقروء|مهامي|المخطط|الموقع|المنصة|ميدكسا|\b(?:medixa|exams?|schedule|timetable|today|tomorrow|this week|announcements?|grades?|my courses|study plan|what should i (?:study|review)|my progress|website)\b/i;
 export const answerRules = (lang) => lang === "ar" ? STYLE_AR : lang === "bi" ? STYLE_BI : STYLE_EN;
 // يتبع رسالة الطالب نفسها: النماذج المجانية الصغيرة تلتزم بما في رسالة المستخدم أكثر من تعليمات النظام
 export const langTail = (lang) => lang === "en" ? "\n\n(Answer in English.)" : lang === "bi" ? "\n\n(Answer in English, with the Arabic translation of each point on its own line under it.)" : "";
@@ -143,7 +170,7 @@ export function systemPrompt(mode, o) {
   } else if (mode === "ask" && o.hasSources) {
     base.push("Below are excerpts from the student's uploaded lectures, numbered [م1] [م2]…; some may be unrelated. When a point comes from an excerpt, cite it right after, like (م2، ص 5), and only with numbers shown. Answer fully either way: what the excerpts don't cover, answer from your own knowledge.");
   }
-  if (mode === "ask" && !o.hasPages && !o.hasContext) base.push("If your answer to a medical question uses nothing from the lecture excerpts, end it with one short line: «" + notIn + "» (not for greetings or questions about the site).");
+  if (mode === "ask" && !o.v12 && !o.hasPages && !o.hasContext) base.push("If your answer to a medical question uses nothing from the lecture excerpts, end it with one short line: «" + notIn + "» (not for greetings or questions about the site).");
   if (mode === "quiz") {
     base.push("Task: multiple-choice questions from the lecture text only, at medical exam level. Return JSON only, nothing else, in this shape:",
       '{"items":[{"q":"question","options":["A","B","C","D"],"correct":0,"page":3,"why":"short reason"}]}',
@@ -327,6 +354,52 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit, info = {}
   } finally { clearTimeout(idle); clearTimeout(total); }
 }
 
+/* v12: كل نموذج بمحاولة ومهلة خاصة به. قبلها كانت مهلة 12 ثانية واحدة تشمل نموذجي Gemini معاً،
+   فإن تأخر الأول قُطع الاتصال كله ولم يُجرَّب Flash-Lite أبداً، وكان كل سؤال ينتهي عند Workers AI.
+   نسجّل لكل محاولة: النموذج، الحالة، متى وصلت الترويسة ومتى وصلت أول كلمة، ونص الخطأ — هذا ما يُحفظ للتشخيص. */
+export const firstByteMs = (p, env) => Number(env.AI_FIRST_BYTE_MS) > 0 ? Number(env.AI_FIRST_BYTE_MS) : p.vision ? 40000 : p.name === "gemini" ? 30000 : 15000;
+export async function streamModel(p, model, env, messages, maxTokens, fetchImpl, push, att) {
+  const ctl = new AbortController(), t0 = Date.now();
+  let idle = setTimeout(() => { att.why = "no first byte in " + Math.round((Date.now() - t0) / 1000) + "s"; ctl.abort(); }, firstByteMs(p, env));
+  const total = setTimeout(() => { att.why = att.why || "over 120s"; ctl.abort(); }, 120000);
+  let got = false;
+  try {
+    const r = await fetchImpl(p.url, { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", authorization: "Bearer " + p.key }, body: JSON.stringify(bodyFor(p, model, messages, maxTokens, env, { stream: true })) });
+    att.status = r.status; att.head = Date.now() - t0;
+    if (!r.ok) { let why = ""; try { why = (await r.text()).replace(/\s+/g, " ").slice(0, 300); } catch { /* بلا نص */ } att.why = "HTTP " + r.status + (why ? " " + why : ""); return ""; }
+    let text = "";
+    const take = (o) => {
+      if (o && o.model && !att.served) att.served = String(o.model).slice(0, 60); // الاسم الذي أجاب فعلاً (مهم لـ «-latest»)
+      if (o && o.error) { att.why = "stream error " + JSON.stringify(o.error).slice(0, 200); return; }
+      const d = deltaOf(o);
+      if (d) { if (!got) { got = true; att.first = Date.now() - t0; } text += d; push(d); }
+      if (o && o.choices && o.choices[0] && o.choices[0].finish_reason) att.finish = o.choices[0].finish_reason;
+      clearTimeout(idle); idle = setTimeout(() => { att.why = "stalled 30s"; ctl.abort(); }, 30000);
+    };
+    if (/event-stream/.test(r.headers.get("content-type") || "") && r.body) await readSse(r.body, take);
+    else { const j = await r.json(); take(j); const t = aiText(j); if (t && !text) { text = t; push(t); att.first = Date.now() - t0; } }
+    if (!text && !att.why) att.why = "empty" + (att.finish ? " (finish " + att.finish + ")" : "");
+    return text;
+  } catch (e) {
+    if (!att.why) att.why = String(e && e.name === "AbortError" ? "aborted" : (e && e.message) || e).slice(0, 200);
+    if (got) throw e; // انقطع بعد أن بدأ يكتب: يبدأ التالي من جديد
+    return "";
+  } finally { clearTimeout(idle); clearTimeout(total); att.ms = Date.now() - t0; }
+}
+async function streamOneV12(p, env, messages, maxTokens, fetchImpl, emit, info) {
+  if (p.name === "workers") { const a = { model: "workers" }; info.attempts.push(a); const t0 = Date.now(); try { const t = await streamOne(p, env, messages, maxTokens, fetchImpl, emit, info); a.model = info.model; a.ms = Date.now() - t0; return t; } catch (e) { a.why = String(e && e.message || e).slice(0, 120); a.ms = Date.now() - t0; throw e; } }
+  const models = [p.model, p.lite].filter((m, i, a) => m && a.indexOf(m) === i);
+  for (const m of models) {
+    if (cooling(p.name, m)) { info.attempts.push({ model: m, why: "skipped: 429 in the last 5 min" }); continue; }
+    const att = { model: m }; info.attempts.push(att);
+    const text = await streamModel(p, m, env, messages, maxTokens, fetchImpl, emit, att);
+    if (att.status === 429) COOL.set(p.name + "|" + m, Date.now() + COOL_MS);
+    if (text && text.trim()) { info.model = att.served || m; if (att.finish === "length") info.cut = true; return text; }
+  }
+  return "";
+}
+const attLine = (a) => [a.model, a.status ? "HTTP " + a.status : null, a.head != null ? "head " + a.head + "ms" : null, a.first != null ? "first " + a.first + "ms" : null, a.why].filter(Boolean).join(" · ");
+
 // يجرّب المزوّدين بالترتيب. إن انقطع مزوّد بعد أن بدأ يكتب نرسل reset ونبدأ من جديد مع التالي.
 // مزوّدون يفهمون الصور: Gemini، ونماذج Groq البصرية، وWorkers AI (llama-4-scout).
 export function visionCapable(p) {
@@ -335,9 +408,26 @@ export function visionCapable(p) {
   return false;
 }
 
-export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false } = {}) {
+export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false, v12 = false } = {}) {
   let last = new Error(vision ? "no_vision_provider" : "no_provider");
   const fails = []; // لماذا لم يُجب كل مزوّد قبل الذي أجاب (يُحفظ مع الرسالة للتشخيص)
+  if (v12) {
+    const attempts = [];
+    for (const p0 of providerChain(env)) {
+      if (vision && !visionCapable(p0)) continue;
+      const p = vision ? { ...p0, vision: true } : p0;
+      let started = false; const info = { attempts: [] };
+      try {
+        const text = await streamOneV12(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); }, info);
+        attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a })));
+        if (text && text.trim()) return { text, via: p.name, model: info.model || null, cut: !!info.cut, fails: attempts.slice(0, -1).map((a) => a.provider + ": " + attLine(a)), attempts };
+        last = new Error(p.name + " empty");
+      } catch (e) { attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a }))); last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
+      if (started) reset();
+    }
+    last.attempts = attempts;
+    throw last;
+  }
   for (const p0 of providerChain(env)) {
     if (vision && !visionCapable(p0)) continue;
     const p = vision ? { ...p0, vision: true } : p0;
@@ -627,7 +717,11 @@ export async function handleAssistant(req, env, opts = {}) {
     const origin = req.headers.get("origin");
     if (origin && origin !== url.origin) return fail("forbidden", 403);
     const eo = { now, fetch: opts.fetch, n: Number(url.searchParams.get("n")) || 4, origin: url.origin };
-    return json(url.searchParams.get("set") === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
+    const set = url.searchParams.get("set");
+    if (set === "cases") return json({ ok: true, cases: CHECK.map((c) => ({ id: c.id, turns: c.turns })) });
+    if (set === "probe") return json(await runProbe(env, user, eo));
+    if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
+    return json(set === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
   if (opts.waitUntil) opts.waitUntil(syncKb(env, { now, deps: opts.kbDeps }).catch(() => null));
@@ -700,16 +794,21 @@ export async function handleAssistant(req, env, opts = {}) {
   // «كمل» وحدها تكمل بلغة الجواب السابق
   // لغة الشرح التي اختارها الطالب (الإنجليزية افتراضياً)؛ «كمل» وحدها تكمل بلغة الجواب السابق
   const explain = b.explain === "ar" ? "ar" : "en";
-  const replyLang = follow && CONT_RE.test(question.trim()) && lastBotLang(history) ? lastBotLang(history) : replyLangOf(question, explain);
+  // v12: المشرف أولاً (ASSISTANT_V12=1 للجميع). اللغة من المحادثة نفسها، لا من قوائم كلمات
+  const v12 = user.role === "admin" || String(env.ASSISTANT_V12 || "") === "1" || opts.v12 === true;
+  const replyLang = v12 ? explain : follow && CONT_RE.test(question.trim()) && lastBotLang(history) ? lastBotLang(history) : replyLangOf(question, explain);
   const deep = !!image || follow || DEEP_RE.test(question);
   const maxOut = deep ? 4000 : 2500;
   const lastUser = history.filter((m) => m.role === "user").slice(-1)[0], lastBot = history.filter((m) => m.role === "assistant").slice(-1)[0];
   const searchQ = follow ? clip(((lastUser && lastUser.content) || "") + " " + ((lastBot && lastBot.content) || ""), 500) : question;
   // الوكيل (أدوات، طلبان أو أكثر) فقط لما يحتاج أداة: اختبار، بطاقات، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة.
   // سؤال الشرح العادي جواب مباشر بطلب واحد مهما كانت نتيجة البحث
-  let agentOn = b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && TOOL_INTENT.test(question) && String(env.AGENT || "1") !== "0";
+  let agentOn = b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && (v12 ? TOOL_INTENT_V12 : TOOL_INTENT).test(question) && String(env.AGENT || "1") !== "0";
+  const PLAT = v12 ? PLATFORM_RE_V12 : PLATFORM_RE;
   // بيانات المنصة كاملة (الجدول، الامتحانات، التبليغات، التقدّم) لسؤال عنها فقط؛ غيرها سطر واحد لا يزاحم الشرح
-  const needPlatform = mode === "ask" && (agentOn || PLATFORM_RE.test(question) || (follow && lastUser && PLATFORM_RE.test(lastUser.content)));
+  const needPlatform = mode === "ask" && (agentOn || PLAT.test(question) || (follow && lastUser && PLAT.test(lastUser.content)));
+  // v12: تحية أو كلام قصير بلا كلمة بحث («هلو»، «عربي»، «شكراً»): لا بحث في المحاضرات ولا نموذج إضافي يترجم الكلمات
+  const smallTalk = v12 && !follow && !image && isSmallTalk(question);
   const reg = makeRegistry();
   let courses = null;
 
@@ -724,7 +823,7 @@ export async function handleAssistant(req, env, opts = {}) {
       const k = await studentKeys(env, user);
       const sem = semOf(k);
       courses = sem && user.role !== "admin" ? courseIdsOf(sem) : null;
-      const searchIt = !pages.length && !context.trim() && !image; // الصورة هي موضوع السؤال: لا نبحث بكلمات «اشرح هذه الصورة» فتظهر مصادر لا علاقة لها
+      const searchIt = !pages.length && !context.trim() && !image && !smallTalk; // الصورة هي موضوع السؤال: لا نبحث بكلمات «اشرح هذه الصورة» فتظهر مصادر لا علاقة لها
       [platform, found] = await Promise.all([
         needPlatform ? platformContext(env, user, now, k) : "Today: " + dayKeyOf(now) + (sem ? ". The student is in semester " + sem + "." : "."),
         searchIt ? findSources(env, searchQ, follow ? [] : history, sem, user.role === "admin").catch(() => []) : []
@@ -733,7 +832,7 @@ export async function handleAssistant(req, env, opts = {}) {
     // مقاطع ضعيفة الصلة بالسؤال: لا نرسلها (تزاحم الجواب ولا تفيده) ولا تظهر مصادر
     if (found.weak) found = [];
     const rulesLast = mode === "ask" || mode === "anatomy";
-    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast })];
+    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12 })];
     if (mode === "ask") parts.push((needPlatform ? "Platform data (from the site's database):\n" : "") + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("Course: " + course);
@@ -743,8 +842,8 @@ export async function handleAssistant(req, env, opts = {}) {
     else if (found.length) parts.push("Lecture excerpts:\n" + formatResults(reg, found, 1100));
     if (image) parts.push(VISION_NOTE);
     if (follow) parts.push(FOLLOW_NOTE);
-    if (rulesLast) parts.push(answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال: يلتزم به النموذج الصغير أكثر
-    const asked = question + langTail(replyLang);
+    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
+    const asked = v12 ? question : question + langTail(replyLang); // v12: رسالة الطالب كما كتبها، بلا ذيل يغلب طلبه
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
     return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
   };
@@ -767,7 +866,7 @@ export async function handleAssistant(req, env, opts = {}) {
           try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
-        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
+        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12 });
         if (reg.size) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
@@ -779,15 +878,16 @@ export async function handleAssistant(req, env, opts = {}) {
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}) }, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
           }
         }
-        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [] } : {}), quota: await quotaNow() });
+        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
+        if (evalRun && e && e.attempts) send({ attempts: e.attempts });
         await refund().catch(() => null);
         send({ error: "ai_failed", message: "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
       } finally { clearInterval(beat); await w.close().catch(() => null); }

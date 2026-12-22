@@ -647,7 +647,7 @@
       var lec = hasLecture();
       // المشرف: الفحص أول القائمة حتى يظهر بلا تمرير
       if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
-      if (isAdmin()) menuItem("gauge", "قارن أجوبة المساعد", "للمشرف: 5 أسئلة ثابتة، تُحفظ الأجوبة للمقارنة", runCompare);
+      if (isAdmin()) menuItem("gauge", "افحص المساعد على النماذج الحقيقية", "للمشرف: كل نموذج، ثم 7 محادثات مثل محادثات الطلاب", runRealCheck);
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
       menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
       menuHead("من المحاضرة");
@@ -715,26 +715,52 @@
         .catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
         .then(function () { setBusy(false); toEnd(); });
     }
-    // خمسة أسئلة ثابتة على النماذج الحقيقية: الجواب كاملاً، وأي نموذج أجاب، ولماذا لم يُجب ما قبله
-    function runCompare() {
+    /* فحص حقيقي (المشرف): أولاً طلب صغير لكل نموذج (هل يجيب؟ بعد كم ثانية؟ ما الخطأ؟)، ثم محادثات كاملة واحدة بعد الأخرى.
+       كل نتيجة تُحفظ في الخادم، وتظهر هنا كاملة. */
+    function post(u) { return fetch(u, { method: "POST", credentials: "same-origin" }).then(function (r) { return r.json(); }); }
+    function sec(ms) { return ms == null ? "—" : Math.round(ms / 100) / 10 + " " + T("ث"); }
+    function attText(a) {
+      return [a.provider || a.p, a.model || a.m, a.status || a.s ? "HTTP " + (a.status || a.s) : "", a.first != null ? T("أول كلمة") + " " + sec(a.first) : "", a.ms != null ? T("المجموع") + " " + sec(a.ms) : "", a.why || a.w || ""].filter(Boolean).join(" · ");
+    }
+    function runRealCheck() {
       if (busy) return;
       showHero(false); setBusy(true);
-      var b = add("ai-bot", T("أسأل المساعد 5 أسئلة ثابتة… قد يستغرق دقيقة أو اثنتين."));
-      fetch("api/assistant/eval?set=compare", { method: "POST", credentials: "same-origin" })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (!j.ok) { fail(b, j.message || T("حدث خطأ، حاول مرة أخرى.")); return; }
-          b.textContent = "";
-          b.appendChild(el("p", "ai-sheet-h", T("مقارنة الأجوبة") + " · " + j.cases.length));
-          j.cases.forEach(function (c) {
-            var box = el("details", "ai-cmp"); box.open = true;
-            var sm = el("summary", "", c.question); sm.dir = "auto"; box.appendChild(sm);
-            box.appendChild(el("small", "", (c.error || ((c.model || c.via || "—") + " · " + c.chars + " " + T("حرفاً") + " · " + (c.english ? "English" : "عربي") + (c.cut ? " · " + T("قُطع") : "") + " · " + Math.round((c.ms || 0) / 100) / 10 + " " + T("ث"))) + (c.fails && c.fails.length ? " · " + T("قبله:") + " " + c.fails.join(" | ") : "")));
-            var body = el("div", "ai-body"); render(body, c.text || ""); box.appendChild(body);
-            b.appendChild(box);
-          });
-        })
-        .catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
+      var b = add("ai-bot", T("أفحص كل نموذج أولاً…"));
+      post("api/assistant/eval?set=probe").then(function (j) {
+        b.textContent = "";
+        if (!j.ok) { fail(b, j.message || T("حدث خطأ، حاول مرة أخرى.")); return null; }
+        b.appendChild(el("p", "ai-sheet-h", T("النماذج") + ": " + (j.providers || []).join("، ")));
+        var ul = el("ul", "ai-eval");
+        j.rows.forEach(function (r) {
+          var good = !!(r.text && r.text.trim());
+          var li = el("li", good ? "is-pass" : "is-fail");
+          var h = el("p", "ai-eval-q", (good ? "✓ " : "✗ ") + r.provider + " · " + r.model + (r.served && r.served !== r.model ? " → " + r.served : "") + " · " + (r.stream ? T("بالبث") : T("بلا بث"))); h.dir = "ltr"; li.appendChild(h);
+          var d = el("small", "", [r.status ? "HTTP " + r.status : "", r.first != null ? T("أول كلمة") + " " + sec(r.first) : "", T("المجموع") + " " + sec(r.ms), r.why || ""].filter(Boolean).join(" · ")); d.dir = "auto"; li.appendChild(d);
+          if (r.text) { var x = el("p", "ai-eval-x", r.text); x.dir = "auto"; li.appendChild(x); }
+          ul.appendChild(li);
+        });
+        b.appendChild(ul);
+        return post("api/assistant/eval?set=cases");
+      }).then(function (cs) {
+        if (!cs || !cs.ok) return;
+        var i = 0;
+        function next() {
+          if (i >= cs.cases.length) return Promise.resolve();
+          var c = cs.cases[i++];
+          var box = add("ai-bot", T("محادثة") + " " + i + "/" + cs.cases.length + "…");
+          toEnd();
+          return post("api/assistant/eval?set=check&case=" + encodeURIComponent(c.id)).then(function (r) {
+            box.textContent = "";
+            box.appendChild(el("p", "ai-sheet-h", T("محادثة") + " " + i + "/" + cs.cases.length));
+            (r.turns || []).forEach(function (t) {
+              var q = el("p", "ai-eval-q", "« " + t.q + " »"); q.dir = "auto"; box.appendChild(q);
+              var meta = el("small", "", (t.error ? t.error + " · " : "") + (t.model || t.via || "—") + " · " + sec(t.ms) + (t.attempts && t.attempts.length > 1 ? " · " + T("قبله:") + " " + t.attempts.slice(0, -1).map(attText).join(" | ") : (t.fails && t.fails.length ? " · " + T("قبله:") + " " + t.fails.join(" | ") : ""))); meta.dir = "auto"; box.appendChild(meta);
+              var body = el("div", "ai-body"); render(body, t.a || "—"); box.appendChild(body);
+            });
+          }).catch(function () { fail(box, T("تعذر الاتصال، تحقق من الإنترنت.")); }).then(next);
+        }
+        return next();
+      }).catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
         .then(function () { setBusy(false); toEnd(); });
     }
     function showMenu(on, byKey) {
