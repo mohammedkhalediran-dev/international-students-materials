@@ -62,7 +62,7 @@ let ev = await ask({ question: "لخّص لي محاضرة complement وماذا
 const sheet = ev.find((e) => e.sheet);
 ok(sheet && /### Membrane attack complex/.test(sheet.sheet.text) && sheet.sheet.source.number === 5, "ورقة المذاكرة تظهر للطالب مباشرة مع مصدرها");
 const sheetReq = sent.find((s) => !s.body.stream);
-ok(/المصطلح الإنجليزي كما في الملف/.test(sheetReq.body.messages[0].content) && /\[p\.2\]/.test(sheetReq.body.messages[0].content), "ورقة المذاكرة بطريقة الطالب ومن نص المحاضرة بصفحاتها");
+ok(/The term as written in the file/.test(sheetReq.body.messages[0].content) && /\[p\.2\]/.test(sheetReq.body.messages[0].content), "ورقة المذاكرة بطريقة الطالب ومن نص المحاضرة بصفحاتها");
 const toolMsgs = sent.at(-1).body.messages.filter((m) => m.role === "tool");
 ok(toolMsgs.length === 2 && /Past exam questions:/.test(toolMsgs[1].content) && /Final 2025/.test(toolMsgs[1].content) && !/lyses bacteria/.test(toolMsgs[1].content), "بحث الأسئلة السابقة لا يخلطها بالمحاضرات");
 ok(ev.filter((e) => e.step && e.step.state === "run").length === 2 && answer(ev).includes("C5b-9"), "أداتان في خطوة واحدة ثم الجواب");
@@ -86,7 +86,7 @@ ev = await ask({ question: "ما الجواب؟", image: IMG });
 const vreq = sent[0];
 const last = vreq.body.messages.at(-1);
 ok(vreq.url.includes("generativelanguage") && Array.isArray(last.content) && last.content[1].image_url.url === IMG && !vreq.body.tools, "الصورة تذهب لنموذج يرى الصور (Gemini) بلا أدوات");
-ok(/أرفق الطالب صورة/.test(vreq.body.messages[0].content) && answer(ev).includes("C5b-9"), "تعليمات قراءة الصورة والجواب");
+ok(/The student attached an image/.test(vreq.body.messages[0].content) && answer(ev).includes("C5b-9"), "تعليمات قراءة الصورة والجواب");
 delete env.GEMINI_API_KEY;
 plan = []; sent = [];
 let wcalls = [];
@@ -105,7 +105,7 @@ ok(ev.at(-1).error === "ai_failed", "لا مزوّد يرى الصور: رسال
 plan = [{ json: "### Opsonization\nالشرح: تغليف البكتيريا.\n(ص 3)" }]; sent = [];
 r = await ask({ mode: "sheet", stream: false, courseName: "Immunology", pages: [{ p: 3, t: "Opsonization by C3b enhances phagocytosis." }] });
 ok(r.status === 200 && r.j.mode === "sheet" && /Opsonization/.test(r.j.answer), "ورقة المذاكرة من الملف المختار");
-ok(/حيلة الحفظ/.test(sent[0].body.messages[0].content) && /\[p\.3\] Opsonization/.test(sent[0].body.messages[0].content) && sent[0].body.max_tokens >= 3000, "تعليمات الورقة ونص الملف بصفحاته");
+ok(/Memory trick/.test(sent[0].body.messages[0].content) && /\[p\.3\] Opsonization/.test(sent[0].body.messages[0].content) && sent[0].body.max_tokens >= 3000, "تعليمات الورقة ونص الملف بصفحاته");
 r = await ask({ mode: "sheet", stream: false });
 ok(r.status === 400 && r.j.error === "no_lecture", "ورقة بلا محاضرة: يطلب اختيارها");
 

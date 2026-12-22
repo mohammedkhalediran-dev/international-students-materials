@@ -232,6 +232,9 @@ body.ai-modal-open { overflow: hidden; }
 .ai-retry { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 36px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .ai-retry .ai-ico { width: 15px; height: 15px; }
 .ai-retry:hover { border-color: var(--color-secondary); }
+/* جواب إنجليزي: من اليسار إلى اليمين */
+.ai-body.ai-ltr { text-align: left; }
+.ai-body.ai-ltr .ai-lab { direction: ltr; }
 .ai-body .ai-list li.ai-sub { margin-inline-start: var(--space-5); }
 .ai-body .ai-list li.ai-sub::before { width: 5px; height: 5px; background: transparent; border: 1.5px solid var(--color-secondary); }
 /* جواب لم يكتمل: سطر واضح وزر «أكمل الجواب» */
@@ -351,6 +354,9 @@ body.ai-modal-open { overflow: hidden; }
 .ai-eval-q { margin: 0; font-weight: 600; }
 .ai-eval small { color: var(--color-muted); }
 .ai-eval-x { margin: var(--space-1) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+.ai-cmp { margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.ai-cmp > summary { font-weight: 700; cursor: pointer; }
+.ai-cmp > small { display: block; margin-block: var(--space-1) var(--space-2); color: var(--color-muted); overflow-wrap: anywhere; }
 
 /* الهاتف */
 @media (max-width: 600px) {

@@ -72,7 +72,7 @@ ok(sys.includes("تأجيل محاضرة"), "آخر التبليغات");
 ok(sys.includes("الهرمونات") || sys.includes("biochemistry-hormones"), "المحاضرات المقروءة");
 ok(sys.includes("1/2 صحيحة") && sys.includes("حل أسئلة الهرمونات"), "تقدّم وضع الدراسة والمهام");
 ok(!sys.includes("secret-mail") && !sys.includes("اسم سري") && !sys.includes("X123"), "لا بريد ولا اسم ولا جواز في سياق النموذج");
-ok(/لا أعرف/.test(sys), "تعليمات «لا أعرف»");
+ok(/say you don't know/.test(sys) && /Never invent a source/.test(sys), "تعليمات «لا أعرف» ولا اختلاق");
 
 // ---- طالب الكورس الثاني لا يرى الجدول ولا الامتحانات
 plan = [{ status: 200, text: "لا أعرف" }]; sent = [];
@@ -89,7 +89,7 @@ ok(r.s === 200 && r.j.via === "workers" && aiCalls === 1, "Workers AI احتيا
 plan = [{ status: 200, text: "الأنسولين من خلايا بيتا (ص 3)" }]; sent = [];
 r = await call(1, { question: "من أين يُفرز الأنسولين؟", pages: [{ p: 3, t: "Insulin is secreted by beta cells" }, { p: "x", t: "bad" }], courseName: "Biochem" }, env);
 const sys3 = sent[0].body.messages[0].content;
-ok(r.s === 200 && sys3.includes("[ص 3] Insulin is secreted") && sys3.includes("لا أعرف — لم أجد هذا في ملف المحاضرة"), "نص الصفحات مع أرقامها وتعليمات الاستشهاد");
+ok(r.s === 200 && sys3.includes("[ص 3] Insulin is secreted") && sys3.includes("If the file doesn't cover the question") && sys3.includes("(ص 3)"), "نص الصفحات مع أرقامها وتعليمات الاستشهاد");
 ok(cleanPages(Array.from({ length: 40 }, (_, i) => ({ p: i + 1, t: "x".repeat(1000) }))).reduce((a, x) => a + x.t.length, 0) <= 14000, "سقف حجم الصفحات");
 
 // ---- الأسئلة والبطاقات
@@ -111,7 +111,7 @@ ok(parseItems('[{"q":"a","a":"b","page":0}]', "cards")[0].page === null, "رقم
 plan = [{ status: 200, text: "Scaphoid ..." }]; sent = [];
 r = await call(1, { mode: "anatomy", structure: "Scaphoid", region: "Hand", question: "اشرح" }, env);
 const sys4 = sent[0].body.messages[0].content;
-ok(r.s === 200 && sys4.includes("Scaphoid") && sys4.includes("مختبر التشريح") && !sys4.includes("Physiology"), "وضع التشريح: البنية الظاهرة بلا سياق المنصة");
+ok(r.s === 200 && sys4.includes("Scaphoid") && sys4.includes("3D anatomy lab") && !sys4.includes("Physiology"), "وضع التشريح: البنية الظاهرة بلا سياق المنصة");
 ok((await call(0, { question: "x" }, env)).s === 401, "بلا دخول 401");
 const me = await call(1, undefined, env, "/api/assistant/me");
 ok(me.j.smart === true, "/me يذكر وجود نموذج أذكى");

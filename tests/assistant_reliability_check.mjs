@@ -44,7 +44,7 @@ ok(DB._db.prepare("SELECT used FROM ai_quota WHERE user_id = 1").get().used === 
 // ---- Flash انتهت حصته ← Flash-Lite يجيب داخل الوكيل نفسه (بالأدوات)
 resetCooling(); sent = [];
 plan = [{ status: 429 }, { sse: [{ content: "جواب من Lite" }] }];
-r = await ask({ DB, GEMINI_API_KEY: "gk", DAILY_QUOTA_UNITS: "50" }, "سؤال");
+r = await ask({ DB, GEMINI_API_KEY: "gk", DAILY_QUOTA_UNITS: "50" }, "اختبرني على المتممة");
 ok(r.text === "جواب من Lite" && r.ev.find((e) => e.done).via === "gemini", "Lite يجيب حين تنتهي حصة Flash");
 ok(sent[0].body.model === "gemini-flash-latest" && sent[1].body.model === "gemini-flash-lite-latest" && Array.isArray(sent[1].body.tools), "الوكيل ينتقل إلى Lite مع أدواته");
 ok(sent[1].body.temperature === undefined && sent[1].body.max_tokens >= 4096, "Gemini بحرارته الافتراضية وحدّ يتسع للتفكير والجواب");
@@ -55,7 +55,7 @@ ok(sent.length === 1 && sent[0].body.model === "gemini-flash-lite-latest" && r.t
 // ---- الوكيل البطيء: يتوقف ويجيب مباشرة بلا أدوات
 resetCooling(); sent = [];
 plan = [{ sse: [{ content: "جواب مباشر" }] }];
-r = await ask({ DB, GEMINI_API_KEY: "gk", AGENT_DEADLINE_MS: "-1", DAILY_QUOTA_UNITS: "50" }, "سؤال");
+r = await ask({ DB, GEMINI_API_KEY: "gk", AGENT_DEADLINE_MS: "-1", DAILY_QUOTA_UNITS: "50" }, "اختبرني على المتممة");
 ok(r.text === "جواب مباشر" && sent.length === 1 && !sent[0].body.tools, "تجاوز الوكيل وقته ← جواب مباشر");
 
 // ---- نبضة أثناء الانتظار الطويل لا تُفسد البث
@@ -80,7 +80,7 @@ await syncKb({ DB }, { now: t, deps: { manifest: async () => manifest, file: asy
 resetCooling(); sent = [];
 plan = [{ sse: [{ content: "معقد الهجوم الغشائي يحلّ البكتيريا (م1، ص 2)." }] }];
 r = await ask({ DB, GEMINI_API_KEY: "gk", DAILY_QUOTA_UNITS: "50" }, "what does the membrane attack complex C5b-9 do?");
-ok(sent.length === 1 && !sent[0].body.tools && /مقتطفات من محاضرات المنصة/.test(sent[0].body.messages[0].content) && r.ev.some((e) => e.sources), "مقاطع قوية ← جواب مباشر بطلب واحد مع المصادر");
+ok(sent.length === 1 && !sent[0].body.tools && /Lecture excerpts:/.test(sent[0].body.messages[0].content) && r.ev.some((e) => e.sources), "مقاطع قوية ← جواب مباشر بطلب واحد مع المصادر");
 sent = []; plan = [{ sse: calls(["make_quiz", { lecture: "L1" }]) }, { sse: [{ content: "تفضل" }] }];
 r = await ask({ DB, GEMINI_API_KEY: "gk", DAILY_QUOTA_UNITS: "50" }, "اختبرني على membrane attack complex");
 ok(Array.isArray(sent[0].body.tools), "طلب اختبار يبقى عند الوكيل بأدواته");

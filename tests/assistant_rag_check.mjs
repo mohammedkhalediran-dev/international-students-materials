@@ -99,7 +99,7 @@ const envH = { DB, GROQ_API_KEY: "k", DAILY_QUOTA_UNITS: "50", AGENT: "0", AI: r
 
 plan = [{ sse: [{ content: "لم أجد هذا في محاضراتك المرفوعة." }] }];
 await ask({ question: "what is the treatment of kidney stones phagocytosis" }, envH);
-ok(sent[0].body.messages[0].content.includes(WEAK_NOTE_EN) && !sent[0].body.messages[0].content.includes(WEAK_NOTE), "الدليل ضعيف وسؤال إنجليزي ← تعليمات الرفض بالإنجليزية");
+ok(!sent[0].body.messages[0].content.includes("Lecture excerpts:") && sent[0].body.messages[0].content.includes("Not covered by your uploaded lectures.") && !sent[0].body.messages[0].content.includes(WEAK_NOTE_EN), "الدليل ضعيف ← لا مقاطع ضعيفة ولا رفض، والجواب كامل ثم سطر «ليس من محاضراتك»");
 
 envH.AI = rerankAI(/complement/i); sent = [];
 plan = [{ sse: [{ content: "يكوّن C5b-9 معقد الهجوم (م1، ص 2) " }, { content: "ويثبّته C8 (م5، ص 9)." }] }];

@@ -61,7 +61,7 @@ plan = [
   { sse: toolCall("read_lecture", { lecture: "L1", from_page: 2 }) },
   { sse: [{ content: "معقد الهجوم الغشائي يحلّ البكتيريا " }, { content: "(م1، ص 2)." }] }
 ];
-let ev = await ask(1, { question: "ما هو معقد الهجوم الغشائي؟" });
+let ev = await ask(1, { question: "اقرأ لي عن معقد الهجوم الغشائي" });
 const steps = ev.filter((e) => e.step);
 ok(steps.map((s) => s.step.tool + ":" + s.step.state).join() === "search_lectures:run,search_lectures:done,read_lecture:run,read_lecture:done", "خطوات الوكيل تُبث للواجهة بالترتيب");
 ok(answer(ev) === "معقد الهجوم الغشائي يحلّ البكتيريا (م1، ص 2).", "كلام ما قبل الأداة يُمحى والجواب النهائي كاملاً");
@@ -80,10 +80,10 @@ const conv = done.conversation;
 plan = [{ sse: [{ content: "نعم، عبر C5b-9." }] }]; sent = [];
 ev = await ask(1, { question: "وما مكوّناته؟", conversation: conv, history: [{ role: "user", content: "مزوّر" }] });
 const msgs = sent[0].body.messages;
-ok(msgs.some((m) => m.role === "user" && m.content === "ما هو معقد الهجوم الغشائي؟") && msgs.some((m) => m.role === "assistant" && /يحلّ البكتيريا/.test(m.content)) && !msgs.some((m) => m.content === "مزوّر"), "المحادثة المحفوظة هي الذاكرة");
+ok(msgs.some((m) => m.role === "user" && m.content === "اقرأ لي عن معقد الهجوم الغشائي") && msgs.some((m) => m.role === "assistant" && /يحلّ البكتيريا/.test(m.content)) && !msgs.some((m) => m.content === "مزوّر"), "المحادثة المحفوظة هي الذاكرة");
 ok(ev.at(-1).conversation === conv, "المحادثة نفسها تستمر");
 let r = await api(1, "/api/assistant/conversations");
-ok(r.s === 200 && r.j.items.length === 1 && r.j.items[0].title === "ما هو معقد الهجوم الغشائي؟", "قائمة المحادثات بعنوان أول سؤال");
+ok(r.s === 200 && r.j.items.length === 1 && r.j.items[0].title === "اقرأ لي عن معقد الهجوم الغشائي", "قائمة المحادثات بعنوان أول سؤال");
 r = await api(1, "/api/assistant/conversations/" + conv);
 ok(r.j.messages.length === 4 && r.j.messages[1].sources[0].courseId === "medical-immunology", "المحادثة كاملة مع مصادر كل جواب");
 ok((await api(2, "/api/assistant/conversations/" + conv)).s === 404, "طالب آخر لا يرى محادثتي");
@@ -121,7 +121,7 @@ await ask(1, { question: "nephron?" }, { ...env, AGENT: "0" });
 ok(!sent[0].body.tools, "AGENT=0 يوقف الوكيل");
 plan = [{ sse: [{ content: "x" }] }]; sent = [];
 await ask(1, { question: "nephron?", pages: [{ p: 1, t: "The nephron filters blood" }] });
-ok(!sent[0].body.tools && !sent[0].body.messages[0].content.includes("مقتطفات"), "سؤال عن ملف مختار: مباشر بلا أدوات");
+ok(!sent[0].body.tools && !sent[0].body.messages[0].content.includes("Lecture excerpts:"), "سؤال عن ملف مختار: مباشر بلا أدوات");
 
 // ---- Workers AI وحده: استدعاء الأدوات بصيغته
 let wcalls = [];

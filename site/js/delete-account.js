@@ -29,7 +29,7 @@
       MSAuth.api("POST", "auth/delete", { confirm: true, password: pw.value }).then(function (r) {
         ok.disabled = false;
         if (r.status === 200) {
-          ["ms.authed", "ms.guest", "ms.userCache", "ms.pub", "ms.sem", "ms.fav", "ms.read", "ms.last", "ms.review", "ms.study", "ms.exam", "ms.planner", "ms.tasks", "ms.focus"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* لا شيء */ } });
+          ["ms.authed", "ms.guest", "ms.userCache", "ms.pub", "ms.sem", "ms.fav", "ms.read", "ms.last", "ms.review", "ms.study", "ms.exam", "ms.planner", "ms.tasks", "ms.focus", "ms.explain"].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* لا شيء */ } });
           (MSAuth.forget ? MSAuth.forget() : Promise.resolve()).then(function () { location.href = "login.html"; });
         } else msg.textContent = T(r.data && r.data.error === "bad_credentials" ? "كلمة المرور غير صحيحة." : "تعذّر حذف الحساب. حاول مرة أخرى.");
       });

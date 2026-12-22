@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { runEval } from "./assistant-eval.js";
+import { runEval, runCompare } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -25,59 +25,69 @@ export const dayKeyOf = (now) => new Date(now + 3 * 3600 * 1000).toISOString().s
 const MODES = ["ask", "quiz", "cards", "anatomy", "sheet"];
 const PAGES_CHARS = 14000;
 
-const STYLE_AR = [
-  "قواعد الجواب (اتبعها في كل جواب طبي، فهي أهم من كل ما سبق):",
-  "- الشرح بالعربية، والمصطلحات الطبية بالإنجليزية كما في المحاضرة. الطالب يدرس بالإنجليزية ويُمتحن بها، فلا يخلو جواب طبي من المصطلحات الإنجليزية: اذكر الإنجليزية لكل مفهوم مهم.",
-  "- كل مصطلح إنجليزي يُكتب وحده في سطر مستقل بخط غامق، ثم تحته سطر الشرح العربي. لا تضع كلمة إنجليزية داخل جملة عربية، ولا تبدأ سطراً عربياً بكلمة إنجليزية.",
-  "- بعد كل مصطلح صعب اكتب نطقه بحروف عربية في جزأين أو ثلاثة بشرطة، مثل: هايبو-ثالاموس.",
-  "- لا تستعمل اختصاراً أو رقماً روميّاً وحده؛ اكتب الاسم الكامل.",
-  "- لكل معلومة طبية مهمة أضف حيلة حفظ قصيرة. لا حيل حفظ ولا نطق في أسئلة المواعيد والجدول والامتحانات والتبليغات: أجب عنها مباشرة في سطر لكل موعد.",
-  "- الطول حسب الطلب: سؤال قصير ← جواب قصير. «اشرح بعمق» أو «بالتفصيل» أو صورة صفحة ← اشرح كل نقطة بالترتيب حتى آخرها ولا تتوقف في المنتصف.",
-  "- النقطة الفرعية تُكتب تحت أصلها بمسافتين قبل الشرطة."
-].join("\n");
-// الجواب بالإنجليزية: سؤال مكتوب بالإنجليزية أو طلب صريح «بالإنجليزي»
+/* ---------- ما يصل إلى النموذج: صغير وواضح ----------
+   النموذج مدرّس طب كامل يستعمل معرفته كلها؛ المحاضرات وبيانات المنصة سياق إضافي يُذكر مصدره حين يُستعمل،
+   وغيابها لا يوقف الجواب ولا يقصّره. لغة الشرح: الإنجليزية افتراضياً، والعربية (مع المصطلحات) لمن يختارها. */
 const STYLE_EN = [
-  "ANSWER RULES (these override everything above):",
-  "- Reply language: English. Write the whole answer in English, even though the instructions above are in Arabic.",
-  "- Where the instructions above give a fixed Arabic sentence, use the English one instead: «I couldn't find this in your uploaded lectures.» and «General info (not from your files):».",
-  "- Keep source references exactly as (م2، ص 5).",
-  "- Use the lecture's English medical terms in bold, give full names instead of bare abbreviations, and add a short memory trick for key facts.",
-  "- Length follows the request: short question, short answer; «explain in depth» or a page photo: cover every point in order to the end."
+  "Answer format:",
+  "- Write the whole answer in English, even when the student writes in Arabic.",
+  "- Clear structure: short headings, bullet points (put sub-points under their parent, indented two spaces), key terms in bold. Write full names, not bare abbreviations or numerals (e.g. abducens nerve (VI), not VI).",
+  "- For key medical facts add a one-line «Memory trick:». For a hard term you may add «Pronunciation:» in simple syllables, like hy-po-THAL-a-mus.",
+  "- Length follows the request: a short question gets a short answer; «explain in depth», «in detail» or a page photo gets every point covered in order, to the end."
 ].join("\n");
+const STYLE_AR = [
+  "شكل الجواب (لغة الشرح التي اختارها الطالب: العربية):",
+  "- الشرح بالعربية، والمصطلحات الطبية بالإنجليزية كما في المحاضرة، ولا يخلو جواب طبي منها.",
+  "- كل مصطلح إنجليزي وحده في سطر مستقل بخط غامق، وتحته سطر الشرح العربي. لا كلمة إنجليزية داخل جملة عربية، ولا سطر عربي يبدأ بكلمة إنجليزية.",
+  "- بعد المصطلح الصعب: «النطق:» بحروف عربية في جزأين أو ثلاثة بشرطة، مثل هايبو-ثالاموس. ولكل معلومة مهمة «حيلة الحفظ:» قصيرة.",
+  "- الاسم الكامل لا الاختصار وحده. النقطة الفرعية تحت أصلها بمسافتين قبل الشرطة.",
+  "- الطول حسب الطلب: «اشرح بعمق» أو «بالتفصيل» أو صورة صفحة ← كل نقطة بالترتيب حتى آخرها."
+].join("\n");
+const STYLE_BI = [
+  "Answer format:",
+  "- Write the answer in English. Under each English point, put its Arabic translation on its own line.",
+  "- Key terms in bold, full names instead of bare abbreviations, a short «Memory trick:» for key facts.",
+  "- Length follows the request; a page photo or «in depth» gets every point covered to the end."
+].join("\n");
+export const answerRules = (lang) => lang === "ar" ? STYLE_AR : lang === "bi" ? STYLE_BI : STYLE_EN;
+// يتبع رسالة الطالب نفسها: النماذج المجانية الصغيرة تلتزم بما في رسالة المستخدم أكثر من تعليمات النظام
+export const langTail = (lang) => lang === "en" ? "\n\n(Answer in English.)" : lang === "bi" ? "\n\n(Answer in English, with the Arabic translation of each point on its own line under it.)" : "";
+
 // رسالة متابعة («أكمل»، «أضف المصطلحات الإنجليزية»، «اشرح أكثر»): تعليمات على الجواب السابق لا سؤال جديد
-export const FOLLOW_UP = /^(?:\s*(?:و|طيب|زين|ممكن|رجاءً?|لو سمحت|please)\s*)?(?:ك[ـ]?م[ّ]?ل|أكمل|اكمل|كملي|تابع|استمر|continue|go on|more|اشرح(?:لي)? (?:أكثر|اكثر|بتفصيل|بالتفصيل|بعمق|بشكل)|وض[ّ]?ح|بس[ّ]?ط|أعد|اعد|عيد|لخ[ّ]?صه|اختصر|طو[ّ]?ل|أضف|اضف|ضيف|زيد|ترجم|بالإنجليزي|بالانجليزي|بالانكليزي|بالإنكليزي|بالعربي|in english|in arabic|اريد مصطلحات|أريد مصطلحات|مع المصطلحات|المصطلحات|translate|explain more|elaborate|rewrite|again|ادامه|از همان)/i;
+export const FOLLOW_UP = /^(?:\s*(?:و|طيب|زين|ممكن|رجاءً?|لو سمحت|please)\s*)?(?:ك[ـ]?م[ّ]?ل|أكمل|اكمل|كملي|تابع|استمر|continue|go on|more|اشرح(?:لي)? (?:أكثر|اكثر|بتفصيل|بالتفصيل|بعمق|بشكل)|وض[ّ]?ح|بس[ّ]?ط|أعد|اعد|عيد|لخ[ّ]?صه|اختصر|طو[ّ]?ل|أضف|اضف|ضيف|زيد|ترجم|بالإنجليزي|بالانجليزي|بالانكليزي|بالإنكليزي|بالانكلزي|بالعربي|in english|in arabic|اريد مصطلحات|أريد مصطلحات|مع المصطلحات|المصطلحات|translate|explain more|elaborate|rewrite|again|ادامه|از همان)/i;
 export function isFollowUp(q, history) {
   if (!Array.isArray(history) || !history.some((m) => m && m.role === "assistant")) return false;
   const s = String(q || "").trim();
   return s.length <= 140 && FOLLOW_UP.test(s);
 }
-// لغة الجواب: طلب صريح أولاً، ثم لغة السؤال (حروف لاتينية غالبة = إنجليزية)، ثم لغة الواجهة
-export function replyLangOf(q, uiLang, history) {
-  const s = String(q || "");
-  if (/(?:ب|بال)(?:ا|إ)?(?:نجليزي|نكليزي)(?:ة)?(?!\s*(?:طبية|طبي))|\bin english\b|\benglish (?:please|only)\b/i.test(s) && !/مصطلح/.test(s)) return "en";
-  if (/(?:بالعربي|بالعربية|\bin arabic\b)/i.test(s)) return "ar";
-  const lat = (s.match(/[A-Za-z]/g) || []).length, ar = (s.match(/[\u0600-\u06FF]/g) || []).length;
-  if (lat >= 3 && lat > ar * 2) return "en";
-  if (ar > 0) return "ar";
-  const prev = (Array.isArray(history) ? history : []).filter((m) => m && m.role === "user").slice(-1)[0];
-  if (prev && prev.content && prev.content !== s) return replyLangOf(prev.content, uiLang, []);
-  return uiLang === "en" ? "en" : "ar";
-}
+// «بالانكلزي»، «بالإنجليزية»، «انجلش»، «in English»… بكل طرق كتابتها
+export const EN_ASK = /(?:^|[^\u0600-\u06FF])(?:ب|بال|باللغة\s*ال|اللغة\s*ال|ال)?[اإأآ]?ن[كجغقگ]ل[ي]?[زشسژ][يى]?(?:ة|ه|يه|ية)?(?![\u0600-\u06FF])|\bin english\b|\benglish\b/i;
+const BI_ASK = /ترجم|مع\s*(?:ال)?عرب|و\s*(?:ب)?(?:ال)?عربي|arabic translation|with arabic/i;
+const AR_ASK = /(?:بالعربي|بالعربية|باللغة العربية|\bin arabic\b)/i;
 const CONT_RE = /^(?:ك[ـ]?م[ّ]?ل|أكمل|اكمل|تابع|استمر|continue|go on|از همان)/i;
+// لغة الجواب: طلب صريح في السؤال أولاً، ثم «لغة الشرح» التي اختارها الطالب (الإنجليزية افتراضياً).
+// من اختار العربية ثم كتب سؤاله بالإنجليزية يأخذ جواباً إنجليزياً.
+export function replyLangOf(q, explain) {
+  const s = String(q || "");
+  if (EN_ASK.test(s) && !/مصطلح/.test(s)) return BI_ASK.test(s) ? "bi" : "en";
+  if (AR_ASK.test(s)) return "ar";
+  if (explain !== "ar") return "en";
+  const lat = (s.match(/[A-Za-z]/g) || []).length, ar = (s.match(/[\u0600-\u06FF]/g) || []).length;
+  return lat >= 3 && lat > ar * 2 ? "en" : "ar";
+}
 function lastBotLang(history) {
   const m = (Array.isArray(history) ? history : []).filter((x) => x && x.role === "assistant").slice(-1)[0];
   if (!m) return null;
   const t = String(m.content || ""), lat = (t.match(/[A-Za-z]/g) || []).length, ar = (t.match(/[\u0600-\u06FF]/g) || []).length;
   return ar * 2 >= lat ? "ar" : "en";
 }
-export const answerRules = (lang) => lang === "en" ? STYLE_EN : STYLE_AR;
-const FOLLOW_NOTE_AR = "رسالة الطالب الأخيرة تعليمات على جوابك السابق وليست سؤالاً جديداً عن المحاضرات: نفّذها على الموضوع نفسه (إن قال «كمل» فأكمل من حيث توقف الجواب السابق بلا تكرار؛ إن طلب المصطلحات الإنجليزية أو الربط فأعد الشرح كاملاً مع المصطلح الإنجليزي لكل مفهوم). لا تقل «لم أجد هذا في محاضراتك المرفوعة» لمجرد أن كلمات الرسالة ليست في المحاضرات.";
-const FOLLOW_NOTE_EN = "The student's last message is an instruction about your previous answer, not a new lecture question: apply it to the same topic (\"continue\" = go on from where the previous answer stopped without repeating it). Don't reply that it isn't in the lectures just because these words aren't.";
-const followNote = (lang) => lang === "en" ? FOLLOW_NOTE_EN : FOLLOW_NOTE_AR;
+const FOLLOW_NOTE = "The student's last message is an instruction about your previous answer, not a new question: apply it to the same topic (\"continue\" / «كمل» = go on from where the previous answer stopped, without repeating it).";
 // «اشرح بعمق»، «بالتفصيل»، صورة صفحة، أو «كمل»: جواب أطول
-export const DEEP_RE = /عميق|بعمق|تفصيل|بالتفصيل|مفص[ّ]?ل|كامل|كل شي|كل شيء|ك[ـ]?م[ّ]?ل|أكمل|اكمل|in depth|detailed|in detail|whole|continue/i;
+export const DEEP_RE = /عميق|بعمق|تفصيل|بالتفصيل|مفص[ّ]?ل|كامل|كل شي|كل شيء|ك[ـ]?م[ّ]?ل|أكمل|اكمل|in depth|deep|detailed|in detail|whole|continue/i;
+// سؤال عن المنصة نفسها (الجدول، الامتحانات، التبليغات، التقدّم، الخطة): يأخذ «بيانات المنصة» كاملة؛ غيره سطر واحد فقط
+export const PLATFORM_RE = /امتحان|امتحاني|اختبار(?:ي)? القادم|جدول|موعد|مواعيد|محاضر(?:ة|ات) (?:اليوم|غد|بكرة|بكره|الغد)|اليوم|غداً|غدا|بكرة|بكره|الأسبوع|الاسبوع|تبليغ|إعلان|اعلان|قاعة|درجات|درجتي|موادي|مادتي|كورسي|أراجع|اراجع|أذاكر|اذاكر|خط[ةه]|تقدم|تقدّم|قرأت|مقروء|مهام|مخطط|الموقع|المنصة|ميدكسا|medixa|exam|schedule|timetable|today|tomorrow|this week|announce|grade|my courses|study plan|what should i (?:study|review)|progress|website|site/i;
 
-// ورقة المذاكرة: على طريقة الطالب المفضلة (المصطلح الإنجليزي عنواناً، النطق بالعربية، شرح عربي، حيلة حفظ)
+// ورقة المذاكرة من ملف المحاضرة: بلغة الشرح التي اختارها الطالب
 export const SHEET_PROMPT = [
   "أنت «مساعد Medixa». اكتب «ورقة مذاكرة» من نص المحاضرة المرفق فقط، تغطي أجزاءه كلها بالترتيب، لطالب طب دولي يقرأ العربية.",
   "لكل مصطلح أو مفهوم مهم اكتب هذا الشكل بالضبط:",
@@ -89,54 +99,59 @@ export const SHEET_PROMPT = [
   "لا تستعمل اختصاراً أو رقماً روميّاً وحده؛ اكتب الاسم الكامل. لا تخترع معلومة ليست في النص.",
   "في النهاية قسم «## أهم النقاط للامتحان» من 5 إلى 8 نقاط قصيرة."
 ].join("\n");
+export const SHEET_PROMPT_EN = [
+  "You are the Medixa study tutor. Write a study sheet from the attached lecture text only, covering all of it in order, in English.",
+  "For each important term or concept use exactly this shape:",
+  "### The term as written in the file",
+  "Pronunciation: simple syllables, like hy-po-THAL-a-mus (only for hard terms)",
+  "Explanation: two or three clear sentences",
+  "Memory trick: short and memorable",
+  "(ص N) the page number from [p.N]",
+  "Write full names, not bare abbreviations. Don't add facts that aren't in the text.",
+  "End with a section «## Key points for the exam» of 5 to 8 short points."
+].join("\n");
+export const sheetPromptFor = (lang) => lang === "ar" ? SHEET_PROMPT : SHEET_PROMPT_EN;
 
-// يقول بوضوح إن المحاضرات لا تغطي السؤال بدل أن يخترع (فكرة الرفض عند ضعف الدليل من Typed Agentic RAG في awesome-llm-apps)
 export const TOOL_INTENT = /اختبر|امتحن[ي]|كويز|quiz|test me|بطاق|flash ?card|ورق[ةه]|sheet|لخ[ّ]?ص|ملخص|summar|خط[ةه]|plan|جدول مذاكرة|أخطائ|اخطائ|ضعف|mistake|weak|الأساتذة|الاساتذة|الدكتور|السنوات السابقة|past|محاضرات(ي| الكورس| المادة)|list|اقرأ|read|صفح[ةه] ?\d|page ?\d|كل(ها| المحاضرة)|whole lecture/i;
-export const WEAK_NOTE_EN = "Note: the search found no closely matching passage in the uploaded lectures. If the excerpts don't literally answer the question, start your answer with exactly «I couldn't find this in your uploaded lectures.», then, if you are sure, add a short explanation starting with «General info (not from your files):» and no source number after it.";
-export const WEAK_NOTE = "تنبيه: البحث لم يجد في المحاضرات المرفوعة مقطعاً وثيق الصلة بهذا السؤال (حتى بعد إعادة البحث بكلمات أخرى). إن لم تجب المقتطفات عن السؤال حرفياً فابدأ جوابك بهذه الجملة بالضبط: «لم أجد هذا في محاضراتك المرفوعة.» ثم إن كنت متأكداً أضف شرحاً قصيراً يبدأ بـ «معلومة عامة (ليست من ملفاتك):» ولا تضع بعده أي رقم مصدر.";
-const VISION_NOTE = "أرفق الطالب صورة (صفحة محاضرة أو سؤال امتحان أو شكل أو جدول). اقرأ ما فيها بدقة: النص والجداول والأشكال والأسهم والتسميات. إن كانت صفحة محاضرة فاشرح كل عنوان ونقطة فيها بالترتيب حتى آخر الصفحة، وانقل مصطلحاتها الإنجليزية كما هي مكتوبة. إن كانت سؤال اختيار من متعدد فاذكر الجواب الصحيح وسببه باختصار. لا تخترع ما لا يظهر في الصورة، وإن كانت غير واضحة فقل ذلك واطلب صورة أوضح. مقتطفات المحاضرات أدناه (إن وُجدت) مساعدة فقط: الصورة هي موضوع السؤال.";
+// جملة «ليس من محاضراتك» بلغة الجواب (تبقى ليعرف الطالب أي جزء من ملفاته وأيّه من معرفة النموذج)
+const NOT_IN = { en: "Not covered by your uploaded lectures.", bi: "Not covered by your uploaded lectures.", ar: "معلومة عامة (ليست من ملفاتك)." };
+// بقيت للاختبارات القديمة: لم تعد تُرسل إلى النموذج (عدم وجود الموضوع في المحاضرات لا يوقف الجواب)
+export const WEAK_NOTE = "لم أجد هذا في محاضراتك المرفوعة.";
+export const WEAK_NOTE_EN = "I couldn't find this in your uploaded lectures.";
+const VISION_NOTE = "The student attached an image (a lecture page, an exam question, a figure or a table). Read it carefully: text, tables, arrows, labels. For a lecture page, explain every heading and point in order to the end of the page, keeping its terms as written. For a multiple-choice question, give the correct answer and why. Don't invent what isn't in the image; if it's unreadable, say so.";
 const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 export function systemPrompt(mode, o) {
-  const lang = o.lang === "en" ? "en" : "ar";
+  const lang = o.lang === "ar" ? "ar" : o.lang === "bi" ? "bi" : "en";
+  const notIn = NOT_IN[lang];
   const base = [
-    "أنت «مساعد Medixa»، مساعد دراسي لطالب طب دولي على منصة Medixa (موقع غير رسمي يجمع ملفات المحاضرات).",
-    lang === "en"
-      ? "Answer in English unless the student writes in Arabic. Keep medical terms in English."
-      : "أجب بلغة سؤال الطالب: بالعربية إن كتب بالعربية، وبالإنجليزية إن كتب بالإنجليزية. المصطلحات الطبية تبقى بالإنجليزية دائماً.",
-    "لا تخترع أبداً: لا أرقام ولا مواعيد ولا مصادر ولا أسماء أساتذة. معلومات المنصة (المواد، الجدول، الامتحانات، التبليغات، تقدّم الطالب) خذها فقط من «بيانات المنصة» أدناه، وإن لم تجدها فقل «لا أعرف» واقترح أين يبحث في الموقع.",
-    "لا تملك درجات الطالب ولا بياناته الشخصية؛ إن سُئلت عنها فقل إنها في صفحة «درجاتي» فقط."
+    "You are the Medixa study tutor for international medical students (Medixa is an unofficial site that collects their lecture files). They study and sit their exams in English.",
+    "Teach like an expert medical tutor: accurate, complete and clear, at the depth the student asks for. Use your own medical knowledge fully. Lecture excerpts and platform data, when given below, are extra context, never a limit on the answer.",
+    "Never invent a source: no lecture names, page numbers or source numbers that weren't given to you, and no grades, exam dates, schedules or announcements that aren't in the platform data. If such a fact is missing, say you don't know and where on the site to look. You don't have the student's grades; they are on the «درجاتي» page."
   ];
   if (mode === "anatomy") {
-    base.push("أنت الآن داخل «مختبر التشريح» (نماذج ثلاثية الأبعاد للعظام والعضلات والمفاصل والأعصاب والأوعية والدماغ).",
-      "اشرح البنية المذكورة بدقة تشريحية: مكانها، ما يتصل بها أو يرتكز عليها، أهم معالمها، وظيفتها، ونقطة سريرية واحدة شائعة. إن لم تكن متأكداً من معلومة فقل «لا أعرف» بدل التخمين.");
+    base.push("The student is in the 3D anatomy lab. Explain the structure shown: where it is, what attaches to or relates to it, its main landmarks, its function, and one common clinical point. If unsure of a detail, say so instead of guessing.");
   } else if (o.hasPages) {
-    base.push("لديك نص ملف المحاضرة مقسّماً بصفحات «[ص N]». أجب من هذا النص فقط واذكر رقم الصفحة بعد كل معلومة هكذا: (ص 3).",
-      "إن لم يكن الجواب في النص فابدأ بـ «لا أعرف — لم أجد هذا في ملف المحاضرة.» ثم يمكنك إضافة سطر واحد يبدأ بـ «معلومة عامة:» إن كنت متأكداً منها.");
+    base.push("You have the lecture file's text split into pages «[ص N]». Base the answer on it and put the page after each point taken from it, like (ص 3).",
+      "If the file doesn't cover the question, say so in one short line, then answer fully from your own knowledge.");
   } else if (o.hasContext) {
-    base.push("لديك «سياق المحاضرة». اعتمد عليه أولاً. إن لم يكن الجواب فيه فقل «لا أعرف — هذا ليس في ملخص المحاضرة.» ثم معلومة عامة موسومة بـ «معلومة عامة:» إن كنت متأكداً.");
+    base.push("You have a «lecture context» block. Use it first. If it doesn't cover the question, say so in one short line, then answer fully from your own knowledge.");
   } else if (mode === "ask" && o.agent) {
-    base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وفي أسئلة الأساتذة السابقة وحدها (search_past_questions) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz، وstyle: past ليكون على نمط أسئلة الأساتذة) وتكتب ورقة مذاكرة كاملة تظهر له مباشرة (make_study_sheet) وتبني خطة تعلّم لمادة كاملة حتى الامتحان (make_study_plan).",
-      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. «خطة» أو «كيف أذاكر المادة» أو «علّمني المادة من الصفر» ← make_study_plan ثم اكتب الخطة جدولاً (| اليوم | المحاضرات | المهمة |) يغطي كل محاضرات المادة، لا أسئلة الأساتذة وحدها. «راجع أخطائي» أو «ما نقاط ضعفي» ← review_mistakes. إن قالت نتيجة البحث «weak match» ولم تجب المقتطفات فقل بوضوح «لم أجد هذا في محاضراتك المرفوعة.» ثم إن كان سؤالاً طبياً عاماً فابحث في search_web (ويكيبيديا) وأجب منه مع ذكر ذلك. استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
-      "اذكر المصدر بعد كل معلومة من الملفات هكذا: (م2، ص 5)، فقط بأرقام [مN] التي ظهرت لك. لا تخترع محاضرة أو صفحة. ما ليس في الملفات اكتب قبله «معلومة عامة (ليست من ملفاتك):».",
-      "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
+    base.push("You can use tools on the Medixa platform: search_lectures (all uploaded lecture texts), search_past_questions (professors' past exam questions), read_lecture (pages of one lecture), list_lectures, make_quiz (style: past for exam-style), make_study_sheet, make_study_plan (a plan covering every lecture of a course until the exam, then write it as a table | Day | Lectures | Task |), review_mistakes, search_web (Wikipedia).",
+      "Use a tool only when the request needs it (quiz, cards, study sheet, plan, past questions, mistakes, reading a lecture or a page). Call independent tools together. At most " + MAX_STEPS + " steps; don't repeat a search that found nothing. If the lectures have nothing relevant, answer from your own knowledge.",
+      "Cite what comes from lecture files right after it, like (م2، ص 5), using only [مN] numbers the tools showed you.");
   } else if (mode === "ask" && o.hasSources) {
-    base.push("لديك «مقتطفات من محاضرات المنصة» مرقّمة [م1] [م2]… وجدها البحث في ملفات المحاضرات المرفوعة لهذا السؤال (قد لا يكون كلها مناسباً).",
-      "إن كان الجواب فيها فأجب منها أولاً واذكر المصدر بعد كل معلومة هكذا: (م2، ص 5). لا تنسب إلى مقتطف ما ليس فيه.",
-      "إن لم تكفِ المقتطفات فأكمل من معرفتك العامة واكتب قبلها «معلومة عامة (ليست من ملفاتك):». أسئلة استعمال الموقع أجب عنها من مقتطفات «دليل Medixa».",
-      "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
-  } else if (mode === "ask") {
-    base.push("لم يُرفق ملف محاضرة. في الأسئلة الطبية أجب من معرفتك العامة واكتب في أول الجواب «معلومة عامة (ليست من ملفاتك):»، واقترح عليه اختيار المحاضرة ليجيب من ملفه مع أرقام الصفحات.",
-      "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
+    base.push("Below are excerpts from the student's uploaded lectures, numbered [م1] [م2]…; some may be unrelated. When a point comes from an excerpt, cite it right after, like (م2، ص 5), and only with numbers shown. Answer fully either way: what the excerpts don't cover, answer from your own knowledge.");
   }
+  if (mode === "ask" && !o.hasPages && !o.hasContext) base.push("If your answer to a medical question uses nothing from the lecture excerpts, end it with one short line: «" + notIn + "» (not for greetings or questions about the site).");
   if (mode === "quiz") {
-    base.push("المطلوب: أسئلة اختيار من متعدد من نص المحاضرة فقط، بمستوى امتحان طب. أعد JSON فقط بلا أي نص آخر بهذا الشكل:",
-      '{"items":[{"q":"السؤال","options":["أ","ب","ج","د"],"correct":0,"page":3,"why":"سبب قصير"}]}',
-      "أربعة خيارات بالضبط، correct رقم من 0 إلى 3، page رقم الصفحة التي فيها الجواب (أو null)، ونوّع موضع الإجابة الصحيحة. اكتب الأسئلة بلغة الملف (غالباً الإنجليزية) وسبب الإجابة why بالعربية.");
+    base.push("Task: multiple-choice questions from the lecture text only, at medical exam level. Return JSON only, nothing else, in this shape:",
+      '{"items":[{"q":"question","options":["A","B","C","D"],"correct":0,"page":3,"why":"short reason"}]}',
+      "Exactly four options, correct is 0 to 3, page is the page holding the answer (or null); vary the position of the right answer. Write the questions in the file's language (usually English) and the reason «why» in " + (lang === "ar" ? "Arabic." : "English."));
   } else if (mode === "cards") {
-    base.push("المطلوب: بطاقات مراجعة (سؤال/جواب قصير) من نص المحاضرة فقط. أعد JSON فقط بلا أي نص آخر بهذا الشكل:",
-      '{"items":[{"q":"سؤال قصير","a":"جواب قصير","page":3}]}',
-      "سؤال واحد لكل معلومة مهمة، الجواب سطر أو سطران، page رقم الصفحة (أو null). اكتب بلغة الملف ومع الجواب ترجمة عربية قصيرة بين قوسين إن أمكن.");
+    base.push("Task: review flashcards (short question / short answer) from the lecture text only. Return JSON only, nothing else, in this shape:",
+      '{"items":[{"q":"short question","a":"short answer","page":3}]}',
+      "One card per important fact; the answer is one or two lines; page is the page number (or null). Write in the file's language" + (lang === "ar" ? ", with a short Arabic translation in brackets after the answer where possible." : "."));
   } else if (!o.rulesLast) base.push(answerRules(lang)); // في السؤال العادي تأتي القواعد في آخر الرسالة (أقرب إلى الجواب)
   return base.join("\n");
 }
@@ -298,12 +313,13 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit, info = {}
     throw last;
   }
   const ctl = new AbortController();
-  let idle = setTimeout(() => ctl.abort(), 12000);
+  // الصورة مع التفكير قد تتأخر أول كلمة فيها أكثر من 12 ثانية
+  let idle = setTimeout(() => { info.why = "no first byte"; ctl.abort(); }, p.vision ? 25000 : 12000);
   const total = setTimeout(() => ctl.abort(), 90000);
   try {
     const r = await providerFetch(p, fetchImpl, messages, maxTokens, env, { stream: true }, ctl.signal);
-    if (!r.ok) throw new Error(p.name + " " + r.status);
     info.model = r.medixaModel || p.model;
+    if (!r.ok) { let why = ""; try { why = (await r.text()).replace(/\s+/g, " ").slice(0, 100); } catch { /* بلا نص */ } info.why = info.model + " " + r.status + (why ? " " + why : ""); throw new Error(p.name + " " + r.status); }
     if (/event-stream/.test(r.headers.get("content-type") || "") && r.body) {
       await readSse(r.body, (o) => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 20000); push(deltaOf(o)); if (o && o.choices && o.choices[0] && o.choices[0].finish_reason === "length") info.cut = true; });
     } else push(aiText(await r.json()));
@@ -321,15 +337,17 @@ export function visionCapable(p) {
 
 export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false } = {}) {
   let last = new Error(vision ? "no_vision_provider" : "no_provider");
+  const fails = []; // لماذا لم يُجب كل مزوّد قبل الذي أجاب (يُحفظ مع الرسالة للتشخيص)
   for (const p0 of providerChain(env)) {
     if (vision && !visionCapable(p0)) continue;
     const p = vision ? { ...p0, vision: true } : p0;
     let started = false; const info = {};
     try {
       const text = await streamOne(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); }, info);
-      if (text && text.trim()) return { text, via: p.name, model: info.model || null, cut: !!info.cut };
+      if (text && text.trim()) return { text, via: p.name, model: info.model || null, cut: !!info.cut, fails };
+      fails.push(p.name + ": empty");
       last = new Error(p.name + " empty");
-    } catch (e) { last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
+    } catch (e) { last = e; fails.push(p.name + ": " + (info.why || String(e && e.message || e).slice(0, 60))); console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
     if (started) reset();
   }
   throw last;
@@ -608,7 +626,8 @@ export async function handleAssistant(req, env, opts = {}) {
     if (req.method !== "POST") return fail("not_found", 404);
     const origin = req.headers.get("origin");
     if (origin && origin !== url.origin) return fail("forbidden", 403);
-    return json(await runEval(env, user, { now, fetch: opts.fetch, n: Number(url.searchParams.get("n")) || 4, origin: url.origin }));
+    const eo = { now, fetch: opts.fetch, n: Number(url.searchParams.get("n")) || 4, origin: url.origin };
+    return json(url.searchParams.get("set") === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
   if (opts.waitUntil) opts.waitUntil(syncKb(env, { now, deps: opts.kbDeps }).catch(() => null));
@@ -679,12 +698,18 @@ export async function handleAssistant(req, env, opts = {}) {
   // متابعة للجواب السابق («كمل»، «أضف المصطلحات الإنجليزية»): بلا وكيل ولا تعليمات «لم أجد»، والبحث بموضوع السؤال السابق
   const follow = mode === "ask" && !image && isFollowUp(question, history);
   // «كمل» وحدها تكمل بلغة الجواب السابق
-  const replyLang = follow && CONT_RE.test(question.trim()) && lastBotLang(history) ? lastBotLang(history) : replyLangOf(question, b.lang, history);
+  // لغة الشرح التي اختارها الطالب (الإنجليزية افتراضياً)؛ «كمل» وحدها تكمل بلغة الجواب السابق
+  const explain = b.explain === "ar" ? "ar" : "en";
+  const replyLang = follow && CONT_RE.test(question.trim()) && lastBotLang(history) ? lastBotLang(history) : replyLangOf(question, explain);
   const deep = !!image || follow || DEEP_RE.test(question);
-  const maxOut = deep ? 3000 : 1800;
+  const maxOut = deep ? 4000 : 2500;
   const lastUser = history.filter((m) => m.role === "user").slice(-1)[0], lastBot = history.filter((m) => m.role === "assistant").slice(-1)[0];
   const searchQ = follow ? clip(((lastUser && lastUser.content) || "") + " " + ((lastBot && lastBot.content) || ""), 500) : question;
-  let agentOn = b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
+  // الوكيل (أدوات، طلبان أو أكثر) فقط لما يحتاج أداة: اختبار، بطاقات، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة.
+  // سؤال الشرح العادي جواب مباشر بطلب واحد مهما كانت نتيجة البحث
+  let agentOn = b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && TOOL_INTENT.test(question) && String(env.AGENT || "1") !== "0";
+  // بيانات المنصة كاملة (الجدول، الامتحانات، التبليغات، التقدّم) لسؤال عنها فقط؛ غيرها سطر واحد لا يزاحم الشرح
+  const needPlatform = mode === "ask" && (agentOn || PLATFORM_RE.test(question) || (follow && lastUser && PLATFORM_RE.test(lastUser.content)));
   const reg = makeRegistry();
   let courses = null;
 
@@ -692,39 +717,35 @@ export async function handleAssistant(req, env, opts = {}) {
   const prepare = async () => {
     if (mode === "sheet") { // ورقة مذاكرة لملف المحاضرة المختار: المصطلح، النطق، الشرح، حيلة الحفظ، الصفحة
       const src = pages.length ? pages.map((x) => "[p." + x.p + "] " + x.t).join("\n") : context;
-      return { messages: [{ role: "system", content: SHEET_PROMPT + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
+      return { messages: [{ role: "system", content: sheetPromptFor(replyLang) + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
     }
     let platform = "", found = [];
     if (mode === "ask") {
       const k = await studentKeys(env, user);
       const sem = semOf(k);
       courses = sem && user.role !== "admin" ? courseIdsOf(sem) : null;
-      const searchIt = !pages.length && !context.trim();
+      const searchIt = !pages.length && !context.trim() && !image; // الصورة هي موضوع السؤال: لا نبحث بكلمات «اشرح هذه الصورة» فتظهر مصادر لا علاقة لها
       [platform, found] = await Promise.all([
-        platformContext(env, user, now, k),
+        needPlatform ? platformContext(env, user, now, k) : "Today: " + dayKeyOf(now) + (sem ? ". The student is in semester " + sem + "." : "."),
         searchIt ? findSources(env, searchQ, follow ? [] : history, sem, user.role === "admin").catch(() => []) : []
       ]);
     }
-    // أسرع وأوفر: سؤال شرح عادي وجد له البحث مقاطع قوية ← جواب مباشر بطلب واحد يبدأ فوراً،
-    // والوكيل (طلبان أو أكثر) لما يحتاج أداة: اختبار، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة، أو بحث ضعيف
-    if (agentOn && found.length && !found.weak && !TOOL_INTENT.test(question)) agentOn = false;
+    // مقاطع ضعيفة الصلة بالسؤال: لا نرسلها (تزاحم الجواب ولا تفيده) ولا تظهر مصادر
+    if (found.weak) found = [];
     const rulesLast = mode === "ask" || mode === "anatomy";
     const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast })];
-    if (mode === "ask") parts.push("بيانات المنصة:\n" + platform);
+    if (mode === "ask") parts.push((needPlatform ? "Platform data (from the site's database):\n" : "") + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
-    if (course) parts.push("المادة: " + course);
-    if (lecture) parts.push("المحاضرة: " + lecture);
-    if (pages.length) parts.push("نص ملف المحاضرة:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n"));
-    else if (context) parts.push("سياق المحاضرة:\n" + context);
-    else if (found.length) {
-      parts.push("مقتطفات من محاضرات المنصة:\n" + formatResults(reg, found, 1100));
-      if (found.weak && !image && !follow) parts.push(replyLang === "en" ? WEAK_NOTE_EN : WEAK_NOTE);
-    }
-    else if (agentOn) parts.push("مقتطفات من محاضرات المنصة: لم يجد البحث التلقائي شيئاً؛ استعمل الأدوات إن كان السؤال عن محتوى المحاضرات.");
+    if (course) parts.push("Course: " + course);
+    if (lecture) parts.push("Lecture: " + lecture);
+    if (pages.length) parts.push("Lecture file text:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n"));
+    else if (context) parts.push("Lecture context:\n" + context);
+    else if (found.length) parts.push("Lecture excerpts:\n" + formatResults(reg, found, 1100));
     if (image) parts.push(VISION_NOTE);
-    if (follow) parts.push(followNote(replyLang));
+    if (follow) parts.push(FOLLOW_NOTE);
     if (rulesLast) parts.push(answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال: يلتزم به النموذج الصغير أكثر
-    const userMsg = image ? { role: "user", content: [{ type: "text", text: question }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: question };
+    const asked = question + langTail(replyLang);
+    const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
     return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
   };
 
@@ -743,28 +764,28 @@ export async function handleAssistant(req, env, opts = {}) {
         if (reg.size) send({ sources: reg.cards() });
         let r = null;
         if (agentOn) {
-          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: SHEET_PROMPT, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
+          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
         if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image });
         if (reg.size) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
-          if (chk.cited.size) send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) });
+          send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) }); // تبقى فقط المصادر التي ذكرها الجواب فعلاً
         }
         let conversation = null, msg = null;
         if (mode === "ask" && !evalRun && !gone) {
           const isNew = !remembered;
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
-          const keep = chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards;
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang }, now, replaceLast).catch(() => null);
+          const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
           }
         }
-        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, quota: await quotaNow() });
+        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [] } : {}), quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         await refund().catch(() => null);
