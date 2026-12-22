@@ -91,7 +91,13 @@
       var parts = t.nodeValue.split(/\((م\d+)\s*[،,]\s*(ص\s*\d+)\)/), frag = document.createDocumentFragment();
       for (var i = 0; i < parts.length; i += 3) {
         if (parts[i]) frag.appendChild(document.createTextNode(parts[i]));
-        if (i + 2 < parts.length) frag.appendChild(el("span", "ai-cite", parts[i + 1] + " · " + parts[i + 2].replace(/\s+/, " ")));
+        if (i + 2 < parts.length) {
+          // الشارة والنقطة بعدها في سطر واحد، فلا تبقى النقطة وحدها في أول السطر التالي
+          var chip = el("span", "ai-cite", parts[i + 1] + " · " + parts[i + 2].replace(/\s+/, " "));
+          var nx = parts[i + 3] || "", pm = /^[.،,؛:!؟]+/.exec(nx);
+          if (pm) { var keep = el("span", "ai-cite-w"); keep.appendChild(chip); keep.appendChild(document.createTextNode(pm[0])); frag.appendChild(keep); parts[i + 3] = nx.slice(pm[0].length); }
+          else frag.appendChild(chip);
+        }
       }
       t.parentNode.replaceChild(frag, t);
     });
@@ -262,6 +268,8 @@
     copy: "M9 9h11v11H9zM5 15H4V4h11v1",
     up: "M7 11v9H4v-9h3zM7 11l4-7c1.5 0 2.5 1 2 3l-1 3h6c1 0 2 1 1.7 2.2l-1.8 6.6c-.2.7-.9 1.2-1.6 1.2H7",
     down: "M7 13V4H4v9h3zM7 13l4 7c1.5 0 2.5-1 2-3l-1-3h6c1 0 2-1 1.7-2.2l-1.8-6.6C17.7 4.5 17 4 16.3 4H7",
+    down2: "M12 5v14M6 13l6 6 6-6",
+    chev: "M6 9l6 6 6-6",
     redo: "M20 12a8 8 0 11-2.3-5.7M20 4v5h-5",
     mistakes: "M12 3a9 9 0 100 18 9 9 0 000-18zM9 9l6 6M15 9l-6 6",
     check: "M4 12l5 5L20 6",
@@ -402,8 +410,14 @@
     var pickSheet = el("div", "ai-pickbox"); pickSheet.hidden = true;
     main.appendChild(pickSheet);
 
-    function toEnd() { scroller.scrollTop = scroller.scrollHeight; }
-    function setQuota(q) { if (q) note.textContent = T("المتبقي اليوم:") + " " + q.remaining + " / " + q.limit; }
+    // نتبع الجواب للأسفل فقط إن كان الطالب عند آخر الصفحة؛ إن صعد ليقرأ لا نسحبه، ويظهر زر «إلى الأسفل»
+    function nearEnd() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140; }
+    function toEnd(force) { if (force === true || nearEnd()) scroller.scrollTop = scroller.scrollHeight; jumpShow(); }
+    var jump = el("button", "ai-jump"); jump.type = "button"; jump.setAttribute("aria-label", T("إلى آخر المحادثة")); jump.title = T("إلى آخر المحادثة"); jump.appendChild(ico("down2")); jump.hidden = true;
+    main.appendChild(jump);
+    function jumpShow() { jump.hidden = app.classList.contains("ai-empty") || nearEnd(); }
+    jump.addEventListener("click", function () { scroller.scrollTop = scroller.scrollHeight; jumpShow(); });
+    function setQuota(q) { if (!q) return; note.textContent = T("المتبقي اليوم:") + " " + q.remaining + " / " + q.limit; note.classList.toggle("is-quota", q.remaining <= 5); }
     function hasLecture() { return !!(current || opts.context); }
     function showHero(on) { hero.hidden = !on; starters.hidden = !on; app.classList.toggle("ai-empty", on); if (on) drawRecent(); }
     /* آخر المحادثات في شاشة البداية: تكمل من حيث توقفت بضغطة */
@@ -428,10 +442,13 @@
     function layout() {
       var w = root.getBoundingClientRect().width || window.innerWidth;
       app.classList.toggle("ai-wide", w >= 860);
+      app.classList.toggle("ai-mid", w >= 700);
       var mw = main.getBoundingClientRect().width || w;
       app.classList.toggle("ai-roomy", mw >= 880);
       // البطاقات السريعة تحت صندوق الكتابة حين يكون في وسط الشاشة
-      var wantAfterDock = app.classList.contains("ai-wide");
+      var wantAfterDock = app.classList.contains("ai-mid");
+      // المصادر مفتوحة بجانب الجواب في الشاشة الواسعة، ومطوية في سطر واحد في الهاتف
+      [].forEach.call(log.querySelectorAll("details.ai-sources"), function (d) { if (app.classList.contains("ai-roomy")) d.open = true; });
       if (wantAfterDock && starters.parentNode !== main) main.insertBefore(starters, dock.nextSibling);
       else if (!wantAfterDock && starters.parentNode !== hero) hero.appendChild(starters);
     }
@@ -447,7 +464,7 @@
       else openSide(!app.classList.contains("ai-side-open"));
       loadConvs();
     });
-    scroller.addEventListener("scroll", function () { top.classList.toggle("is-scrolled", scroller.scrollTop > 4); }, { passive: true });
+    scroller.addEventListener("scroll", function () { top.classList.toggle("is-scrolled", scroller.scrollTop > 4); jumpShow(); }, { passive: true });
     sideClose.addEventListener("click", function () { openSide(false); });
     scrim.addEventListener("click", function () { openSide(false); });
     if (opts.full) loadConvs();
@@ -560,7 +577,7 @@
           }
         });
         if (lastU && ms.length && ms[ms.length - 1].role === "assistant" && !/ \[صورة\]$/.test(lastQ)) editable(lastU, lastQ);
-        showHero(!log.children.length); markOn(); setUrl(); toEnd();
+        showHero(!log.children.length); markOn(); setUrl(); toEnd(true);
       }).catch(function () {});
     }
     function onConv(id, q) {
@@ -852,8 +869,9 @@
     function showSources(box, list) {
       var old = box.querySelector(".ai-sources"); if (old) old.remove();
       if (!list || !list.length) return;
-      var seen = {}, wrap = el("div", "ai-sources");
-      var h = el("div", "ai-rail-h"); h.appendChild(ico("book")); h.appendChild(el("span", "", T("المصادر"))); wrap.appendChild(h);
+      var seen = {}, wrap = el("details", "ai-sources");
+      var h = el("summary", "ai-rail-h"); h.appendChild(ico("book")); var hc = el("span", "", T("المصادر")); h.appendChild(hc); h.appendChild(ico("chev")); wrap.appendChild(h);
+      wrap.open = app.classList.contains("ai-roomy");
       list.forEach(function (s) {
         var label = s.site ? T("دليل Medixa") : s.course + (s.number ? " · " + T("محاضرة") + " " + s.number : "") + (s.page ? " · " + T("ص") + " " + s.page : "");
         if (seen[label]) return; seen[label] = 1;
@@ -866,11 +884,14 @@
         a.appendChild(tx);
         wrap.appendChild(a);
       });
+      hc.textContent = T("المصادر") + " · " + wrap.querySelectorAll(".ai-src").length;
       var r = rail(box); r.insertBefore(wrap, r.firstChild);
     }
     /* أدوات هادئة تحت الجواب: نسخ، 👍/👎، إعادة الجواب (آخر جواب فقط)، واقتراحات تكمل الحديث عن المحاضرة المذكورة */
     function tools(box, text, sources, meta) {
       meta = meta || {};
+      [].forEach.call(log.querySelectorAll(".ai-bot.is-latest"), function (b) { b.classList.remove("is-latest"); });
+      box.classList.add("is-latest");
       var row = el("div", "ai-tools");
       var acts = el("div", "ai-acts");
       var cp = iconBtn("copy", "نسخ", "ai-act");
@@ -981,6 +1002,14 @@
       }
     }
 
+    function foldSteps(box) {
+      var n = box.querySelectorAll(".ai-step").length;
+      if (!n) return;
+      var hd = el("button", "ai-steps-h"); hd.type = "button"; hd.setAttribute("aria-expanded", "false");
+      hd.appendChild(ico("check")); hd.appendChild(el("span", "", T("خطوات البحث") + " · " + n)); hd.appendChild(ico("chev"));
+      hd.addEventListener("click", function () { var open = box.classList.toggle("is-folded") === false; hd.setAttribute("aria-expanded", open ? "true" : "false"); });
+      box.insertBefore(hd, box.firstChild); box.classList.add("is-folded");
+    }
     function finishJson(res, wait, mode, q) {
       wait.classList.remove("ai-pending");
       if (res.ok && res.j.items) showItems(wait, mode, res.j.items);
@@ -1049,6 +1078,7 @@
           closed = true; clearTimeout(idle); body.classList.remove("ai-typing");
           if (slow) { fail(wait, T("تأخر الجواب كثيراً. حاول مرة أخرى.")); return; }
           if (end && end.done && text) {
+            foldSteps(stepsBox);
             render(body, text); showSources(wait, sources);
             if (end.conversation) onConv(end.conversation, q);
             tools(wait, text, sources, { mid: end.msg, q: hadPic ? "" : q });
@@ -1087,6 +1117,7 @@
       setBusy(true);
       var mine = ++gen;
       var wait = add("ai-bot ai-pending", file ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
+      toEnd(true);
       // خطأ في الاتصال أو تأخر: زر «حاول مرة أخرى» يعيد السؤال نفسه (لا يُحفظ شيء في المحادثة قبل نجاح الجواب)
       if (!img) wait._retry = function () { if (ub.parentNode) ub.remove(); if (wait.parentNode) wait.remove(); ask(q, mode, how); };
       toEnd();

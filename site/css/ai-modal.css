@@ -20,7 +20,7 @@ body.ai-modal-open { overflow: hidden; }
 .viewer .ai-modal { z-index: 10; }
 
 /* ============================================================
-   واجهة المساعد (ai133): تصميم جديد هادئ بهوية Medixa.
+   واجهة المساعد (ai134): تصميم جديد هادئ بهوية Medixa.
    البنية: قائمة محادثات جانبية + محادثة + صندوق كتابة، ولوحة مصادر بجانب الجواب في الشاشة الواسعة.
    القيم من متغيرات style.css فقط، لتعمل في الوضعين النهاري والليلي.
    ============================================================ */
@@ -358,3 +358,66 @@ body.ai-page { margin: 0; background: var(--color-bg); overflow: hidden; }
   .ai-pending, .ai-typing .ai-dots { animation: none; color: var(--color-muted); background: none; }
   .ai-scroll { scroll-behavior: auto; }
 }
+
+/* ============================================================
+   ai134: شاشة أنظف — أقل عناصر ظاهرة، والأدوات الثانوية تظهر عند الحاجة، ومساحة أكبر للجواب.
+   ============================================================ */
+/* الرأس في الهاتف: زر القائمة والعنوان ومحادثة جديدة فقط (الرئيسية في أسفل القائمة الجانبية) */
+.ai-app:not(.ai-mid) .ai-top .ai-home { display: none; }
+.ai-top { min-height: 50px; }
+/* سطر التنبيه تحت صندوق الكتابة: في شاشة البداية فقط، أو حين يقترب الحد اليومي */
+.ai-app:not(.ai-empty) .ai-note:not(.is-quota) { display: none; }
+.ai-app:not(.ai-empty) .ai-dock { padding-block-end: max(var(--space-3), env(safe-area-inset-bottom)); }
+/* البداية في الهاتف: التحية والبطاقات فقط؛ آخر المحادثات في القائمة الجانبية */
+.ai-app:not(.ai-mid) .ai-recent { display: none; }
+.ai-app:not(.ai-mid) .ai-mark-lg { width: 40px; height: 40px; font-size: 20px; border-radius: 12px; }
+.ai-sg { min-height: 56px; box-shadow: none; }
+.ai-sg:hover { transform: none; box-shadow: none; background: var(--color-surface-alt); }
+/* الجهاز اللوحي (700 فأكثر): التحية وصندوق الكتابة في الوسط حتى بلا قائمة جانبية ثابتة */
+.ai-mid.ai-empty .ai-scroll { flex: 0 1 auto; margin-block-start: auto; }
+.ai-mid.ai-empty .ai-hero { padding-block: var(--space-4) var(--space-5); }
+.ai-mid.ai-empty .ai-dock { padding-block-end: 0; }
+.ai-mid.ai-empty > .ai-main > .ai-start { width: min(var(--ai-col), calc(100% - 2 * var(--space-4))); max-width: 720px; margin-block: var(--space-5) auto; padding-block-end: var(--space-6); }
+.ai-mid .ai-sugg { grid-template-columns: repeat(4, 1fr); }
+.ai-mid .ai-sg { flex-direction: column; align-items: flex-start; gap: var(--space-2); min-height: 100px; }
+.ai-mid .ai-recent { padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--color-surface) 60%, transparent); }
+/* رسالة الطالب: فقاعة هادئة بدل الكتلة الداكنة */
+.ai-app .ai-user { background: var(--color-surface-alt); color: var(--color-text); }
+[data-theme="dark"] .ai-app .ai-user { background: var(--color-surface-alt); }
+/* الجواب: عناوين السطور العادية (الشرح، التعريف) نص عريض بلا شارة؛ الشارة للنطق والملاحظة والمثال فقط */
+.ai-body .ai-lab-def .ai-lbl { padding: 0; background: none; color: var(--color-heading); font-size: inherit; font-weight: 700; vertical-align: 0; margin-inline-end: var(--space-1); }
+.ai-body .ai-lab-def .ai-lbl::after { content: ":"; }
+/* أدوات الجواب: على آخر جواب فقط، وعلى الأجوبة الأقدم عند المرور بالمؤشر */
+.ai-bot:not(.is-latest) .ai-tools { opacity: 0; transition: opacity .15s; }
+.ai-bot:not(.is-latest):hover .ai-tools, .ai-bot:not(.is-latest) .ai-tools:focus-within { opacity: 1; }
+@media (hover: none) { .ai-bot:not(.is-latest) .ai-tools { display: none; } }
+.ai-bot:not(.is-latest) .ai-next { display: none; }
+/* المصادر في الهاتف: سطر واحد مطوي «المصادر · 2» يُفتح عند الحاجة، بلا إطار */
+.ai-rail { padding: 0; border: 0; background: none; gap: var(--space-2); margin-block-start: var(--space-2); }
+.ai-sources > summary { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 var(--space-3); margin: 0; border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-muted); cursor: pointer; list-style: none; }
+.ai-sources > summary::-webkit-details-marker { display: none; }
+.ai-sources > summary .ai-ico:last-child { width: 14px; height: 14px; transition: transform .2s; }
+.ai-sources[open] > summary .ai-ico:last-child { transform: rotate(180deg); }
+.ai-sources[open] { padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.ai-sources[open] > summary { border: 0; padding: 0 var(--space-1); background: none; }
+.ai-next .ai-rail-h { display: none; }
+.ai-roomy .ai-rail { padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); }
+.ai-roomy .ai-sources[open] { padding: 0; border: 0; background: none; }
+.ai-roomy .ai-sources > summary { pointer-events: none; }
+.ai-roomy .ai-sources > summary .ai-ico:last-child { display: none; }
+.ai-roomy .ai-next .ai-rail-h { display: flex; }
+.ai-roomy .ai-bot.has-rail:not(.is-latest) .ai-rail:not(:has(.ai-sources)) { display: none; }
+/* خطوات البحث: تُطوى في سطر واحد بعد وصول الجواب */
+.ai-steps-h { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 30px; padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.ai-steps-h .ai-ico { width: 15px; height: 15px; }
+.ai-steps-h .ai-ico:first-child { color: var(--color-success); }
+.ai-steps.is-folded { border-inline-start-color: transparent; padding-inline-start: 0; margin-block-end: var(--space-2); }
+.ai-steps.is-folded .ai-step { display: none; }
+.ai-steps:not(.is-folded) .ai-steps-h .ai-ico:last-child { transform: rotate(180deg); }
+/* زر «إلى الأسفل» حين يصعد الطالب ليقرأ */
+.ai-jump { position: absolute; inset-inline-start: 50%; inset-block-end: 120px; z-index: 12; display: grid; place-items: center; width: 40px; height: 40px; margin-inline-start: -20px; border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-md); cursor: pointer; animation: ai-rise .2s ease-out; }
+[dir="rtl"] .ai-jump { margin-inline-start: 0; margin-inline-end: -20px; inset-inline-start: auto; inset-inline-end: 50%; }
+.ai-jump[hidden] { display: none; }
+/* الاختبار: زرّا الحفظ وفتح الملف صغيران هادئان */
+.ai-save .btn { min-height: 34px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); font-size: var(--text-xs); }
+.ai-cite-w { white-space: nowrap; }
