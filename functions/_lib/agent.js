@@ -26,11 +26,13 @@ export const AGENT_TOOLS = [
     { lecture: { type: "string", description: "Lecture ref like L2" }, from_page: { type: "integer" }, to_page: { type: "integer" } }, ["lecture"]),
   fn("make_study_plan", "Teacher mode: gather every lecture of one course (pages, and how often its topic appears in the professors' past exams) to build a study plan that covers the WHOLE course until the exam. Then write the plan yourself as a day-by-day table.",
     { course: { type: "string", description: "Course id (from list_lectures or the platform data)" }, days: { type: "integer", description: "Days available, if the student said so" } }, ["course"]),
+  fn("search_web", "Free general reference (Wikipedia, English) for medical facts that are NOT in the student's uploaded lectures. Use only after search_lectures found nothing relevant. Returns short article summaries with their titles.",
+    { query: { type: "string", description: "English medical keywords" } }, ["query"]),
   fn("review_mistakes", "Show the student, as an interactive quiz, the multiple-choice questions they answered wrongly before (their weak points), so they can review them. Use for 'راجع أخطائي', 'review my mistakes', 'what am I weak in'.",
     { course: { type: "string", description: "Optional course id" } })
 ];
 
-const LABELS = { search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً", search_past_questions: "يبحث في أسئلة الأساتذة السابقة", make_study_sheet: "يكتب ورقة مذاكرة", make_study_plan: "يبني خطة تعلّم", review_mistakes: "يراجع أخطاءك السابقة" };
+const LABELS = { search_web: "يبحث في مرجع عام (ويكيبيديا)", search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً", search_past_questions: "يبحث في أسئلة الأساتذة السابقة", make_study_sheet: "يكتب ورقة مذاكرة", make_study_plan: "يبني خطة تعلّم", review_mistakes: "يراجع أخطاءك السابقة" };
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 const cname = (id) => (COURSE_SEMESTERS[id] && COURSE_SEMESTERS[id].name) || id;
 
@@ -84,6 +86,15 @@ async function exec(name, args, c) {
     const found = r.items;
     const warn = r.weak ? "\n(weak match: these excerpts may not answer the question. If they don't, tell the student plainly «لم أجد هذا في محاضراتك المرفوعة.» and do not cite them.)" : "";
     return { out: found.length ? formatResults(reg, found) + warn : "No lecture text matched. Try other English keywords; if still nothing, say plainly «لم أجد هذا في محاضراتك المرفوعة.»", info: found.length + " نتائج" + (r.corrected ? " · بعد إعادة البحث" : "") };
+  }
+  if (name === "search_web") {
+    const got = await searchWeb(clip(args.query, 200), c.fetchImpl).catch(() => []);
+    if (!got.length) return { out: "Nothing found on Wikipedia. Answer only if you are sure, as «معلومة عامة (ليست من ملفاتك):», or say you don't know.", info: "لا نتائج" };
+    return {
+      out: "Wikipedia (general reference, not the student's lectures):\n" + got.map((g) => "• " + g.title + ": " + g.text).join("\n") +
+        "\nUse this only for what the lectures don't cover. Start that part with «معلومة عامة (من ويكيبيديا: <title>):» and give no [مN] number for it.",
+      info: got.length + " مقالات"
+    };
   }
   if (name === "search_past_questions") {
     const q = clip(args.query, 300);
@@ -279,6 +290,21 @@ export async function chatStep(p, c, msgs, tools, onDelta) {
 
 /* ---------- الحلقة ---------- */
 // c: { env, messages, fetchImpl, emit, courses, englishTerms, runChain, systemPrompt, sheetPrompt, parseItems, aiText, extraParams, providerChain, reg }
+// مرجع عام مجاني بلا مفتاح: ويكيبيديا الإنجليزية (بحث ثم ملخص أول مقالتين أو ثلاث)
+export async function searchWeb(q, fetchImpl = fetch) {
+  if (!q || !q.trim()) return [];
+  const H = { "user-agent": "Medixa-Assistant/1.0", accept: "application/json" };
+  const get = (u, ms = 5000) => Promise.race([fetchImpl(u, { headers: H }), new Promise((_, bad) => setTimeout(() => bad(new Error("timeout")), ms))]);
+  const r = await get("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3&srsearch=" + encodeURIComponent(q));
+  if (!r.ok) return [];
+  const titles = (((await r.json()).query || {}).search || []).map((x) => x.title).slice(0, 3);
+  if (!titles.length) return [];
+  const e = await get("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1200&format=json&titles=" + encodeURIComponent(titles.join("|")));
+  if (!e.ok) return [];
+  const pages = Object.values(((await e.json()).query || {}).pages || {});
+  return titles.map((t) => pages.find((p) => p.title === t)).filter((p) => p && p.extract).map((p) => ({ title: p.title, text: clip(p.extract.replace(/\s+/g, " "), 1200) }));
+}
+
 export async function runAgent(c) {
   c.quizShown = c.quizShown || {};
   c.sheetShown = c.sheetShown || {};
@@ -310,7 +336,8 @@ export async function runAgent(c) {
           return r;
         }));
         if (c.reg.size) c.emit({ sources: c.reg.cards() });
-        todo.forEach((t, k) => msgs.push({ role: "tool", tool_call_id: t.id, content: clip(outs[k].out, 12000) }));
+        // Groq المجاني: 8 آلاف كلمة في الدقيقة لكل الطلبات، فنتائج الأدوات أقصر عنده
+        todo.forEach((t, k) => msgs.push({ role: "tool", tool_call_id: t.id, content: clip(outs[k].out, p.name === "groq" ? 4000 : 12000) }));
       }
       throw new Error("too_many_steps");
     } catch (e) {

@@ -48,6 +48,7 @@ export const SHEET_PROMPT = [
 ].join("\n");
 
 // يقول بوضوح إن المحاضرات لا تغطي السؤال بدل أن يخترع (فكرة الرفض عند ضعف الدليل من Typed Agentic RAG في awesome-llm-apps)
+export const TOOL_INTENT = /اختبر|امتحن[ي]|كويز|quiz|test me|بطاق|flash ?card|ورق[ةه]|sheet|لخ[ّ]?ص|ملخص|summar|خط[ةه]|plan|جدول مذاكرة|أخطائ|اخطائ|ضعف|mistake|weak|الأساتذة|الاساتذة|الدكتور|السنوات السابقة|past|محاضرات(ي| الكورس| المادة)|list|اقرأ|read|صفح[ةه] ?\d|page ?\d|كل(ها| المحاضرة)|whole lecture/i;
 export const WEAK_NOTE = "تنبيه: البحث لم يجد في المحاضرات المرفوعة مقطعاً وثيق الصلة بهذا السؤال (حتى بعد إعادة البحث بكلمات أخرى). إن لم تجب المقتطفات عن السؤال حرفياً فابدأ جوابك بهذه الجملة بالضبط: «لم أجد هذا في محاضراتك المرفوعة.» ثم إن كنت متأكداً أضف شرحاً قصيراً يبدأ بـ «معلومة عامة (ليست من ملفاتك):» ولا تضع بعده أي رقم مصدر.";
 const VISION_NOTE = "أرفق الطالب صورة (صفحة محاضرة أو سؤال امتحان أو شكل أو جدول). اقرأ ما فيها بدقة: النص والجداول والأشكال والأسهم والتسميات. إن كانت سؤال اختيار من متعدد فاذكر الجواب الصحيح وسببه باختصار. لا تخترع ما لا يظهر في الصورة، وإن كانت غير واضحة فقل ذلك واطلب صورة أوضح.";
 const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
@@ -72,7 +73,7 @@ export function systemPrompt(mode, o) {
     base.push("لديك «سياق المحاضرة». اعتمد عليه أولاً. إن لم يكن الجواب فيه فقل «لا أعرف — هذا ليس في ملخص المحاضرة.» ثم معلومة عامة موسومة بـ «معلومة عامة:» إن كنت متأكداً.");
   } else if (mode === "ask" && o.agent) {
     base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وفي أسئلة الأساتذة السابقة وحدها (search_past_questions) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz، وstyle: past ليكون على نمط أسئلة الأساتذة) وتكتب ورقة مذاكرة كاملة تظهر له مباشرة (make_study_sheet) وتبني خطة تعلّم لمادة كاملة حتى الامتحان (make_study_plan).",
-      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. «خطة» أو «كيف أذاكر المادة» أو «علّمني المادة من الصفر» ← make_study_plan ثم اكتب الخطة جدولاً (| اليوم | المحاضرات | المهمة |) يغطي كل محاضرات المادة، لا أسئلة الأساتذة وحدها. «راجع أخطائي» أو «ما نقاط ضعفي» ← review_mistakes. إن قالت نتيجة البحث «weak match» ولم تجب المقتطفات فقل بوضوح «لم أجد هذا في محاضراتك المرفوعة.». استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
+      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل. «لخّص» أو «ورقة مذاكرة» أو «اشرح المحاضرة كلها» ← make_study_sheet. «اختبرني» أو «بطاقات» ← make_quiz، و«مثل أسئلة الدكتور» أو «للامتحان» ← style: past. «ماذا يسأل الدكتور عادة» ← search_past_questions. «خطة» أو «كيف أذاكر المادة» أو «علّمني المادة من الصفر» ← make_study_plan ثم اكتب الخطة جدولاً (| اليوم | المحاضرات | المهمة |) يغطي كل محاضرات المادة، لا أسئلة الأساتذة وحدها. «راجع أخطائي» أو «ما نقاط ضعفي» ← review_mistakes. إن قالت نتيجة البحث «weak match» ولم تجب المقتطفات فقل بوضوح «لم أجد هذا في محاضراتك المرفوعة.» ثم إن كان سؤالاً طبياً عاماً فابحث في search_web (ويكيبيديا) وأجب منه مع ذكر ذلك. استدعِ الأدوات المستقلة معاً في خطوة واحدة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
       "اذكر المصدر بعد كل معلومة من الملفات هكذا: (م2، ص 5)، فقط بأرقام [مN] التي ظهرت لك. لا تخترع محاضرة أو صفحة. ما ليس في الملفات اكتب قبله «معلومة عامة (ليست من ملفاتك):».",
       "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
   } else if (mode === "ask" && o.hasSources) {
@@ -115,7 +116,8 @@ export function aiText(out) {
 // مزوّدون بواجهة متوافقة مع OpenAI، كلها بخطط مجانية. المفاتيح أسرار في Cloudflare فقط.
 const PROVIDERS = {
   gemini: { key: "GEMINI_API_KEY", model: "GEMINI_MODEL", def: "gemini-flash-latest", lite: "GEMINI_LITE_MODEL", liteDef: "gemini-flash-lite-latest", url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions" },
-  groq: { key: "GROQ_API_KEY", model: "GROQ_MODEL", def: "openai/gpt-oss-120b", url: "https://api.groq.com/openai/v1/chat/completions" },
+  // Groq المجاني: gpt-oss-120b نحو 100 طلب في اليوم و8 آلاف كلمة في الدقيقة؛ عند 429 ننتقل إلى llama-3.3-70b-versatile
+  groq: { key: "GROQ_API_KEY", model: "GROQ_MODEL", def: "openai/gpt-oss-120b", lite: "GROQ_FALLBACK_MODEL", liteDef: "llama-3.3-70b-versatile", url: "https://api.groq.com/openai/v1/chat/completions" },
   openrouter: { key: "OPENROUTER_API_KEY", model: "OPENROUTER_MODEL", def: "deepseek/deepseek-chat-v3-0324:free", url: "https://openrouter.ai/api/v1/chat/completions" }
 };
 
@@ -131,7 +133,7 @@ export function providerChain(env) {
   return out;
 }
 
-// حدود الخطة المجانية: Gemini Flash نحو 20 طلباً في اليوم، وFlash-Lite نحو 500. عند 429 (انتهت الحصة) ننتقل إلى Lite
+// حدود الخطة المجانية: Gemini Flash نحو 20 طلباً في اليوم، وFlash-Lite نحو 500. عند 429 (انتهت الحصة) ننتقل إلى Lite (ومثله Groq)
 // بالمفتاح نفسه، ونتجنّب النموذج المنتهي بضع دقائق فلا يُضيّع كل سؤال محاولةً فاشلة.
 const COOL = new Map();
 const COOL_MS = 5 * 60 * 1000;
@@ -140,7 +142,7 @@ export function resetCooling() { COOL.clear(); }
 // نماذج Gemini 3: الحرارة الافتراضية 1.0 (أقل منها قد يدخلها في تكرار)، والتفكير يُحسب من حد الكلمات فنرفعه كي لا يُقطع الجواب
 export function bodyFor(p, model, messages, maxTokens, env, extra = {}) {
   const gem = /^gemini/.test(p.name);
-  return { model, messages, max_tokens: gem ? Math.max(maxTokens, 4096) : maxTokens, ...(gem ? {} : { temperature: 0.3 }), ...extraParams(p, env), ...extra };
+  return { model, messages, max_tokens: gem ? Math.max(maxTokens, 4096) : maxTokens, ...(gem ? {} : { temperature: 0.3 }), ...extraParams({ ...p, model }, env), ...extra };
 }
 export async function providerFetch(p, fetchImpl, messages, maxTokens, env, extra, signal) {
   const models = [p.model, p.lite].filter((m, i, a) => m && a.indexOf(m) === i);
@@ -622,7 +624,7 @@ export async function handleAssistant(req, env, opts = {}) {
     .filter((m) => m && (m.role === "user" || m.role === "assistant"))
     .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : []);
   // الوكيل (أدوات على المنصة) للسؤال العام مع البث؛ سؤال عن ملف مختار يبقى مباشراً وسريعاً
-  const agentOn = b.stream === true && mode === "ask" && !image && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
+  let agentOn = b.stream === true && mode === "ask" && !image && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
   const reg = makeRegistry();
   let courses = null;
 
@@ -643,6 +645,9 @@ export async function handleAssistant(req, env, opts = {}) {
         searchIt ? findSources(env, question, history, sem, user.role === "admin").catch(() => []) : []
       ]);
     }
+    // أسرع وأوفر: سؤال شرح عادي وجد له البحث مقاطع قوية ← جواب مباشر بطلب واحد يبدأ فوراً،
+    // والوكيل (طلبان أو أكثر) لما يحتاج أداة: اختبار، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة، أو بحث ضعيف
+    if (agentOn && found.length && !found.weak && !TOOL_INTENT.test(question)) agentOn = false;
     const parts = [systemPrompt(mode, { lang: b.lang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn })];
     if (mode === "ask") parts.push("بيانات المنصة:\n" + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));

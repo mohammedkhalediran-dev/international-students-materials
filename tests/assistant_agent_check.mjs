@@ -65,7 +65,7 @@ let ev = await ask(1, { question: "ما هو معقد الهجوم الغشائ�
 const steps = ev.filter((e) => e.step);
 ok(steps.map((s) => s.step.tool + ":" + s.step.state).join() === "search_lectures:run,search_lectures:done,read_lecture:run,read_lecture:done", "خطوات الوكيل تُبث للواجهة بالترتيب");
 ok(answer(ev) === "معقد الهجوم الغشائي يحلّ البكتيريا (م1، ص 2).", "كلام ما قبل الأداة يُمحى والجواب النهائي كاملاً");
-ok(sent.length === 3 && sent[0].body.tools.length === 8 && sent[0].body.tool_choice === "auto", "الأدوات الثماني تُرسل للنموذج");
+ok(sent.length === 3 && sent[0].body.tools.length === 9 && sent[0].body.tool_choice === "auto", "الأدوات التسع تُرسل للنموذج");
 const toolMsgs = sent[2].body.messages.filter((m) => m.role === "tool");
 ok(toolMsgs.length === 2 && /\[م1\] L1 · المناعة الطبية — lecture 5: Complement \(p\.2\)/.test(toolMsgs[0].content) && /\[p\.2\] The classical pathway/.test(toolMsgs[1].content) && !/\[p\.1\]/.test(toolMsgs[1].content), "نتائج البحث برقم المصدر ومرجع المحاضرة، والقراءة من الصفحة المطلوبة");
 const asst = sent[1].body.messages.find((m) => m.role === "assistant" && m.tool_calls);
@@ -112,8 +112,8 @@ delete env.GEMINI_API_KEY;
 
 // ---- الوكيل يفشل كله ← المسار البسيط (بث بلا أدوات)
 plan = [{ status: 500 }, { sse: [{ content: "بلا أدوات" }] }]; sent = [];
-ev = await ask(1, { question: "nephron?" });
-ok(answer(ev) === "بلا أدوات" && !sent[1].body.tools, "فشل الوكيل ← جواب عادي بدل الخطأ");
+ev = await ask(1, { question: "اقرأ لي عن nephron" });
+ok(answer(ev) === "بلا أدوات" && sent[0].body.tools && !sent[1].body.tools, "فشل الوكيل ← جواب عادي بدل الخطأ");
 
 // ---- AGENT=0 يوقفه، ومحاضرة مختارة تبقى بلا أدوات
 plan = [{ sse: [{ content: "x" }] }]; sent = [];
@@ -135,7 +135,7 @@ const AI = {
   }
 };
 plan = []; sent = [];
-ev = await ask(1, { question: "classical pathway" }, { DB, AI, DAILY_QUOTA_UNITS: "50" });
+ev = await ask(1, { question: "اقرأ عن classical pathway" }, { DB, AI, DAILY_QUOTA_UNITS: "50" });
 const toolRun = wcalls.filter((w) => /llama-3.3/.test(w.model));
 ok(answer(ev) === "جواب من Workers" && toolRun.length === 2 && toolRun[0].o.tools[0].name === "search_lectures", "Workers AI: نموذج الأدوات يبحث ثم يجيب");
 ok(!toolRun[1].o.messages.some((m) => m.role === "tool") && toolRun[1].o.messages.some((m) => /Tool result:/.test(m.content)), "نتائج الأدوات تصل Workers AI كرسالة نصية");
