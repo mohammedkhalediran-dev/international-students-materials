@@ -90,7 +90,7 @@
         setTimeout(function () { var q = document.querySelector(".ai-q .ai-opt"); if (q) q.click(); }, 300);
       }, 300);
       if (v === "side") setTimeout(function () { var a = document.querySelector(".ai-app"); if (!a.classList.contains("ai-wide")) document.querySelector(".ai-hist").click(); }, 300);
-      if (v === "tools") setTimeout(function () { document.querySelector(".ai-plus").click(); }, 300);
+      if (v === "tools") setTimeout(function () { document.querySelector(".ai-plus").click(); setTimeout(function () { var m = document.querySelector(".ai-menu"); if (m) m.scrollTop = m.scrollHeight; }, 100); }, 300);
     }
   </script>
 </body>

@@ -233,7 +233,8 @@
     down: "M7 13V4H4v9h3zM7 13l4 7c1.5 0 2.5-1 2-3l-1-3h6c1 0 2-1 1.7-2.2l-1.8-6.6C17.7 4.5 17 4 16.3 4H7",
     redo: "M20 12a8 8 0 11-2.3-5.7M20 4v5h-5",
     mistakes: "M12 3a9 9 0 100 18 9 9 0 000-18zM9 9l6 6M15 9l-6 6",
-    check: "M4 12l5 5L20 6"
+    check: "M4 12l5 5L20 6",
+    gauge: "M4 18a8 8 0 1116 0M12 18l4-5"
   };
   function ico(name) {
     var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
@@ -522,6 +523,7 @@
       menuItem("quiz", "اختبرني من المحاضرة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, lec);
       menuItem("cards", "بطاقات مراجعة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); }, lec);
       menuItem("sheet", "ورقة مذاكرة", lec ? "المصطلح والنطق والشرح وحيلة الحفظ" : "اختر محاضرة أولاً", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, lec);
+      menuItem("mistakes", "راجع أخطائي", "الأسئلة التي أخطأت فيها", reviewMistakes);
       if (opts.picker) {
         menuItem("plan", "خطة مذاكرة للمادة", "تغطي كل المحاضرات حتى الامتحان", function () {
           ask(current ? T("ابنِ لي خطة مذاكرة تغطي كل محاضرات مادة ") + current.course + T(" حتى الامتحان.") : T("ابنِ لي خطة مذاكرة تغطي كل محاضرات موادي حتى الامتحان."), "ask", { noFile: true });
@@ -531,8 +533,7 @@
         });
         menuItem("today", "ماذا أراجع اليوم؟", "", function () { ask(T("ماذا أراجع اليوم؟"), "ask", { noFile: true }); });
       }
-      menuItem("mistakes", "راجع أخطائي", "الأسئلة التي أخطأت فيها", reviewMistakes);
-      if (isAdmin()) menuItem("check", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
+      if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
     }
     function reviewMistakes() {
       if (busy) return;
@@ -694,7 +695,7 @@
           var d = el("details", "ai-ans"); var s = el("summary", "", T("أظهر الجواب")); d.appendChild(s);
           var p = el("p", "ai-p", it.a); p.dir = "auto"; d.appendChild(p); c.appendChild(d);
         } else {
-          var opts_ = el("div", "ai-opts"), why = el("p", "ai-why");
+          var opts_ = el("div", "ai-opts"), why = el("p", "ai-why"); why.dir = "auto";
           why.hidden = true;
           it.options.forEach(function (o, i) {
             var b = el("button", "ai-opt", o); b.type = "button"; b.dir = "auto";
