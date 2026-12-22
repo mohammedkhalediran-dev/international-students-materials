@@ -34,11 +34,23 @@
       else plain(parent, seg);
     });
   }
+  function cells(line) { return line.replace(/^\||\|$/g, "").split("|").map(function (c) { return c.trim(); }); }
   function render(box, text) {
     box.textContent = "";
-    var list = null;
+    var list = null, table = null;
     text.split("\n").forEach(function (raw) {
       var line = raw.trim();
+      /* جدول ماركداون: | a | b | ثم سطر |---|---| */
+      if (/^\|.*\|$/.test(line)) {
+        list = null;
+        if (/^\|[\s:|-]+\|$/.test(line)) return;
+        if (!table) { var wrap = el("div", "ai-table"); table = el("table"); wrap.appendChild(table); box.appendChild(wrap); table._head = true; }
+        var tr = el("tr");
+        cells(line).forEach(function (c) { var td = el(table._head ? "th" : "td"); td.dir = "auto"; inline(td, c); tr.appendChild(td); });
+        table.appendChild(tr); table._head = false;
+        return;
+      }
+      table = null;
       if (!line || /^-{3,}$/.test(line)) { list = null; return; }
       var li = /^(?:[*-]|\d+[.)])\s+(.*)$/.exec(line);
       if (li) {
@@ -100,6 +112,55 @@
     textCache[url].catch(function () { delete textCache[url]; });
     return textCache[url];
   }
+  /* صورة صفحة من ملف المحاضرة (للأشكال والجداول): pdf.js يرسمها ثم JPEG صغير */
+  var docCache = {};
+  function pdfDoc(url) {
+    if (!docCache[url]) {
+      docCache[url] = loadPdfJs().then(function (lib) { return lib.getDocument({ url: new URL(url, location.href).href, disableFontFace: true, isEvalSupported: false }).promise; });
+      docCache[url].catch(function () { delete docCache[url]; });
+    }
+    return docCache[url];
+  }
+  function pageImage(url, n) {
+    return pdfDoc(url).then(function (doc) {
+      if (n < 1 || n > doc.numPages) return null;
+      return doc.getPage(n).then(function (pg) {
+        var v1 = pg.getViewport({ scale: 1 }), scale = Math.min(2, MAX_SIDE / Math.max(v1.width, v1.height));
+        var vp = pg.getViewport({ scale: scale }), c = document.createElement("canvas");
+        c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        return pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise.then(function () { return c.toDataURL("image/jpeg", 0.75); });
+      });
+    });
+  }
+  /* يطلب الطالب شكلاً أو جدولاً في صفحة محددة: «ما الشكل في صفحة 4» */
+  var FIG = /(صور|شكل|جدول|مخطط|رسم|figure|fig\.?|table|diagram|image|chart|graph)/i;
+  function pageAsked(q) {
+    var m = /(?:صفحة|الصفحة|ص|page|p\.?)\s*(\d{1,3})/i.exec(String(q || ""));
+    return m && FIG.test(q) ? Number(m[1]) : 0;
+  }
+  /* صورة من الجهاز: تصغير إلى 1280 بكسل JPEG حتى تبقى صغيرة */
+  var MAX_SIDE = 1280;
+  function shrinkImage(file) {
+    return new Promise(function (ok, fail) {
+      var r = new FileReader();
+      r.onerror = function () { fail(new Error("read")); };
+      r.onload = function () {
+        var img = new Image();
+        img.onerror = function () { fail(new Error("img")); };
+        img.onload = function () {
+          var k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height)), c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+          var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          var q = 0.75, out = c.toDataURL("image/jpeg", q);
+          while (out.length > 1500000 && q > 0.4) { q -= 0.15; out = c.toDataURL("image/jpeg", q); }
+          ok(out);
+        };
+        img.src = r.result;
+      };
+      r.readAsDataURL(file);
+    });
+  }
+
   /* الصفحات الأقرب للسؤال أولاً حتى سقف الحجم؛ بلا تطابق (سؤال عربي عن ملف إنجليزي) تُرسل كل الصفحات مختصرة بالتساوي */
   var STOP = /^(the|and|for|with|what|which|from|that|this|are|how|why|ما|ماذا|هل|كيف|لماذا|في|من|على|عن|الى|إلى|هو|هي|اشرح|لي)$/i;
   function pickPages(pages, question, whole) {
@@ -184,6 +245,7 @@
     function act(label, fn) { var b = el("button", "btn btn-secondary btn-sm", T(label)); b.type = "button"; b.addEventListener("click", fn); actions.appendChild(b); return b; }
     var bQuiz = act("اختبرني من المحاضرة", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); });
     var bCards = act("بطاقات مراجعة", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); });
+    var bSheet = act("ورقة مذاكرة", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); });
     if (opts.picker) act("ماذا أراجع اليوم؟", function () { ask(T("ماذا أراجع اليوم؟"), "ask"); });
     card.appendChild(actions);
 
@@ -228,7 +290,27 @@
     var send = el("button", "btn btn-primary", T("إرسال"));
     send.type = "submit";
     var stop = el("button", "btn btn-secondary ai-stop", T("إيقاف")); stop.type = "button"; stop.hidden = true;
-    form.appendChild(label); form.appendChild(input); form.appendChild(send); form.appendChild(stop);
+    /* إرفاق صورة: سؤال امتحان أو شكل أو جدول من الكاميرا أو المعرض */
+    var picked = null;
+    var fileIn = el("input"); fileIn.type = "file"; fileIn.accept = "image/*"; fileIn.hidden = true;
+    var clip_ = el("button", "btn btn-secondary ai-attach", "📎"); clip_.type = "button";
+    clip_.title = T("أرفق صورة"); clip_.setAttribute("aria-label", T("أرفق صورة"));
+    var chip = el("div", "ai-pic"); chip.hidden = true;
+    function clearPic() { picked = null; chip.hidden = true; chip.textContent = ""; fileIn.value = ""; }
+    clip_.addEventListener("click", function () { if (!busy) fileIn.click(); });
+    fileIn.addEventListener("change", function () {
+      var f = fileIn.files && fileIn.files[0]; if (!f) return;
+      if (!/^image\//.test(f.type)) { clearPic(); return; }
+      shrinkImage(f).then(function (url) {
+        picked = url; chip.textContent = "";
+        var im = el("img"); im.src = url; im.alt = T("الصورة المرفقة"); chip.appendChild(im);
+        var x = el("button", "ai-pic-x", "✕"); x.type = "button"; x.setAttribute("aria-label", T("احذف الصورة"));
+        x.addEventListener("click", clearPic); chip.appendChild(x);
+        chip.hidden = false; input.focus();
+      }, function () { clearPic(); });
+    });
+    form.appendChild(label); form.appendChild(chip); form.appendChild(input); form.appendChild(fileIn);
+    var btnRow = el("div", "ai-row"); btnRow.appendChild(send); btnRow.appendChild(stop); btnRow.appendChild(clip_); form.appendChild(btnRow);
     var busy = false, ctl = null;
     stop.addEventListener("click", function () { if (ctl) ctl.abort(); });
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : send.click(); } });
@@ -236,7 +318,7 @@
     root.appendChild(card);
 
     function hasLecture() { return !!(current || opts.context); }
-    function sync() { bQuiz.disabled = bCards.disabled = !hasLecture(); }
+    function sync() { bQuiz.disabled = bCards.disabled = bSheet.disabled = !hasLecture(); }
     sync();
 
     function add(cls, text) {
@@ -326,6 +408,25 @@
       }
       box.appendChild(row);
     }
+    /* ورقة المذاكرة: تُعرض كاملة مع نسخ و«اختبرني عليها» */
+    function showSheet(box, text, src) {
+      box.textContent = "";
+      var name = src ? src.course + (src.number ? " — " + T("محاضرة") + " " + src.number : "") : "";
+      box.appendChild(el("p", "ai-sheet-h", T("ورقة مذاكرة") + (name ? ": " + name : "")));
+      var body = el("div", "ai-body"); box.appendChild(body); render(body, String(text || ""));
+      var row = el("div", "ai-tools");
+      var cp = el("button", "ai-chip", T("نسخ")); cp.type = "button";
+      cp.addEventListener("click", function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { cp.textContent = T("نُسخ ✓"); }, function () {});
+      });
+      row.appendChild(cp);
+      if (name) {
+        var qz = el("button", "ai-chip", T("اختبرني عليها")); qz.type = "button";
+        qz.addEventListener("click", function () { ask(T("اختبرني بخمسة أسئلة مثل أسئلة الدكتور على ") + name, "ask"); });
+        row.appendChild(qz);
+      }
+      box.appendChild(row);
+    }
     /* خطوات الوكيل: ما يفعله الآن (يبحث، يقرأ، يصنع اختباراً) */
     function stepLine(stepsBox, st) {
       var key = st.tool + "|" + (st.what || "");
@@ -341,6 +442,10 @@
 
     function finishJson(res, wait, mode, q) {
       if (res.ok && res.j.items) showItems(wait, mode, res.j.items);
+      else if (res.ok && res.j.answer && mode === "sheet") {
+        wait.classList.add("ai-sheet");
+        showSheet(wait, String(res.j.answer), current ? { course: current.course, number: current.number, title: current.title } : null);
+      }
       else if (res.ok && res.j.answer) {
         wait.textContent = "";
         var body = el("div", "ai-body"); wait.appendChild(body);
@@ -372,6 +477,11 @@
           var qb = el("div", "ai-msg ai-bot");
           log.insertBefore(qb, wait.nextSibling);
           showItems(qb, o.quiz.mode, o.quiz.items, o.quiz.file);
+        }
+        else if (o.sheet) {
+          var sb = el("div", "ai-msg ai-bot ai-sheet");
+          log.insertBefore(sb, wait.nextSibling);
+          showSheet(sb, o.sheet.text, o.sheet.source);
         }
         else if (typeof o.d === "string") { text += o.d; if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(paint); } }
         else if (o.reset) { text = ""; if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(paint); } }
@@ -406,16 +516,23 @@
 
     function setBusy(on) {
       busy = on; send.disabled = on; send.hidden = on; stop.hidden = !on;
-      bNew.disabled = past.disabled = on;
+      bNew.disabled = past.disabled = clip_.disabled = on;
     }
     function ask(q, mode) {
-      if (!q || busy) return;
-      add("ai-user").appendChild(document.createTextNode(q));
+      if (busy) return;
+      var img = mode === "ask" ? picked : null;
+      if (!q && !img) return;
+      if (!q) q = T("اشرح لي ما في هذه الصورة.");
+      var ub = add("ai-user"); ub.appendChild(document.createTextNode(q));
+      if (img) { var th = el("img", "ai-user-pic"); th.src = img; th.alt = T("الصورة المرفقة"); ub.appendChild(th); clearPic(); }
       setBusy(true);
       var wait = add("ai-bot", current ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
       ctl = window.AbortController ? new AbortController() : null;
       var pagesP = current ? pdfText(current.url).then(function (pg) { return pickPages(pg, q, mode !== "ask"); }, function () { return null; }) : Promise.resolve(null);
-      pagesP.then(function (pages) {
+      var pageNo = !img && current && mode === "ask" ? pageAsked(q) : 0;
+      var imgP = pageNo ? pageImage(current.url, pageNo).catch(function () { return null; }) : Promise.resolve(img);
+      Promise.all([pagesP, imgP]).then(function (got) {
+        var pages = got[0]; img = got[1];
         if (current && !pages) wait.textContent = T("تعذّرت قراءة الملف؛ سأجيب بلا نصه.");
         else if (current && !pages.length) wait.textContent = T("هذا الملف صور بلا نص قابل للقراءة؛ سأجيب بلا نصه.");
         else wait.textContent = T("جارٍ التفكير…");
@@ -428,7 +545,8 @@
             courseName: current ? current.course : opts.courseName,
             lectureTitle: current ? current.title : opts.lectureTitle,
             pages: pages || [], context: pages && pages.length ? "" : opts.context,
-            history: mode === "ask" ? history : []
+            history: mode === "ask" ? history : [],
+            image: img || undefined
           })
         });
       })
@@ -446,7 +564,7 @@
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       var q = input.value.trim();
-      if (!q) return;
+      if (!q && !picked) return;
       input.value = "";
       ask(q, "ask");
     });

@@ -1,6 +1,7 @@
 // functions/_lib/agent.js — «وكيل» المساعد الذكي: النموذج يقرّر خطوة بخطوة أي أداة يستعمل على المنصة، ثم يجيب.
 // الأدوات: search_lectures (بحث في نصوص كل المحاضرات مع ترتيب أدق)، read_lecture (قراءة صفحات محاضرة)،
-//          list_lectures (محاضرات كورس الطالب)، make_quiz (اختبار تفاعلي أو بطاقات من محاضرة يظهر للطالب مباشرة).
+//          list_lectures (محاضرات كورس الطالب)، make_quiz (اختبار تفاعلي أو بطاقات، وعلى نمط أسئلة الأساتذة)،
+//          search_past_questions (أسئلة السنوات السابقة فقط)، make_study_sheet (ورقة مذاكرة تظهر للطالب مباشرة).
 // كل خطوة تُبث للواجهة {step} حتى يرى الطالب ما يفعله الوكيل، والمصادر {sources} تتجمع وتُرقَّم [م1] [م2]…
 // يعمل مع أي مزوّد يدعم استدعاء الأدوات بصيغة OpenAI (Gemini، Groq، OpenRouter) ومع Workers AI (llama-3.3-70b).
 import { searchKb, rerank, readDoc, listDocs, docInfo, keywords, latinCount, SITE_COURSE, GUIDE_HREF } from "./kb.js";
@@ -16,11 +17,15 @@ export const AGENT_TOOLS = [
     { lecture: { type: "string", description: "Lecture ref like L2" }, from_page: { type: "integer" }, to_page: { type: "integer" } }, ["lecture"]),
   fn("list_lectures", "List the lectures available on Medixa for the student's courses (or one course), with their refs.",
     { course: { type: "string", description: "Optional course id" } }),
-  fn("make_quiz", "Create an interactive quiz (multiple-choice) or flashcards from one lecture and show it to the student directly. Use when the student asks to be tested, quizzed or wants review cards.",
-    { lecture: { type: "string", description: "Lecture ref like L2" }, kind: { type: "string", enum: ["quiz", "cards"] }, count: { type: "integer", description: "3 to 10" } }, ["lecture"])
+  fn("make_quiz", "Create an interactive quiz (multiple-choice) or flashcards from one lecture and show it to the student directly. Use when the student asks to be tested, quizzed or wants review cards. style 'past' writes NEW questions in the style and level of the professor's past exam questions for that course.",
+    { lecture: { type: "string", description: "Lecture ref like L2" }, kind: { type: "string", enum: ["quiz", "cards"] }, count: { type: "integer", description: "3 to 10" }, style: { type: "string", enum: ["normal", "past"] } }, ["lecture"]),
+  fn("search_past_questions", "Search only the professors' past exam questions (أسئلة السنوات السابقة) uploaded to Medixa. Use for 'what do they usually ask', exam preparation and question patterns.",
+    { query: { type: "string", description: "English keywords" }, course: { type: "string", description: "Optional course id" } }, ["query"]),
+  fn("make_study_sheet", "Write a complete study sheet for a lecture (or a page range) and show it to the student directly: each key English term as a heading, Arabic-letter pronunciation, a simple Arabic explanation and a memory trick, then high-yield points. Use for 'summarize', 'لخّص', 'ورقة مذاكرة', 'explain the whole lecture'.",
+    { lecture: { type: "string", description: "Lecture ref like L2" }, from_page: { type: "integer" }, to_page: { type: "integer" } }, ["lecture"])
 ];
 
-const LABELS = { search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً" };
+const LABELS = { search_lectures: "يبحث في المحاضرات", read_lecture: "يقرأ المحاضرة", list_lectures: "يعرض محاضرات كورسك", make_quiz: "يصنع اختباراً", search_past_questions: "يبحث في أسئلة الأساتذة السابقة", make_study_sheet: "يكتب ورقة مذاكرة" };
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 const cname = (id) => (COURSE_SEMESTERS[id] && COURSE_SEMESTERS[id].name) || id;
 
@@ -73,6 +78,34 @@ async function exec(name, args, c) {
     found = await rerank(env, words.filter((w) => /^[a-z]/.test(w)).join(" ") || q, found, 6);
     return { out: found.length ? formatResults(reg, found) : "No lecture text matched. Try other English keywords, or answer from general knowledge and say so.", info: found.length + " نتائج" };
   }
+  if (name === "search_past_questions") {
+    const q = clip(args.query, 300);
+    let words = keywords(q);
+    if (latinCount(words) < 1 && c.englishTerms) words = [...(await c.englishTerms(env, q)), ...words];
+    if (!words.length) return { out: "No usable keywords." };
+    const scope = okCourse(args.course) || c.courses;
+    let found = scope ? await searchKb(env, words, { courses: scope, limit: 14, utype: "exam" }) : [];
+    if (!found.length) found = await searchKb(env, words, { limit: 14, utype: "exam" });
+    found = await rerank(env, words.filter((w) => /^[a-z]/.test(w)).join(" ") || q, found, 6);
+    return { out: found.length ? "Past exam questions:\n" + formatResults(reg, found) : "No past exam questions matched (they may not be uploaded for this course). Say so plainly.", info: found.length + " نتائج" };
+  }
+  if (name === "make_study_sheet") {
+    const docId = reg.docOf(args.lecture);
+    if (!docId) return { out: "Unknown lecture ref. Find the lecture first with search_lectures or list_lectures." };
+    if (c.sheetShown[docId]) return { out: "Already shown to the student." };
+    const d = await docInfo(env, docId);
+    const from = Number.isInteger(args.from_page) && args.from_page > 0 ? args.from_page : null;
+    const to = Number.isInteger(args.to_page) && args.to_page >= (from || 1) ? args.to_page : null;
+    const r = d ? await readDoc(env, docId, from, to, 14000) : { text: "" };
+    if (!r.text) return { out: "This lecture has no readable text, so no study sheet can be made from it." };
+    const gen = await c.runChain(env, [{ role: "system", content: c.sheetPrompt + "\n\nنص ملف المحاضرة:\n" + r.text }, { role: "user", content: "اكتب ورقة المذاكرة لهذه المحاضرة كاملة" + (from ? " من الصفحة " + from + (to ? " إلى " + to : "") : "") + "." }], 3500, c.fetchImpl);
+    const text = String(gen.text || "").trim();
+    if (!text) return { out: "Study sheet generation failed; tell the student to try again." };
+    c.sheetShown[docId] = true;
+    const n = reg.add({ docId, courseId: d.course_id, number: d.number, title: d.title, page: from });
+    c.emit({ sheet: { text, source: reg.cards()[n - 1] } });
+    return { out: "Shown a full study sheet from [م" + n + "] to the student. Do not repeat it; reply with one or two short lines (what it covers, and offer a quiz on it).", info: (d.number ? "محاضرة " + d.number : clip(d.title, 40)) };
+  }
   if (name === "read_lecture") {
     const docId = reg.docOf(args.lecture);
     if (!docId) return { out: "Unknown lecture ref. Use a ref (L1, L2…) returned by search_lectures or list_lectures." };
@@ -91,7 +124,7 @@ async function exec(name, args, c) {
   if (name === "list_lectures") {
     const rows = (await listDocs(env, okCourse(args.course) || c.courses)).filter((r) => r.status === "indexed");
     if (!rows.length) return { out: "No indexed lectures yet for these courses." };
-    return { out: rows.map((r) => reg.ref(r.doc_id) + " · " + cname(r.course_id) + " (" + r.course_id + ")" + (Number.isInteger(r.number) ? " — lecture " + r.number : "") + (r.title ? ": " + clip(r.title, 90) : "")).join("\n"), info: rows.length + " محاضرة" };
+    return { out: rows.map((r) => reg.ref(r.doc_id) + " · " + cname(r.course_id) + " (" + r.course_id + ")" + (Number.isInteger(r.number) ? " — lecture " + r.number : "") + (r.title ? ": " + clip(r.title, 90) : "") + (r.utype === "exam" ? " [past exam questions]" : "")).join("\n"), info: rows.length + " ملفاً" };
   }
   if (name === "make_quiz") {
     const docId = reg.docOf(args.lecture);
@@ -102,14 +135,20 @@ async function exec(name, args, c) {
     const r = d ? await readDoc(env, docId, null, null, 12000) : { text: "" };
     if (!r.text) return { out: "This lecture has no readable text, so no quiz can be made from it." };
     const count = Math.min(10, Math.max(3, Number.isInteger(args.count) ? args.count : kind === "cards" ? 8 : 5));
-    const ask = kind === "cards" ? "اصنع " + count + " بطاقات مراجعة." : "اصنع " + count + " أسئلة اختيار من متعدد.";
-    const gen = await c.runChain(env, [{ role: "system", content: c.systemPrompt(kind, { hasPages: true }) + "\n\nنص ملف المحاضرة:\n" + r.text }, { role: "user", content: ask }], 3000, c.fetchImpl);
+    let ask = kind === "cards" ? "اصنع " + count + " بطاقات مراجعة." : "اصنع " + count + " أسئلة اختيار من متعدد.";
+    let past = "";
+    if (args.style === "past" && kind === "quiz") {
+      const exams = (await listDocs(env, [d.course_id], 6, "exam")).filter((x) => x.status === "indexed");
+      for (const x of exams) { if (past.length > 5000) break; past += (await readDoc(env, x.doc_id, null, null, 5000 - past.length)).text + "\n"; }
+      if (past.trim()) ask += " اكتب أسئلة جديدة (لا تنسخ) على نمط «أسئلة الأساتذة السابقة» أدناه ومستواها وطريقة صياغتها، ومحتواها من نص المحاضرة.";
+    }
+    const gen = await c.runChain(env, [{ role: "system", content: c.systemPrompt(kind, { hasPages: true }) + "\n\nنص ملف المحاضرة:\n" + r.text + (past.trim() ? "\n\nأسئلة الأساتذة السابقة لهذه المادة (للنمط فقط):\n" + past.slice(0, 5000) : "") }, { role: "user", content: ask }], 3000, c.fetchImpl);
     const items = c.parseItems(gen.text, kind);
     if (!items.length) return { out: "Quiz generation failed; tell the student to try again." };
     c.quizShown[docId + kind] = true;
     const n = reg.add({ docId, courseId: d.course_id, number: d.number, title: d.title, page: null });
     c.emit({ quiz: { mode: kind, items, file: docId.startsWith("u:") ? "api/file/" + docId.slice(2) : null, source: reg.cards()[n - 1] } });
-    return { out: "Shown " + items.length + (kind === "cards" ? " flashcards" : " interactive questions") + " to the student from [م" + n + "]. Do not repeat them; reply with one short encouraging line in the student's language.", info: items.length + (kind === "cards" ? " بطاقات" : " أسئلة") };
+    return { out: "Shown " + items.length + (kind === "cards" ? " flashcards" : " interactive questions") + (past.trim() ? " in the style of the professor's past questions" : "") + " to the student from [م" + n + "]. Do not repeat them; reply with one short encouraging line in the student's language.", info: items.length + (kind === "cards" ? " بطاقات" : " أسئلة") + (past.trim() ? " · نمط الأساتذة" : "") };
   }
   return { out: "Unknown tool." };
 }
@@ -195,9 +234,10 @@ export async function chatStep(p, c, msgs, tools, onDelta) {
 }
 
 /* ---------- الحلقة ---------- */
-// c: { env, messages, fetchImpl, emit, courses, englishTerms, runChain, systemPrompt, parseItems, aiText, extraParams, providerChain, reg }
+// c: { env, messages, fetchImpl, emit, courses, englishTerms, runChain, systemPrompt, sheetPrompt, parseItems, aiText, extraParams, providerChain, reg }
 export async function runAgent(c) {
   c.quizShown = c.quizShown || {};
+  c.sheetShown = c.sheetShown || {};
   let last = new Error("no_provider");
   for (const p of c.providerChain(c.env)) {
     let shown = false;
@@ -213,16 +253,18 @@ export async function runAgent(c) {
         if (streamed) { c.emit({ reset: 1 }); shown = false; } // كلام قبل الأداة لا يبقى في الجواب
         const todo = res.calls.slice(0, 3);
         msgs.push({ role: "assistant", ...(res.content ? { content: res.content } : {}), tool_calls: todo.map((t) => ({ id: t.id, type: "function", function: { name: t.name, arguments: JSON.stringify(t.args) } })) });
-        for (const t of todo) {
+        // الأدوات المستقلة تعمل معاً (أسرع)، والنتائج تعود للنموذج بترتيب طلبها
+        const outs = await Promise.all(todo.map(async (t) => {
           const label = LABELS[t.name] || t.name;
           const what = clip(t.args.query || t.args.lecture || t.args.course || "", 80);
           c.emit({ step: { tool: t.name, label, what, state: "run" } });
           let r;
           try { r = await exec(t.name, t.args, c); } catch (e) { r = { out: "Tool error: " + clip(e && e.message, 80) }; }
           c.emit({ step: { tool: t.name, label, what, state: "done", info: r.info || "" } });
-          if (c.reg.size) c.emit({ sources: c.reg.cards() });
-          msgs.push({ role: "tool", tool_call_id: t.id, content: clip(r.out, 12000) });
-        }
+          return r;
+        }));
+        if (c.reg.size) c.emit({ sources: c.reg.cards() });
+        todo.forEach((t, k) => msgs.push({ role: "tool", tool_call_id: t.id, content: clip(outs[k].out, 12000) }));
       }
       throw new Error("too_many_steps");
     } catch (e) {
