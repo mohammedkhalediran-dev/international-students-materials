@@ -7,7 +7,7 @@ import { handleMsg } from "../functions/_lib/msg.js";
 import { handleMsgx } from "../functions/_lib/msgx.js";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit", "0029_messenger", "0037_chat_polls"]) DB.applyLoose(f);
+for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit", "0029_messenger", "0037_chat_polls", "0038_msg_admin"]) DB.applyLoose(f);
 DB._db.exec("INSERT INTO rep_scopes(user_id,semester,set_at) VALUES(5,3,1)");
 const users = {}; // 1،2 كورس ثالث؛ 3 كورس ثانٍ؛ 4 مشرف؛ 5 ممثل الثالث
 for (const [id, role, sem, scope] of [[1, "student", 3], [2, "student", 3], [3, "student", 2], [4, "admin", 3], [5, "rep", 3, 3]]) {
@@ -226,10 +226,44 @@ ok((await un(1)).dm === 0 && (await un(3)).chat === 0 && (await un(3)).dm === 0 
 ok((await dm(2, "quiet", { peer: 1, on: true })).j.quiet && (await dm(2, "messages?peer=1")).j.quiet === true && (await dm(1, "messages?peer=2")).j.quiet === false, "الكتم لصاحبه وحده");
 await dm(2, "quiet", { peer: 1, on: false }); ok((await dm(2, "messages?peer=1")).j.quiet === false, "ويُلغى");
 
+// ===== تثبيت المحادثة وحذفها من عندي =====
+t += 7200000;
+const thr = async (u) => (await dm(u, "threads")).j.items;
+await dm(3, "send", { peer: 2, body: "من ثالث" }); await dm(1, "send", { peer: 2, body: "الأحدث" });
+ok((await thr(2))[0].peer.id === 1, "الأحدث أولاً");
+await dm(2, "pin", { peer: 3, on: true });
+let th = await thr(2); ok(th[0].peer.id === 3 && th[0].pin > 0 && (await dm(2, "messages?peer=3")).j.pinned === true, "المثبتة أعلى القائمة");
+ok((await thr(3))[0].pin === 0, "التثبيت لصاحبه وحده");
+ok((await dm(2, "pin", { peer: 2, on: true })).s === 400 && (await dm(9, "clear", { peer: 1 })).s === 401, "لا تثبيت لنفسي ولا بلا دخول");
+const before2 = (await dm(1, "messages?peer=2")).j.items.length;
+ok((await dm(2, "clear", { peer: 1 })).s === 200, "حذف المحادثة من عندي");
+ok(!(await thr(2)).some((x) => x.peer.id === 1) && (await dm(2, "messages?peer=1")).j.items.length === 0 && (await un(2)).dm === 1, "اختفت عندي ولا تُحسب في العدّاد");
+ok((await dm(2, "search?peer=1&q=" + encodeURIComponent("الأحدث"))).j.items.length === 0 && (await dm(2, "messages?peer=1&before=99999999")).j.items.length === 0, "ولا تظهر بالبحث ولا بالرسائل الأقدم");
+ok((await dm(1, "messages?peer=2")).j.items.length === before2 && (await thr(1)).some((x) => x.peer.id === 2), "وبقيت عند الطرف الآخر");
+await dm(1, "send", { peer: 2, body: "عدتُ" });
+th = (await thr(2)).find((x) => x.peer.id === 1); ok(th && th.unread === 1 && (await dm(2, "messages?peer=1")).j.items.length === 1, "تعود مع أول رسالة جديدة وبها وحدها");
+
+// ===== بلاغات الرسائل =====
+const reps = async (u, d = 0) => msg(u, "reports?done=" + d);
+ok((await reps(1)).s === 403 && (await reps(5)).s === 403 && (await reps(9)).s === 401, "البلاغات للمشرف وحده، لا الممثل");
+DB._db.exec("DELETE FROM chat_reports; DELETE FROM dm_reports");
+const bad = (await dm(1, "send", { peer: 2, body: "كلام مسيء" })).j.item, other = (await dm(1, "send", { peer: 2, body: "سرّ لا يخص المشرف" })).j.item, badR = (await chat(1, "send", { room, body: "إزعاج" })).j.item;
+await dm(2, "report", { message_id: bad.id, reason: "إساءة" }); await chat(2, "report", { message_id: badR.id, reason: "مزعج" }); await chat(5, "report", { message_id: badR.id, reason: "تكرار" });
+let rq2 = (await reps(4)).j; const itD = rq2.items.find((x) => x.kind === "dm"), itR = rq2.items.find((x) => x.kind === "room");
+ok(rq2.counts.open === 2 && itR.reports.length === 2 && itR.room === "s3" && itD.text === "كلام مسيء" && itD.sender.id === 1 && itD.reports[0].name === "اسم2", "رسالة واحدة لكل صف مع أسباب المبلّغين");
+ok(!JSON.stringify(rq2).includes("سرّ") && !JSON.stringify(rq2).includes("@m.t"), "لا بقية المحادثة ولا بريد");
+ok((await msg(4, "reports", { kind: "dm", id: other.id, act: "delete" })).s === 404 && (await msg(1, "reports", { kind: "dm", id: bad.id, act: "delete" })).s === 403, "لا يُحذف ما لم يُبلَّغ عنه، ولا يحذف الطالب");
+ok((await msg(4, "reports", { kind: "dm", id: bad.id, act: "delete" })).s === 200 && !(await dm(2, "messages?peer=1")).j.items.some((x) => x.id === bad.id) && (await dm(1, "messages?peer=2")).j.items.some((x) => x.id === other.id), "حُذفت المُبلَّغ عنها وحدها");
+await msg(4, "reports", { kind: "room", id: badR.id, act: "done" });
+rq2 = (await reps(4, 1)).j; ok(rq2.counts.open === 0 && rq2.counts.done === 2 && rq2.items.find((x) => x.kind === "dm").text === "كلام مسيء" && (await chat(2, "messages?room=" + room)).j.items.some((x) => x.id === badR.id), "المغلقة محفوظة، و«لا مخالفة» لا تحذف");
+await chat(4, "report", { message_id: badR.id, reason: "مرة أخرى" }); ok((await reps(4)).j.counts.open === 1, "بلاغ جديد يعيد فتحها");
+await msg(4, "reports", { kind: "room", id: badR.id, act: "delete" }); ok(!(await chat(2, "messages?room=" + room)).j.items.some((x) => x.id === badR.id) && DB._db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='message_delete'").get().n === 2, "الحذف يصل ويُسجَّل");
+
 // ===== قاعدة لم يُطبَّق عليها المخطط =====
 const D2 = createMockD1(); for (const f of ["0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit"]) D2.applyLoose(f);
 for (const id of [1, 2]) D2._db.prepare("INSERT INTO users(id,google_sub,email,name,role,active,created_at) VALUES(?,?,?,?,'student',1,1)").run(id, "g" + id, `s${id}@m.t`, "اسم" + id);
 env.DB = D2;
 ok((await dm(1, "send", { peer: 2, body: "أ" })).s === 201 && (await dm(2, "messages?peer=1")).j.items.length === 1, "الدردشة تعمل بلا الجداول الجديدة");
 ok((await msg(1, "unread")).s === 200 && (await dm(1, "messages?peer=2")).j.quiet === false, "والعدّاد لا يفشل");
+ok((await dm(2, "threads")).j.items[0].unread === 1 && (await msg(1, "unread")).j.dm === 0 && (await msg(2, "unread")).j.dm === 1, "والقائمة والعدد كما كانا");
 console.log("MESSENGER OK: " + n + " checks");

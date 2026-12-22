@@ -218,3 +218,9 @@ html[dir="rtl"] { --pf-x: -60px; }
 @media (min-width: 760px) and (max-width: 860px) { .pf:not([data-v=""]) { gap: var(--space-5); } .pf-pane { padding-inline: var(--space-5); } }
 @media (prefers-reduced-motion: reduce) { .pf-toast { transition: none; } }
 @media (forced-colors: active) { .pf-bar-t i, .pf-key span::before { forced-color-adjust: none; } }
+
+/* تغيير كلمة المرور (حسابات كلمة المرور فقط) */
+.pf-pass { margin-block: var(--space-5) var(--space-6); }
+.pf-pass h2 { color: var(--color-heading); font-size: var(--text-md); }
+.pf-show { display: inline-flex; align-items: center; gap: var(--space-2); justify-self: start; min-height: 44px; font-size: var(--text-sm); }
+.pf-show input { width: 20px; height: 20px; accent-color: var(--color-secondary); }

@@ -122,8 +122,8 @@ export async function audit(env, actor, target, action, detail, result, now = Da
 async function auditList(env, q) {
   const page = Math.max(1, parseInt(q.get("page"), 10) || 1), per = 30;
   try {
-    const total = (await env.DB.prepare("SELECT COUNT(*) AS c FROM audit_log WHERE action NOT IN ('user_login', 'user_logout')").first()).c;
-    const rows = (await env.DB.prepare("SELECT id, at, actor_id, actor_name, target_id, target_name, action, detail, result FROM audit_log WHERE action NOT IN ('user_login', 'user_logout') ORDER BY at DESC, id DESC LIMIT ? OFFSET ?").bind(per, (page - 1) * per).all()).results || [];
+    const total = (await env.DB.prepare("SELECT COUNT(*) AS c FROM audit_log WHERE action NOT IN ('user_login', 'user_logout', 'pw_change')").first()).c;
+    const rows = (await env.DB.prepare("SELECT id, at, actor_id, actor_name, target_id, target_name, action, detail, result FROM audit_log WHERE action NOT IN ('user_login', 'user_logout', 'pw_change') ORDER BY at DESC, id DESC LIMIT ? OFFSET ?").bind(per, (page - 1) * per).all()).results || [];
     return json({ ok: true, available: true, total, page, per, items: rows.map((r) => ({ ...r, detail: safeParse(r.detail) })) });
   } catch { return json({ ok: true, available: false, total: 0, page: 1, per, items: [] }); }
 }

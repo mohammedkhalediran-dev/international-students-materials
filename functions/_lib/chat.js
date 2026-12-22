@@ -9,6 +9,7 @@
 // الإشراف: rep وadmin يحذفان ويكتمان. الدردشة مفعّلة افتراضياً؛ CHAT_ENABLED=0 يغلقها (404).
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
+import { onReport } from "./msgreports.js";
 import { cleanPoll, pollLine, pollsFor, vote, closePoll, dropPoll, membersOf, mentionsIn, atLine } from "./chatpoll.js";
 import { bump, stopTyping, roomScope, claimMedia, purgeMessage, reactionsFor, pinFor, plain, headOf, forwardBody, norm, searchRows, split, MARK, FW, ATT, RE } from "./msgcore.js";
 
@@ -54,6 +55,15 @@ export const roomOk = async (env, user, roomId) => {
   return !!(await env.DB.prepare(q).bind(roomId, ...slugs).first());
 };
 const semOfRoom = async (env, roomId) => { const r = await env.DB.prepare("SELECT slug FROM chat_rooms WHERE id=?").bind(roomId).first(); return r ? Number(String(r.slug).slice(1)) : 0; };
+/* حذف رسالة غرفة للجميع (من chat/delete ومن بلاغات الرسائل). msg: {room_id, body} */
+export async function removeRoomMessage(env, id, msg, now) {
+  await env.DB.prepare("INSERT INTO chat_message_archive(message_id,body,reason,created_at) SELECT id,body,'delete',? FROM chat_messages WHERE id=?").bind(now, id).run();
+  await env.DB.prepare("UPDATE chat_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
+  const reported = await env.DB.prepare("SELECT 1 AS x FROM chat_reports WHERE message_id=? LIMIT 1").bind(id).first();
+  if (split(msg.body).poll) await dropPoll(env, id);
+  await purgeMessage(env, "room", id, roomScope(msg.room_id), msg.body, !!reported);
+  await bump(env, roomScope(msg.room_id));
+}
 /* عدد الأعضاء الآخرين (النشطين) الذين قرؤوا الرسالة m: 0 = ✓ ، 1+ = ✓✓ */
 const SEEN_SQL = "(SELECT COUNT(*) FROM chat_reads r JOIN users u ON u.id=r.user_id AND u.active=1 WHERE r.room_id=m.room_id AND r.user_id<>m.user_id AND r.last_read>=m.id)";
 const idOf = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
@@ -293,7 +303,9 @@ export async function handleChat(req, env, opts = {}) {
       if (!rm || !(await roomOk(env, user, rm.room_id))) return fail("forbidden", 403);
       const rc = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_reports WHERE reporter_id=? AND created_at>?").bind(user.id, now - 86400000).first();
       if (rc && rc.n >= 20) return fail("slow_down", 429);
+      const had = await env.DB.prepare("SELECT 1 AS x FROM chat_reports WHERE message_id=? AND reporter_id=?").bind(id, user.id).first();
       await env.DB.prepare("INSERT OR IGNORE INTO chat_reports(message_id,reporter_id,reason,created_at) VALUES(?,?,?,?)").bind(id, user.id, reason, now).run();
+      if (!had) await onReport(env, "room", id, opts);
       return json({ ok: true });
     }
     const id = idOf(b.message_id);
@@ -304,12 +316,7 @@ export async function handleChat(req, env, opts = {}) {
       if (!(await roomOk(env, user, msg.room_id))) return fail("forbidden", 403);
       if (msg.user_id === user.id) { if (!isMod && now - msg.created_at > 15 * 60 * 1000) return fail("forbidden", 403); }
       else if (!isMod || rankOf(await roleOf(env, msg.user_id)) >= rankOf(user.role)) return fail("forbidden", 403); // لا يحذف الممثل رسالة المشرف
-      await env.DB.prepare("INSERT INTO chat_message_archive(message_id,body,reason,created_at) SELECT id,body,'delete',? FROM chat_messages WHERE id=?").bind(now, id).run();
-      await env.DB.prepare("UPDATE chat_messages SET deleted_at=? WHERE id=?").bind(now, id).run();
-      const reported = await env.DB.prepare("SELECT 1 AS x FROM chat_reports WHERE message_id=? LIMIT 1").bind(id).first();
-      if (split(msg.body).poll) await dropPoll(env, id);
-      await purgeMessage(env, "room", id, roomScope(msg.room_id), msg.body, !!reported);
-      await bump(env, roomScope(msg.room_id));
+      await removeRoomMessage(env, id, msg, now);
       return json({ ok: true });
     }
     if (op === "mute") {

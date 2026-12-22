@@ -57,7 +57,7 @@
       var c = r.data.counts || {};
       $("cOpen").textContent = c.open ? "(" + NUM.format(c.open) + ")" : "";
       $("cDone").textContent = c.done ? "(" + NUM.format(c.done) + ")" : "";
-      $("navCount").textContent = NUM.format(c.open || 0);
+      openN.problems = c.open || 0; paintCounts();
       render();
     });
   }
@@ -155,6 +155,64 @@
   });
   $("catFilter").addEventListener("change", function () { state.cat = this.value; render(); });
 
+  /* ---------- الرسائل المُبلَّغ عنها (functions/_lib/msgreports.js) ---------- */
+  var openN = { problems: 0, messages: 0 }, mDone = "0";
+  var ROOM = { s1: "دردشة الكورس الأول", s2: "دردشة الكورس الثاني", s3: "دردشة الكورس الثالث" }, DONE = { done: "أُغلق بلا حذف", delete: "حُذفت الرسالة" };
+  function paintCounts() {
+    $("tProblems").textContent = openN.problems ? "(" + NUM.format(openN.problems) + ")" : "";
+    $("tMessages").textContent = openN.messages ? "(" + NUM.format(openN.messages) + ")" : "";
+    $("navCount").textContent = NUM.format(openN.problems + openN.messages);
+  }
+  function mSay(text, err) { var s = $("mState"); s.textContent = text || ""; s.hidden = !text; s.className = "state" + (err ? " error" : ""); }
+  function loadMsgs() {
+    if (!$("mList").children.length) mSay("جارٍ التحميل…");
+    return api("GET", "msg/reports?done=" + mDone).then(function (r) {
+      $("mList").textContent = "";
+      if (r.status !== 200) { mSay(errText(r), true); return; }
+      openN.messages = r.data.counts.open; paintCounts();
+      mSay(r.data.items.length ? "" : mDone === "1" ? "لا بلاغات هنا." : "لا رسائل مُبلَّغ عنها الآن.");
+      r.data.items.forEach(function (it) { $("mList").appendChild(msgCard(it)); });
+    });
+  }
+  function msgCard(it) {
+    var li = el("li", "rpa-item" + (it.done ? " is-done" : "")), top = el("div", "rpa-top"), who = el("div", "rpa-who"), tags = el("div", "rpa-tags"), s = it.sender;
+    who.appendChild(el("strong", "rpa-name", s.name));
+    if (s.muted) who.appendChild(el("span", "pill amber", "مكتوم حتى " + fmt(s.muted)));
+    tags.appendChild(el("span", "pill " + (it.kind === "dm" ? "purple" : "blue"), it.kind === "dm" ? "رسالة خاصة" : ROOM[it.room] || "دردشة"));
+    if (it.deleted) tags.appendChild(el("span", "pill red", "محذوفة")); else if (it.done) tags.appendChild(el("span", "pill green", DONE[it.done] || "تمت المعالجة"));
+    if (it.at) tags.appendChild(el("span", "subtle num", fmt(it.at)));
+    top.appendChild(who); top.appendChild(tags); li.appendChild(top);
+    var body = el("div", "rpa-body"); body.dir = "auto"; body.appendChild(el("span", null, it.text || "—"));
+    if (it.media) {
+      var m = el(it.voice ? "audio" : "img", "rpa-media"); if (it.voice) { m.controls = true; m.preload = "none"; } else { m.alt = "الصورة المُبلَّغ عنها"; m.loading = "lazy"; }
+      m.addEventListener("error", function () { m.remove(); }); m.src = "api/msgx/photo/" + it.media; body.appendChild(m);
+    }
+    li.appendChild(body);
+    var rs = el("ul", "rpa-why");
+    it.reports.forEach(function (r) { var x = el("li"); x.appendChild(el("strong", null, r.name)); x.appendChild(document.createTextNode(": " + r.reason + " ")); x.appendChild(el("span", "subtle num", fmt(r.at))); rs.appendChild(x); });
+    li.appendChild(rs);
+    var acts = el("div", "rpa-actions");
+    function act(b, name, said) { busy(b, true); api("POST", "msg/reports", { kind: it.kind, id: it.id, act: name }).then(function (r) { busy(b, false); if (r.status === 200) { toast(said); loadMsgs(); } else toast(errText(r), true); }); }
+    if (!it.done) {
+      if (!it.deleted && s.role !== "admin") { var d = btn("danger", "x", "حذف الرسالة"); d.addEventListener("click", function () { if (confirm("حذف هذه الرسالة عند الجميع؟")) act(d, "delete", "حُذفت الرسالة."); }); acts.appendChild(d); }
+      var k = btn("", "check", it.deleted ? "تمت المعالجة" : "لا مخالفة"); k.addEventListener("click", function () { act(k, "done", "أُغلق البلاغ."); }); acts.appendChild(k);
+    } else { var o = btn("", null, "إعادة فتح"); o.addEventListener("click", function () { act(o, "open", "أُعيد فتح البلاغ."); }); acts.appendChild(o); }
+    if (s.role && s.role !== "admin") {
+      var mu = btn("", null, s.muted ? "رفع الكتم" : "كتم المرسل يوماً");
+      mu.addEventListener("click", function () { busy(mu, true); api("POST", "chat/mute", { user_id: s.id, minutes: s.muted ? 0 : 1440 }).then(function (r) { busy(mu, false); if (r.status === 200) { toast(s.muted ? "رُفع الكتم." : "كُتم المرسل يوماً."); loadMsgs(); } else toast(errText(r), true); }); });
+      acts.appendChild(mu);
+    }
+    li.appendChild(acts); return li;
+  }
+  function tab(name) {
+    $("msgPanel").hidden = name !== "messages"; $("probPanel").hidden = name === "messages";
+    [].forEach.call(document.querySelectorAll("[data-tab]"), function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-tab") === name)); });
+  }
+  [].forEach.call(document.querySelectorAll("[data-tab]"), function (b) { b.addEventListener("click", function () { var n = b.getAttribute("data-tab"); history.replaceState(null, "", n === "messages" ? "#messages" : location.pathname); tab(n); }); });
+  [].forEach.call(document.querySelectorAll("[data-mdone]"), function (b) {
+    b.addEventListener("click", function () { mDone = b.getAttribute("data-mdone"); [].forEach.call(document.querySelectorAll("[data-mdone]"), function (x) { x.setAttribute("aria-pressed", String(x === b)); }); $("mList").textContent = ""; loadMsgs(); });
+  });
+
   /* ---------- البوابة: المشرف فقط ---------- */
   function gate(title, text, label, href) {
     $("view").hidden = true;
@@ -166,7 +224,7 @@
     if (r.status !== 200) return gate("تعذّر التحقق", errText(r), "إعادة المحاولة", "reports-admin.html");
     var u = r.data && r.data.user;
     if (!u || u.role !== "admin") return gate("هذه الصفحة للمشرفين فقط", "حسابك لا يملك صلاحية الإدارة.", "العودة إلى الموقع", "index.html");
-    $("view").hidden = false;
-    load();
+    $("view").hidden = false; tab(location.hash === "#messages" ? "messages" : "problems");
+    load(); loadMsgs();
   });
 })();

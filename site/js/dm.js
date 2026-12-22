@@ -6,14 +6,14 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = function (tag, cls, text) { return MS.el(tag, cls, text); };
   var t = function (s) { return window.I18N && I18N.t ? I18N.t(s) : s; };
-  var ERR = { muted: "أنت مكتوم مؤقتاً.", slow_down: "تمهّل قليلاً قبل الرسالة التالية.", unauthorized: "سجّل الدخول لاستعمال الرسائل الخاصة.", not_found: "هذا الحساب غير متاح.",
+  var ERR = { pin_limit: "يمكنك تثبيت 5 محادثات فقط.", muted: "أنت مكتوم مؤقتاً.", slow_down: "تمهّل قليلاً قبل الرسالة التالية.", unauthorized: "سجّل الدخول لاستعمال الرسائل الخاصة.", not_found: "هذا الحساب غير متاح.",
     cant_message: "لا يمكنك مراسلة هذا الحساب.", you_blocked: "حظرتَ هذا الحساب. ارفع الحظر أولاً." };
   var ROLE = { admin: "مشرف", rep: "ممثل الدفعة" };
   var SVGNS = "http://www.w3.org/2000/svg";
   var GAP = 300000;          // رسائل المرسل نفسه خلال 5 دقائق تُجمَّع
   var POLL_MS = 5000;
 
-  var me = null, peerId = null, peer = null, blocked = false, quiet = false;
+  var me = null, peerId = null, peer = null, blocked = false, quiet = false, topped = false;
   var list = [], last = 0, since = 0, peerRead = 0, myRead = 0, openRead = 0, dividerId = 0, tseq = 0, loaded = false;
   var live = null, typer = null, pinned = null, presence = {}, typingNow = "", hasOlder = false, loadingOlder = false, polling = 0, pollAgain = false;
   var threads = [], filterQ = "";
@@ -102,6 +102,7 @@
       var top = el("span", "dm-row-top");
       top.appendChild(el("strong", "", it.peer.name));
       if (ROLE[it.peer.role]) top.appendChild(el("em", "dm-role", ROLE[it.peer.role]));
+      if (it.quiet) { var qi = el("i", "dm-row-i"); qi.dataset.ico = "quiet"; qi.setAttribute("role", "img"); qi.setAttribute("aria-label", t("الإشعارات مكتومة")); top.appendChild(qi); }
       var tm = el("small", "dm-row-time", listTime(it.last.at)); top.appendChild(tm);
       tx.appendChild(top);
       var bot = el("span", "dm-row-bot");
@@ -110,8 +111,9 @@
       var snip = el("span", "dm-snip" + (it.unread ? " is-unread" : "")); snip.textContent = dr || it.last.body;
       bot.appendChild(snip);
       if (it.unread) bot.appendChild(el("span", "dm-badge", badgeOf(it.unread)));
+      if (it.pin) { var pi = el("i", "dm-row-i is-pin"); pi.dataset.ico = "pin"; pi.setAttribute("role", "img"); pi.setAttribute("aria-label", t("مثبتة")); bot.appendChild(pi); }
       tx.appendChild(bot);
-      row.appendChild(tx);
+      row.appendChild(tx); rowMenu(row, it);
       row.addEventListener("click", function (ev) { if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return; ev.preventDefault(); if (it.peer.id !== peerId) go(it.peer.id); else if (!wide.matches) setView("thread"); });
       box.appendChild(row);
     });
@@ -159,6 +161,7 @@
   function dkey() { return "p" + peerId; }
   function setMsg(v) { $("msg").value = v; grow(); }
   function clearMsg() { setMsg(""); MsgX.draft(dkey(), ""); }
+  function setTop(on) { topped = !!on; $("dmPin").textContent = topped ? "إلغاء تثبيت المحادثة" : "تثبيت المحادثة"; }
   function setQuiet(q) { quiet = !!q; $("dmQuiet").textContent = quiet ? "تفعيل الإشعارات" : "كتم الإشعارات"; $("dmTitle").classList.toggle("is-quiet", quiet); }
   function applyPeer(p, b) {
     peer = p; blocked = b;
@@ -218,7 +221,7 @@
       var prevPeerRead = peerRead;
       peerRead = Math.max(peerRead, j.peerRead || 0);
       if (first) { myRead = openRead = j.myRead || 0; } else myRead = Math.max(myRead, j.myRead || 0);
-      applyPeer(j.peer, j.blocked); setQuiet(j.quiet);
+      applyPeer(j.peer, j.blocked); setQuiet(j.quiet); setTop(j.pinned);
       var changed = false;
       (j.gone || []).forEach(function (id) { var n = list.length; list = list.filter(function (x) { return x.id !== id; }); if (list.length !== n) changed = true; });
       (j.edited || []).forEach(function (e) { list.forEach(function (x) { if (x.id === e.id && (x.body !== e.body || x.edited_at !== e.edited_at)) { x.body = e.body; x.edited_at = e.edited_at; changed = true; } }); });
@@ -512,6 +515,39 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(fallback); else fallback();
   }
   function removeMsg(m) { list = list.filter(function (x) { return x !== m; }); render({}); updateDown(); }
+  /* قائمة صف المحادثة: زر أيمن أو ضغط مطوّل */
+  function rowMenu(row, it) {
+    var tm = null, sx = 0, sy = 0, held = false;
+    row.addEventListener("click", function (e) { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); } }); // رفع الإصبع بعد الضغط المطوّل ليس فتحاً
+    function open(x, y) {
+      var c = $("dmCtx"); c.textContent = "";
+      [[it.pin ? "إلغاء تثبيت المحادثة" : "تثبيت المحادثة", "pin", function () { setTopFor(it.peer.id, !it.pin); }],
+        [it.quiet ? "تفعيل الإشعارات" : "كتم الإشعارات", "quiet", function () { setQuietFor(it.peer.id, !it.quiet); }],
+        ["حذف المحادثة", "delete", function () { clearChat(it.peer.id); }]].forEach(function (o) {
+        var b = el("button", "dm-ctx-item" + (o[1] === "delete" ? " is-danger" : ""), o[0]); b.type = "button"; b.setAttribute("role", "menuitem"); b.dataset.ico = o[1];
+        b.addEventListener("click", function () { closeCtx(); o[2](); }); c.appendChild(b);
+      });
+      showCtx(c, x, y);
+    }
+    row.draggable = false;
+    row.addEventListener("contextmenu", function (e) { e.preventDefault(); if (Date.now() - ctxAt > 500) open(e.clientX, e.clientY); });
+    row.addEventListener("touchstart", function (e) { var p = e.touches[0]; sx = p.clientX; sy = p.clientY; held = false; clearTimeout(tm); tm = setTimeout(function () { held = true; open(sx, sy); }, 450); }, { passive: true });
+    row.addEventListener("touchmove", function (e) { var p = e.touches[0]; if (Math.abs(p.clientX - sx) > 8 || Math.abs(p.clientY - sy) > 8) clearTimeout(tm); }, { passive: true });
+    ["touchend", "touchcancel"].forEach(function (n) { row.addEventListener(n, function () { clearTimeout(tm); }, { passive: true }); });
+  }
+  function setTopFor(pid, on) { api("POST", "pin", { peer: pid, on: on }).then(function (r) { if (r.status !== 200) { fail(r); return; } if (pid === peerId) setTop(on); loadList(); }); }
+  function setQuietFor(pid, on) {
+    api("POST", "quiet", { peer: pid, on: on }).then(function (r) { if (r.status !== 200) { fail(r); return; } if (pid === peerId) setQuiet(on); loadList(); MS.toast(t(on ? "لن تصلك إشعارات من هذه المحادثة." : "ستصلك إشعارات هذه المحادثة.")); });
+  }
+  function clearChat(pid) {
+    if (!window.confirm(t("تُحذف المحادثة من عندك وحدك، وتبقى عند الطرف الآخر. هل تتابع؟"))) return;
+    api("POST", "clear", { peer: pid }).then(function (r) {
+      if (r.status !== 200) { fail(r); return; }
+      MsgX.draft("p" + pid, ""); threads = threads.filter(function (x) { return x.peer.id !== pid; });
+      if (pid === peerId) { $("msg").value = ""; history.replaceState({}, "", "dm.html"); route(); } else renderThreads();
+      loadList(); MS.toast(t("حُذفت المحادثة من عندك."));
+    });
+  }
   function openCtx(m, mine, x, y) {
     var c = $("dmCtx"); c.textContent = "";
     var ICO = { "رد": "reply", "نسخ": "copy", "تعديل": "edit", "إعادة توجيه": "forward", "تثبيت": "pin", "إلغاء التثبيت": "pin", "إعادة المحاولة": "retry", "حذف": "delete", "إبلاغ": "report" };
@@ -534,7 +570,9 @@
         if (why) api("POST", "report", { message_id: m.id, reason: why }).then(function (r) { r.status === 200 ? note("تم إرسال البلاغ.") : fail(r); });
       });
     }
-    i18n(c);
+    showCtx(c, x, y);
+  }
+  function showCtx(c, x, y) {
     c.hidden = false;
     var w = c.offsetWidth, h = c.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
     c.style.left = Math.max(8, Math.min(x, vw - w - 8)) + "px";
@@ -577,8 +615,10 @@
     });
   });
   $("dmQuiet").addEventListener("click", function () {
-    closeMenu(); var pid = peerId, on = !quiet; if (!pid) return;
-    api("POST", "quiet", { peer: pid, on: on }).then(function (r) { if (r.status !== 200) { fail(r); return; } if (pid === peerId) setQuiet(on); MS.toast(t(on ? "لن تصلك إشعارات من هذه المحادثة." : "ستصلك إشعارات هذه المحادثة.")); });
+    closeMenu(); if (peerId) setQuietFor(peerId, !quiet);
+  });
+  $("dmPin").addEventListener("click", function () { closeMenu(); if (peerId) setTopFor(peerId, !topped); });
+  $("dmClear").addEventListener("click", function () { closeMenu(); if (peerId) clearChat(peerId);
   });
   $("dmBack").addEventListener("click", function () { if (peerId) { history.pushState({}, "", "dm.html"); route(); } });
   window.addEventListener("popstate", route);
