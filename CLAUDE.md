@@ -395,3 +395,14 @@
 - ملء الشاشة: داخل محادثة خاصة (≤900px) ودردشة الكورس (≤640px) يختفي رأس الموقع ويبقى رأس المحادثة وحده؛ زر الرجوع فيه.
 - المعاينة بلا خادم: صفحات dev-dm.html وdev-chat.html ببيانات وهمية كانت على فرع preview/chat-harness فقط (لا تُدمج). جُرّبت بمتصفح على 500px (فاتح وداكن) و1180px.
 - الإصدار: chat/dm/i18n ?v=tg30 وV = "medixa-tg123" (بعد دمج المساعد ai122). فحوص: msg_edit_reply_check (21) وcss_comment_check ضمن npm test.
+- (2026-12-22، بطلب محمد: «اريد ان يكون المساعد خارق»، مجاني فقط) الصور (📎 وصورة الصفحة تلقائياً، Gemini/Groq-vision/llama-4-scout)، kb_meta migrations/0028 وأداة search_past_questions وmake_quiz style:past، make_study_sheet ووضع sheet، أدوات متوازية، جداول في الواجهة. ASSISTANT.md «الخارق (ai125)». ai-chat.js وai-modal.css وi18n.js ?v=ai125، وV = "medixa-ai125". فحص tests/assistant_super_check.mjs. لا مفتاح مدفوع.
+
+
+## المراسلة الفورية والصور والتفاعلات (2026-12-22، بطلب محمد «كمل التطوير»)
+- فوق chat.html وdm.html (لا صفحة ثالثة): وحدة مشتركة site/js/msgx.js + css/msgx.css. التحديث الفوري، «يكتب الآن»، «متصل الآن/آخر ظهور» (من user_activity، في الخاص)، تفاعل واحد لكل شخص (8 رموز)، صور، ورسالة مثبتة واحدة (الغرفة: المشرف وممثل الكورس؛ الخاص: الطرفان).
+- الخادم: functions/_lib/msg.js: GET /api/msg/wait (انتظار حتى 20 ثانية على عدّادات msg_ver؛ قراءة صغيرة جداً) وPOST /api/msg/typing. functions/_lib/msgx.js: photo وreact وpin. المشترك msgcore.js: كل كتابة في chat.js/dm.js تستدعي bump. الاستعلام الدوري بقي احتياطاً أبطأ. المحظور لا يرى الكتابة ولا الحضور.
+- الصورة: تُصغَّر في المتصفح (1280px)، ≤500KB، 30 يومياً لكل طالب، 200MB للكل، تُخزَّن في D1، وسطرها [[img]]{json} يكتبه الخادم فقط. يراها أعضاء المحادثة وحدهم (المشرف فقط بعد بلاغ)، وتُحذف مع الرسالة إلا إن أُبلغ عنها. migrations/0029_messenger.sql (تلقائي).
+- الخاص صار يحمّل الرسائل الأقدم (messages?before=).
+- لم يُنفَّذ: الرسائل الصوتية، الملفات العامة، إعادة التوجيه. لم يُجرَّب على iPad حقيقي.
+- تنبيه دمج: في 2026-12-21 أسقط دمج أزرار الإيموجي من الصفحتين فتوقفت الدردشة؛ tests/page_ids_check.cjs يمنع ذلك.
+- الإصدار ?v=mx1 وV = "medixa-mx127". فحوص: tests/messenger_check.mjs (51، ضمن npm test)، وtests/messenger_browser.py dm|chat.
