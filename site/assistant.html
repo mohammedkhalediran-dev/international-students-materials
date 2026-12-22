@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>المساعد الذكي | Medixa</title>
+  <link rel="preload" href="fonts/ibm-plex-sans-arabic-400-arabic.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="css/fonts.css?v=fnt102">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="theme-color" content="#13294B">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Medixa">
+  <link rel="stylesheet" href="css/style.css?v=home128">
+  <link rel="stylesheet" href="css/ai-modal.css?v=ai128">
+  <script>
+    try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
+    try { var l = JSON.parse(localStorage.getItem("ms.lang")); if (l === "en" || l === "fa") { document.documentElement.lang = l; document.documentElement.dir = l === "en" ? "ltr" : "rtl"; } } catch (e) {}
+    try { if (!localStorage.getItem("ms.authed") && !localStorage.getItem("ms.guest")) location.replace("login.html?gate=1&next=" + encodeURIComponent((location.pathname.split("/").pop() || "index.html") + location.search + location.hash)); } catch (e) {}
+  </script>
+</head>
+<body class="ai-page">
+  <noscript>
+    <p class="load-error">هذا الموقع يحتاج إلى تفعيل JavaScript. <span lang="en" dir="ltr">Please enable JavaScript.</span></p>
+  </noscript>
+  <main id="aiRoot" aria-label="المساعد الذكي"></main>
+  <script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script>
+  <script src="api/uploads.js"></script>
+  <script src="js/i18n.js?v=ai128"></script>
+  <script src="js/app.js?v=daf130"></script><script src="js/auth.js?v=av110"></script>
+  <script src="js/ai-chat.js?v=ai128"></script>
+  <script src="js/assistant-page.js?v=ai128"></script>
+</body>
+</html>

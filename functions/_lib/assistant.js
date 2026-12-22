@@ -444,7 +444,9 @@ async function saveTurn(env, user, conv, isNew, question, answer, meta, now) {
   stmts.push(env.DB.prepare("INSERT INTO ai_messages(conv_id, user_id, role, content, meta, created_at) VALUES(?,?,?,?,?,?)").bind(conv, user.id, "assistant", clip(answer, 12000), meta ? JSON.stringify(meta).slice(0, 20000) : null, now + 1));
   await env.DB.batch(stmts);
   if (isNew) {
-    const old = (await env.DB.prepare("SELECT id FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT -1 OFFSET 50").bind(user.id).all()).results || [];
+    let old;
+    try { old = (await env.DB.prepare("SELECT id FROM ai_conversations WHERE user_id = ? ORDER BY pinned DESC, updated_at DESC LIMIT -1 OFFSET 50").bind(user.id).all()).results || []; }
+    catch { old = (await env.DB.prepare("SELECT id FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT -1 OFFSET 50").bind(user.id).all()).results || []; }
     for (const o of old) await env.DB.batch([env.DB.prepare("DELETE FROM ai_messages WHERE conv_id = ?").bind(o.id), env.DB.prepare("DELETE FROM ai_conversations WHERE id = ?").bind(o.id)]);
   }
   return conv;
@@ -452,10 +454,21 @@ async function saveTurn(env, user, conv, isNew, question, answer, meta, now) {
 async function handleConversations(p, req, env, user) {
   const m = /^\/api\/assistant\/conversations(?:\/([A-Za-z0-9-]{8,40}))?$/.exec(p);
   if (!m) return null;
+  const sameOrigin = () => { const o = req.headers.get("origin"); return !o || o === new URL(req.url).origin; };
   try {
     if (!m[1] && req.method === "GET") {
-      const rows = (await env.DB.prepare("SELECT id, title, updated_at FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 30").bind(user.id).all()).results || [];
-      return json({ ok: true, items: rows });
+      // القائمة: المثبّتة أولاً ثم الأحدث، مع أول سؤال وآخره للبحث والعرض. q يبحث في العناوين ونصوص الرسائل.
+      const q = clip(new URL(req.url).searchParams.get("q"), 80).trim();
+      const list = async (withPin) => {
+        const cols = "c.id, c.title, c.updated_at" + (withPin ? ", c.pinned" : ", 0 AS pinned");
+        const order = withPin ? "c.pinned DESC, c.updated_at DESC" : "c.updated_at DESC";
+        if (!q) return (await env.DB.prepare("SELECT " + cols + " FROM ai_conversations c WHERE c.user_id = ? ORDER BY " + order + " LIMIT 50").bind(user.id).all()).results || [];
+        const like = "%" + q.replace(/[%_\\]/g, (x) => "\\" + x) + "%";
+        return (await env.DB.prepare("SELECT " + cols + ", (SELECT substr(content, 1, 140) FROM ai_messages a WHERE a.conv_id = c.id AND a.user_id = c.user_id AND a.content LIKE ?2 ESCAPE '\\' ORDER BY a.id LIMIT 1) AS hit FROM ai_conversations c WHERE c.user_id = ?1 AND (c.title LIKE ?2 ESCAPE '\\' OR EXISTS (SELECT 1 FROM ai_messages a WHERE a.conv_id = c.id AND a.user_id = c.user_id AND a.content LIKE ?2 ESCAPE '\\')) ORDER BY " + order + " LIMIT 50").bind(user.id, like).all()).results || [];
+      };
+      let rows;
+      try { rows = await list(true); } catch { rows = await list(false); } // 0031 لم يُطبَّق بعد
+      return json({ ok: true, items: rows.map((r) => ({ id: r.id, title: r.title, updated_at: r.updated_at, pinned: !!r.pinned, hit: r.hit || null })) });
     }
     if (!m[1]) return fail("not_found", 404);
     const own = await env.DB.prepare("SELECT id, title FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id).first();
@@ -464,9 +477,18 @@ async function handleConversations(p, req, env, user) {
       const rows = (await env.DB.prepare("SELECT role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || [];
       return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { role: r.role, content: r.content, sources: meta && meta.sources || [] }; }) });
     }
+    if (req.method === "PATCH") { // إعادة التسمية والتثبيت
+      if (!sameOrigin()) return fail("forbidden", 403);
+      let b = null; try { b = await req.json(); } catch { /* فارغ */ }
+      b = b && typeof b === "object" ? b : {};
+      const title = typeof b.title === "string" ? b.title.replace(/\s+/g, " ").trim().slice(0, 80) : null;
+      if (title === "") return fail("bad_title", 400, "اكتب اسماً للمحادثة.");
+      if (title !== null) await env.DB.prepare("UPDATE ai_conversations SET title = ? WHERE id = ? AND user_id = ?").bind(title, m[1], user.id).run();
+      if (typeof b.pinned === "boolean") await env.DB.prepare("UPDATE ai_conversations SET pinned = ? WHERE id = ? AND user_id = ?").bind(b.pinned ? 1 : 0, m[1], user.id).run();
+      return json({ ok: true });
+    }
     if (req.method === "DELETE") {
-      const origin = req.headers.get("origin");
-      if (origin && origin !== new URL(req.url).origin) return fail("forbidden", 403);
+      if (!sameOrigin()) return fail("forbidden", 403);
       await env.DB.batch([env.DB.prepare("DELETE FROM ai_messages WHERE conv_id = ? AND user_id = ?").bind(m[1], user.id), env.DB.prepare("DELETE FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id)]);
       return json({ ok: true });
     }

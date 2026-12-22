@@ -424,3 +424,4 @@
 - تعديلات اللعبة كلها في tools/anatomy-lab/patches.json (دالة t، window.__mxLab، ألوان النموذج، الجولة خطوتان، الفتح على الرئيسية). نصوص الدروس وأسماء البنى إنجليزية عمداً؛ ما لا يوجد في ar.js يبقى إنجليزياً.
 - الرئيسية تتبع ms.theme؛ شاشة التدريب ليلية بترولية افتراضياً ولها إعدادها. «تابع من حيث توقفت» تظهر فقط لمن تدرّب فعلاً (تقدّم أو ms.labOpened).
 - الشريط السفلي على الهاتف (app.js): «دفتري» بدل «الكورسات» (بطلب محمد). الإصدار app.js ?v=daf130، ملفات المختبر ?v=lab130، وV = "medixa-lab130". فحص: tests/anatomy_lab_check.py.
+- (2026-12-22، المرحلة الخامسة: «يبدو مثل كلود عند فتحه … واجهة نظيفة أقل تعقيداً») site/assistant.html وjs/assistant-page.js، واجهة ai-chat.js الجديدة (قائمة محادثات ببحث وتسمية وتثبيت وحذف، زر + للأدوات)، PATCH وبحث q في /api/assistant/conversations، migrations/0031 (pinned). ai-chat.js وai-modal.css وi18n.js ?v=ai128، وV = "medixa-ai128". assistant.html في PAGES بـ scripts/gen-sw-shell.py.
