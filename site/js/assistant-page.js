@@ -25,9 +25,38 @@
   }
   var id = null;
   try { id = new URL(location.href).searchParams.get("c"); } catch (e) {}
+  if (reader()) return;
   AIChat.mount(root, {
     full: true, picker: true, home: "index.html",
     conversation: id && /^[A-Za-z0-9-]{8,40}$/.test(id) ? id : null,
     note: "يعرف موادك ويذكر المحاضرة والصفحة. قد يخطئ، فراجع الملف."
   });
+
+  /* داخل قارئ PDF (?in=reader، يفتحه js/studio-assistant.js في إطار): المحاضرة هي الملف المفتوح، والقارئ يعطينا
+     المستند المفتوح نفسه (بلا تنزيل ثانٍ)، ورقم الصفحة الظاهرة، وحفظ الأسئلة والبطاقات في أدوات الدراسة. */
+  function reader() {
+    var host = null;
+    try { if (window.parent !== window && new URL(location.href).searchParams.get("in") === "reader") host = window.parent.MedixaReaderAssistant; } catch (e) {}
+    if (!host) return false;
+    var base = document.createElement("base"); base.target = "_top"; document.head.appendChild(base); // الروابط تفتح في الصفحة كلها لا داخل الإطار
+    var url = host.file, doc = host.doc(), found = null;
+    if (doc) window.pdfjsLib = { getDocument: function () { return { promise: Promise.resolve(doc) }; } };
+    var same = function (f) {
+      try {
+        var u = f.url || (SITE.filesBase || "files/") + String(f.path).split("/").map(encodeURIComponent).join("/");
+        return decodeURIComponent(new URL(u, location.href).pathname) === decodeURIComponent(new URL(url, location.href).pathname);
+      } catch (e) { return false; }
+    };
+    if (url && typeof COURSES !== "undefined") COURSES.forEach(function (c) {
+      (c.lectures || []).forEach(function (l) { if (!found && (l.files || []).some(same)) found = { course: c.name, title: l.title || "" }; });
+      if (!found && (c.extras || []).some(same)) found = { course: c.name, title: host.title };
+    });
+    AIChat.mount(root, {
+      full: true, file: url || null, courseName: found ? found.course : "", lectureTitle: url ? (found && found.title) || host.title : "",
+      placeholder: url ? "اسأل عن هذا الملف…" : null,
+      note: url ? "يقرأ الملف ويجيب مع رقم الصفحة. قد يخطئ، فراجع الملف." : null,
+      page: url ? host.page : null, save: url ? host.save : null, back: host.back
+    });
+    return true;
+  }
 })();
