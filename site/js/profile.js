@@ -1,6 +1,6 @@
 /* js/profile.js — الملف الشخصي: بطاقة تعريفية على فكرة صورة أرسلها محمد (2026-12-22)، وتحتها الأقسام.
-   البطاقة: غلاف بصورة مبنى الجامعة، والصورة والاسم واسم المستخدم والصفة، ثم الانضمام وآخر معدل، ثم المعلومات الشخصية وزر التعديل.
-   كل قسم يفتح تفاصيله (#info، #username، #lectures، …) فيعمل زر الرجوع. الهاتف: شاشة واحدة في كل مرة. من 760px: القائمة بجانب التفاصيل.
+   البطاقة: غلاف بصورة مبنى الجامعة، والصورة والاسم واسم المستخدم والصفة، ثم المعلومات الشخصية وزر التعديل.
+   كل قسم يفتح تفاصيله (#info، #username، #grades، …) فيعمل زر الرجوع. الهاتف: شاشة واحدة في كل مرة. من 760px: القائمة بجانب التفاصيل.
    المصادر: auth/me، profile/public، profile/overview، profile/username، grades/me، exams، وبيانات الدراسة المتزامنة عبر MS.
    ما لا يصل من الخادم لا يُعرض. رقم الجواز لا يُحفظ في الموقع أصلاً. النصوص بثلاث لغات هنا عبر L(عربي، إنجليزي، فارسي). */
 (function () {
@@ -49,7 +49,6 @@
     var s = (MS.ALL_SEMESTERS || []).filter(function (x) { return x.id === id; })[0];
     return s ? (LANG === "en" ? s.nameEn : t(s.name)) : "";
   }
-  function courseName(c) { return LANG === "en" ? c.name : LANG === "fa" ? (c.nameFa || c.name) : (c.nameAr || c.name); }
   /* ---------- الحالة ---------- */
   var user = {}, pub = {}, grades = {}, ov = null, exam = null, uname = null;
   var root = $("pfRoot"), prof = function () { return grades.profile || {}; };
@@ -108,10 +107,6 @@
 
   /* ---------- أرقام مشتقة ---------- */
   function today() { var d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
-  function reading() { // المحاضرات المقروءة في مواد الكورس الحالي
-    var rows = COURSES.filter(function (c) { return c.lectures.length; }).map(function (c) { return { c: c, done: MS.progress.done(c), all: c.lectures.length }; });
-    return { rows: rows, done: rows.reduce(function (n, r) { return n + r.done; }, 0), all: rows.reduce(function (n, r) { return n + r.all; }, 0) };
-  }
   function terms() { // الكورس الأقدم رفعاً أولاً، كما في صفحة الدرجات
     var first = {}; (grades.batches || []).forEach(function (b) { if (!first[b.title] || b.at < first[b.title]) first[b.title] = b.at; });
     return (grades.terms || []).slice().sort(function (a, b) { return (first[a.title] || 0) - (first[b.title] || 0); });
@@ -161,13 +156,6 @@
     if (uname) who.appendChild(uname.username ? add(el("p", "pf-id-user"), handle()) : add(el("p", "pf-id-user"), link(L("اختر اسم المستخدم", "Choose a username", "نام کاربری را انتخاب کنید"), "#username", "pf-id-pick")));
     who.appendChild(add(el("p", "pf-id-role"), icon(role && user.role !== "rep" ? "shield" : "cap", 18), el("span", "", role || L("طالب", "Student", "دانشجو"))));
     add(c, add(cover, art, ph, who));
-
-    var two = el("div", "pf-two"), avg = terms().filter(function (x) { return x.complete; }).pop();
-    function tile(ic, k, v, href) { var a = el(href ? "a" : "div", "pf-tile"); if (href) a.href = href; two.appendChild(add(a, add(el("span", "pf-ic is-sq"), icon(ic, 24)), add(el("span", "pf-kv"), el("span", "pf-k", k), v))); }
-    if (ov && ov.account && ov.account.created) tile("calendar", L("الانضمام إلى المنصة", "Joined", "تاریخ عضویت"), bdi(date(ov.account.created, { day: "numeric", month: LANG === "en" ? "short" : "long", year: "numeric" }), "pf-v"));
-    if (gradesOk() && prof().complete) tile("chart", L("آخر معدل", "Latest average", "آخرین معدل"), avg ? bdi(String(avg.average), "pf-v is-num") : el("span", "pf-v is-none", L("لم تُرفع درجاتك بعد", "No grades yet", "هنوز نمره‌ای ثبت نشده")), "#grades");
-    if (two.childElementCount) c.appendChild(two);
-
     var info = el("div", "pf-about"), dl = el("dl", "pf-fields"), sem = semName(MS.load("ms.sem", null)), student = !role || user.role === "rep" || !!prof().code;
     function field(ic, k, v, ltr) { if (v) dl.appendChild(add(el("div"), add(el("span", "pf-ic"), icon(ic, 22)), el("dt", "pf-k", k), add(el("dd", "pf-v"), bdi(v, "", ltr)))); }
     field("user", L("الاسم الكامل", "Full name", "نام کامل"), prof().fullName || user.name);
@@ -192,28 +180,17 @@
     if (href.charAt(0) === "#") a.dataset.v = href.slice(1);
     return a;
   }
-  function group(title, rows) {
-    rows = rows.filter(Boolean); if (!rows.length) return null;
-    var g = el("section", "pf-group"), ul = el("ul"); rows.forEach(function (r) { ul.appendChild(add(el("li"), r)); });
-    return add(g, el("h2", "pf-group-t", title), ul);
-  }
-  function list(open) { // open: القسم المفتوح بجانب القائمة على الشاشة العريضة؛ «المعلومات الشخصية» في البطاقة نفسها فلا تتكرر تحتها
-    var rd = reading(), avg = terms().filter(function (x) { return x.complete; }).pop(), m = ov && ov.mine, mk = ov && ov.mistakes, bad = gradesOk() && !prof().complete;
-    var f = document.createDocumentFragment();
-    add(f, group(L("حسابي", "My account", "حساب من"), [
+  /* أقسام قليلة بلا عناوين (اختصرها محمد 2026-12-22). open: القسم المفتوح بجانب القائمة على الشاشة العريضة؛ «المعلومات الشخصية» في البطاقة نفسها فلا تتكرر تحتها */
+  function list(open) {
+    var avg = terms().filter(function (x) { return x.complete; }).pop(), m = ov && ov.mine, bad = gradesOk() && !prof().complete, ul = el("ul", "pf-list");
+    [
       open && row(L("المعلومات الشخصية", "Personal information", "اطلاعات شخصی"), bad ? L("غير مكتملة", "Incomplete", "ناقص") : "", "#info", { tone: bad ? "warn" : "" }),
-      uname && row(L("اسم المستخدم", "Username", "نام کاربری"), uname.username ? handle("pf-row-v") : L("اختر اسمك", "Choose yours", "انتخاب کنید"), "#username", { tone: "link" }),
-      row(L("الدخول والأمان", "Sign-in and security", "ورود و امنیت"), "", "#security")
-    ]), group(L("دراستي", "My studies", "درس‌های من"), [
       exam && row(L("الامتحان القادم", "Next exam", "امتحان بعدی"), daysLeft(), "exams.html", { sub: exam.subject }),
-      rd.all && row(L("المحاضرات", "Lectures", "جلسه‌ها"), rd.done + L(" من ", " of ", " از ") + rd.all, "#lectures"),
-      ov && ov.activity && row(L("وقت الدراسة", "Study time", "زمان مطالعه"), week("study") ? span(week("study")) + L(" هذا الأسبوع", " this week", " در این هفته") : "", "#time"),
-      gradesOk() && prof().complete && row(L("الدرجات", "Grades", "نمرات"), avg ? L("المعدل ", "Average ", "معدل ") + avg.average : "", "#grades")
-    ]), group(L("أعمالي", "My work", "کارهای من"), [
-      row(L("ملفاتي ودفاتري", "Files and notebooks", "فایل‌ها و دفترها"), m ? String(m.files + m.notebooks) : "", "#work"),
-      row(L("المراجعة والتدريب", "Review and practice", "مرور و تمرین"), mk && mk.open ? count(mk.open, ["سؤال واحد", "سؤالان", "أسئلة", "سؤالاً"], ["question", "questions"], "پرسش") : "", "#review")
-    ]));
-    return f;
+      gradesOk() && prof().complete && row(L("الدرجات", "Grades", "نمرات"), avg ? L("المعدل ", "Average ", "معدل ") + avg.average : "", "#grades"),
+      row(L("ملفاتي ودفاتري", "Files and notebooks", "فایل‌ها و دفترها"), m && m.files + m.notebooks ? String(m.files + m.notebooks) : "", "#work"),
+      row(L("الدخول والأمان", "Sign-in and security", "ورود و امنیت"), "", "#security")
+    ].filter(Boolean).forEach(function (r) { ul.appendChild(add(el("li"), r)); });
+    ul.dataset.n = ul.children.length; return ul;
   }
 
   /* ---------- صفحات التفاصيل ---------- */
@@ -226,20 +203,6 @@
   function plain(rows) { var ul = el("ul", "pf-plain"); rows.filter(Boolean).forEach(function (r) { ul.appendChild(add(el("li"), row(r[0], r[1], r[3], { sub: r[2] }))); }); return ul; }
 
   var VIEWS = {
-    lectures: { title: L("المحاضرات", "Lectures", "جلسه‌ها"), draw: function (b) {
-      var rd = reading(), ul = el("ul", "pf-subs"), left = rd.all - rd.done;
-      if (!rd.all) return b.appendChild(el("p", "pf-note", L("لا محاضرات في كورسك بعد.", "No lectures in your semester yet.", "هنوز جلسه‌ای در ترم شما نیست.")));
-      b.appendChild(lead(L("قرأت " + rd.done + " من " + rd.all + " محاضرة", rd.done + " of " + rd.all + " lectures read", rd.done + " از " + rd.all + " جلسه خوانده شده"),
-        left ? L("بقي ", "Left: ", "باقی‌مانده: ") + count(left, ["محاضرة واحدة", "محاضرتان", "محاضرات", "محاضرة"], ["lecture", "lectures"], "جلسه") : L("أكملت كل محاضرات الكورس.", "You finished every lecture this semester.", "همه جلسه‌های ترم را خواندید.")));
-      function rank(r) { return !r.done ? 1 : r.done === r.all ? 2 : 0; } // ما بدأته، ثم ما لم تبدأه، ثم ما أكملته
-      rd.rows.sort(function (x, y) { return rank(x) - rank(y) || y.done / y.all - x.done / x.all || y.all - x.all; }).forEach(function (r) {
-        var a = el("a", "pf-sub"), bar = el("span", "pf-track"), i = el("i"), n = el("span", "pf-sub-n", r.done === r.all ? L("مكتملة", "Done", "کامل") : r.done + L(" من ", " of ", " از ") + r.all);
-        a.href = "course.html?id=" + encodeURIComponent(r.c.id); i.style.setProperty("--p", r.done / r.all);
-        if (r.done === r.all) n.classList.add("is-done");
-        ul.appendChild(add(el("li"), add(a, bdi(courseName(r.c), "pf-sub-name"), n, r.done && r.done < r.all ? add(bar, i) : null))); // الشريط لما هو قيد القراءة فقط
-      });
-      b.appendChild(ul);
-    } },
     time: { title: L("وقت الدراسة", "Study time", "زمان مطالعه"), draw: function (b) {
       var a = ov && ov.activity; if (!a) return b.appendChild(el("p", "pf-note", FAILED));
       b.appendChild(lead(span(a.study) + L(" دراسة", " of study", " مطالعه"), L("من أصل ", "Out of ", "از ") + span(a.site) + L(" على الموقع منذ انضمامك", " on the site since you joined", " در سایت از زمان عضویت")));
@@ -285,19 +248,8 @@
         m && [L("دفاتري", "My notebooks", "دفترهای من"), m.notebooks, "", "dafter.html"],
         ov && ov.pdf != null && [L("ملفات كتبت عليها", "Files you wrote on", "فایل‌هایی که رویشان نوشته‌اید"), ov.pdf, "", "dafter.html"],
         [L("مواد مفضّلة", "Favorite subjects", "درس‌های مورد علاقه"), MS.favs.all().length, "", "workspace.html?view=favorites"],
-        [L("محاضرات للمراجعة", "Lectures to review", "جلسه‌های مرور"), n, "", "workspace.html?view=favorites&tab=review"]
-      ]));
-    } },
-    review: { title: L("المراجعة والتدريب", "Review and practice", "مرور و تمرین"), draw: function (b) {
-      var ai = ov && ov.ai, mk = ov && ov.mistakes, an = ov && ov.anatomy, h = MS.load("ms.quizHistory", []), tasks = MS.load("ms.tasks", []);
-      h = Array.isArray(h) ? h : []; tasks = Array.isArray(tasks) ? tasks : [];
-      var right = h.reduce(function (s, x) { return s + (Number(x.correct) || 0); }, 0), all = h.reduce(function (s, x) { return s + (Number(x.total) || 0); }, 0);
-      b.appendChild(plain([
-        mk && [L("أسئلة أخطأت فيها", "Questions you missed", "پرسش‌های نادرست"), mk.open, mk.solved ? L("أتقنت منها ", "Mastered: ", "یادگرفته: ") + mk.solved : "", "assistant.html"],
-        [L("تدريبات بنك الأسئلة", "Question bank sessions", "تمرین‌های بانک سؤال"), h.length, all ? L("إجابات صحيحة ", "Correct: ", "پاسخ درست: ") + Math.round(right / all * 100) + "%" + L("، على هذا الجهاز", ", on this device", "، در این دستگاه") : "", "workspace.html?view=results"],
-        an && [L("أجزاء تدرّبت عليها في التشريح", "Anatomy parts practised", "بخش‌های تمرین‌شده آناتومی"), an.parts, "", "anatomy/"],
-        ai && [L("محادثات المساعد", "Assistant chats", "گفتگوهای دستیار"), ai.conversations, ai.questions ? count(ai.questions, ["سؤال واحد", "سؤالان", "أسئلة", "سؤالاً"], ["question", "questions"], "پرسش") : "", "assistant.html"],
-        [L("مهام لم تنتهِ", "Open tasks", "کارهای باز"), tasks.filter(function (x) { return x && !x.done; }).length, "", "workspace.html?view=planner"]
+        [L("محاضرات للمراجعة", "Lectures to review", "جلسه‌های مرور"), n, "", "workspace.html?view=favorites&tab=review"],
+        ov && ov.activity && [L("وقت الدراسة", "Study time", "زمان مطالعه"), week("study") ? span(week("study")) + L(" هذا الأسبوع", " this week", " در این هفته") : "", "", "#time"] // لا يظهر للطالب في صفحة أخرى
       ]));
     } },
     info: { title: L("المعلومات الشخصية", "Personal information", "اطلاعات شخصی"), draw: drawInfo },
@@ -359,7 +311,9 @@
     var mail = String(user.email || ""), m = null, cp = null;
     if (mail) { var at = mail.lastIndexOf("@"); m = bdi("", "", true); add(m, document.createTextNode(mail.slice(0, at)), el("wbr"), document.createTextNode(mail.slice(at))); }
     if (p.code && navigator.clipboard) { cp = btn(L("نسخ", "Copy", "کپی"), "pf-link", function () { navigator.clipboard.writeText(p.code).then(function () { say(L("نُسخ رمز الطالب.", "Student code copied.", "کد دانشجو کپی شد.")); }, function () { /* المتصفح منع النسخ */ }); }); cp.setAttribute("aria-label", L("نسخ رمز الطالب", "Copy student code", "کپی کد دانشجو")); }
+    var un = uname && link(uname.username ? L("تغيير", "Change", "تغییر") : L("اختيار", "Choose", "انتخاب"), "#username"); if (un) un.setAttribute("aria-label", uname.username ? L("تغيير اسم المستخدم", "Change username", "تغییر نام کاربری") : L("اختيار اسم المستخدم", "Choose a username", "انتخاب نام کاربری"));
     b.appendChild(facts([
+      un && [L("اسم المستخدم", "Username", "نام کاربری"), uname.username ? "@" + uname.username : L("لم تختره بعد", "Not chosen yet", "هنوز انتخاب نشده"), un, !!uname.username],
       m && [L("البريد الإلكتروني", "Email", "ایمیل"), m],
       user.name && user.name !== shownName() && [user.method === "password" ? L("اسم الحساب", "Account name", "نام حساب") : L("الاسم في Google", "Google name", "نام در Google"), user.name],
       [L("الكورس الدراسي", "Semester", "ترم تحصیلی"), sem || L("لم تختر كورسك بعد", "Not chosen yet", "هنوز انتخاب نشده"), link(L("تغيير", "Change", "تغییر"), "workspace.html?view=settings")],
@@ -426,7 +380,7 @@
   }
 
   /* ---------- الرسم والتنقل ---------- */
-  var wide = window.matchMedia("(min-width: 760px)"), danger = null, fromList = false, listY = 0;
+  var wide = window.matchMedia("(min-width: 760px)"), PARENT = { username: "info", time: "work" }, danger = null, fromList = false, listY = 0;
   function view() { var v = location.hash.slice(1); if (!VIEWS[v] || (v === "username" && !uname)) v = ""; return v; }
   function draw() {
     var v = view(), side = el("div", "pf-side"), pane = el("section", "pf-pane");
@@ -435,9 +389,9 @@
     var nav = el("nav", "pf-nav"); nav.setAttribute("aria-label", L("أقسام الملف الشخصي", "Profile sections", "بخش‌های پروفایل")); nav.appendChild(list(v));
     add(side, v ? null : idCard(), nav);
     if (v) {
-      var cur = side.querySelector('[data-v="' + v + '"]'); if (cur) cur.setAttribute("aria-current", "page");
-      var hd = el("header", "pf-pane-h"), h = el("h2", "", VIEWS[v].title), back = btn("", "pf-back", function () { if (fromList && !wide.matches) history.back(); else location.hash = ""; });
-      h.id = "pfPaneT"; h.tabIndex = -1; pane.setAttribute("aria-labelledby", h.id); back.innerHTML = CHEV; back.setAttribute("aria-label", L("رجوع إلى الملف الشخصي", "Back to profile", "بازگشت به پروفایل"));
+      var cur = side.querySelector('[data-v="' + (PARENT[v] || v) + '"]'); if (cur) cur.setAttribute("aria-current", "page");
+      var hd = el("header", "pf-pane-h"), h = el("h2", "", VIEWS[v].title), back = btn("", "pf-back", function () { if (fromList && !wide.matches) history.back(); else location.hash = PARENT[v] || ""; });
+      h.id = "pfPaneT"; h.tabIndex = -1; pane.setAttribute("aria-labelledby", h.id); back.innerHTML = CHEV; back.setAttribute("aria-label", L("رجوع", "Back", "بازگشت"));
       var body = el("div", "pf-pane-b"); add(pane, add(hd, back, h), body); VIEWS[v].draw(body);
     }
     root.replaceChildren(side, pane); root.hidden = false;
