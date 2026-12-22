@@ -518,6 +518,8 @@
     function buildMenu() {
       menu.textContent = "";
       var lec = hasLecture();
+      // المشرف: الفحص أول القائمة حتى يظهر بلا تمرير
+      if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
       menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
       menuItem("quiz", "اختبرني من المحاضرة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, lec);
@@ -533,7 +535,6 @@
         });
         menuItem("today", "ماذا أراجع اليوم؟", "", function () { ask(T("ماذا أراجع اليوم؟"), "ask", { noFile: true }); });
       }
-      if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
     }
     function reviewMistakes() {
       if (busy) return;
