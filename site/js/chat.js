@@ -762,7 +762,16 @@
     /* الكمبيوتر: Enter يرسل (Shift+Enter سطر جديد). اللمس: Enter سطر جديد والإرسال بالزر */
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !COARSE) { e.preventDefault(); if (this.value.trim() || pend) $("form").requestSubmit(); }
   });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { poll(); scheduleRead(); } else clearTimeout(pollTimer); });
+  /* زر «رسالة خاصة» في الرأس: عدد الرسائل الخاصة غير المقروءة */
+  function dmCount() {
+    fetch("api/dm/threads", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j) return;
+      var n = (j.items || []).reduce(function (s, t) { return s + (t.unread || 0); }, 0);
+      $("dmLinkN").hidden = !n; $("dmLinkN").textContent = n > 99 ? "99+" : n || "";
+    }).catch(function () {});
+  }
+  dmCount(); window.addEventListener("pageshow", function (e) { if (e.persisted) dmCount(); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { dmCount(); poll(); scheduleRead(); } else clearTimeout(pollTimer); });
   live = MsgX.live({
     target: function () { return room ? "room=" + room : ""; },
     onChange: function (first) { if (!first) poll(); },
