@@ -280,7 +280,7 @@ async function deleteAccount(req, user, env, now) {
   const id = user.id;
   const run = async (sql, ...args) => { try { await env.DB.prepare(sql).bind(...args).run(); } catch { /* الجدول غير موجود في قاعدة قديمة */ } };
   for (const t of ["sessions", "user_data", "password_credentials", "profiles", "user_avatars", "pdf_notes", "pdf_assets", "user_activity", "ai_quota",
-    "chat_mutes", "chat_reads", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads", "ai_messages", "ai_conversations", "msg_typing", "msg_reactions"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
+    "chat_mutes", "chat_reads", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads", "ai_messages", "ai_conversations", "ai_mistakes", "msg_typing", "msg_reactions"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
   await run("DELETE FROM msg_media_chunks WHERE owner_id = ?", id);
   await run("DELETE FROM msg_media WHERE owner_id = ?", id);
   await run("DELETE FROM msg_pins WHERE pinned_by = ?", id);
@@ -309,7 +309,7 @@ const WIPE = [
   ["dm_messages", "a_id"], ["dm_messages", "b_id"], ["dm_threads", "a_id"], ["dm_threads", "b_id"],
   ["dm_reads", "user_id"], ["dm_reads", "peer_id"], ["dm_blocks", "blocker_id"], ["dm_blocks", "blocked_id"],
   ["dm_reports", "reporter_id"], ["dm_reports", "sender_id"], ["anatomy_progress", "user_id"], ["rep_scopes", "user_id"], ["grade_attempts", "user_id"],
-  ["ai_messages", "user_id"], ["ai_conversations", "user_id"],
+  ["ai_messages", "user_id"], ["ai_conversations", "user_id"], ["ai_mistakes", "user_id"],
   ["msg_typing", "user_id"], ["msg_reactions", "user_id"], ["msg_pins", "pinned_by"], ["msg_media_chunks", "owner_id"], ["msg_media", "owner_id"]
 ];
 async function adminDeleteAccount(req, user, env, now) {

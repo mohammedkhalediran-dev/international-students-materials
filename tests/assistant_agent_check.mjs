@@ -65,7 +65,7 @@ let ev = await ask(1, { question: "ما هو معقد الهجوم الغشائ�
 const steps = ev.filter((e) => e.step);
 ok(steps.map((s) => s.step.tool + ":" + s.step.state).join() === "search_lectures:run,search_lectures:done,read_lecture:run,read_lecture:done", "خطوات الوكيل تُبث للواجهة بالترتيب");
 ok(answer(ev) === "معقد الهجوم الغشائي يحلّ البكتيريا (م1، ص 2).", "كلام ما قبل الأداة يُمحى والجواب النهائي كاملاً");
-ok(sent.length === 3 && sent[0].body.tools.length === 7 && sent[0].body.tool_choice === "auto", "الأدوات السبع تُرسل للنموذج");
+ok(sent.length === 3 && sent[0].body.tools.length === 8 && sent[0].body.tool_choice === "auto", "الأدوات الثماني تُرسل للنموذج");
 const toolMsgs = sent[2].body.messages.filter((m) => m.role === "tool");
 ok(toolMsgs.length === 2 && /\[م1\] L1 · المناعة الطبية — lecture 5: Complement \(p\.2\)/.test(toolMsgs[0].content) && /\[p\.2\] The classical pathway/.test(toolMsgs[1].content) && !/\[p\.1\]/.test(toolMsgs[1].content), "نتائج البحث برقم المصدر ومرجع المحاضرة، والقراءة من الصفحة المطلوبة");
 const asst = sent[1].body.messages.find((m) => m.role === "assistant" && m.tool_calls);
