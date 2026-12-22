@@ -190,8 +190,8 @@
   }
 
   /* ---------- أجزاء الرسالة ----------
-     سطور يكتبها الخادم في أول النص: [[re]] رد، [[fw]] إعادة توجيه، [[att]] مرفق، [[img]] صورة، [[voice]] صوت. ثم النص. */
-  var MARK = /^\[\[(re|fw|att|img|voice)\]\]/;
+     سطور يكتبها الخادم في أول النص: [[re]] رد، [[fw]] إعادة توجيه، [[att]] مرفق، [[img]] صورة، [[voice]] صوت، [[poll]] تصويت، [[at]] إشارة. ثم النص. */
+  var MARK = /^\[\[(re|fw|att|img|voice|poll|at)\]\]/;
   function parts(body) {
     var tx = String(body || ""), out = {}, m;
     while ((m = MARK.exec(tx))) {
@@ -199,10 +199,11 @@
       try { var o = JSON.parse(line); if (o && (m[1] !== "img" && m[1] !== "voice" || ID_OK.test(o.id))) out[m[1]] = o; } catch (e) { /* سطر تالف: يُتجاهل */ }
       tx = nl < 0 ? "" : tx.slice(nl + 1);
     }
+    if (out.poll && !Array.isArray(out.poll.o)) delete out.poll;
     out.text = tx;
     return out;
   }
-  function brief(p) { return String(p.text ? (p.voice ? "🎤 " : p.img ? "📷 " : "") + p.text : (p.att && p.att.title) || (p.voice ? "🎤 " + t("رسالة صوتية") : p.img ? "📷 " + t("صورة") : "")).replace(/\s+/g, " ").slice(0, 80); }
+  function brief(p) { return String(p.poll ? "📊 " + p.poll.q : p.text ? (p.voice ? "🎤 " : p.img ? "📷 " : "") + p.text : (p.att && p.att.title) || (p.voice ? "🎤 " + t("رسالة صوتية") : p.img ? "📷 " + t("صورة") : "")).replace(/\s+/g, " ").slice(0, 80); }
   function fwBox(f) {
     var b = el("p", "mx-fw"); b.appendChild(el("span", "", f.n ? "أُعيد توجيهها من" : "رسالة مُعاد توجيهها"));
     if (f.n) { b.appendChild(document.createTextNode(" ")); var n = document.createElement("bdi"); n.textContent = f.n; n.setAttribute("data-i18n-skip", ""); b.appendChild(n); }
@@ -421,5 +422,136 @@
   }
   function pin(kind, id, on) { return post("msgx/pin", { kind: kind, id: id, on: on }); }
 
-  window.MsgX = { IMG: IMG, VOICE: VOICE, live: live, typing: typing, typingText: typingText, lastSeenText: lastSeenText, rxRow: rxRow, rxBar: rxBar, same: same, parts: parts, brief: brief, fwBox: fwBox, voiceBox: voiceBox, recorder: recorder, uploadVoice: uploadVoice, stopVoice: stopVoice, forward: forward, finder: finder, photoBox: photoBox, choose: choose, onPaste: onPaste, compose: compose, upload: upload, pinBar: pinBar, pin: pin };
+  /* ---------- المسودة ---------- نص لم يُرسل لكل محادثة، على هذا الجهاز (ينتقل مع صاحبه عند تبديل الحساب: MINE في auth.js) */
+  var DRAFT = "medixa.msgdraft.v1";
+  function drafts() { try { return JSON.parse(localStorage.getItem(DRAFT)) || {}; } catch (e) { return {}; } }
+  function draft(key, text) {
+    var d = drafts(); if (text === undefined) return d[key] ? String(d[key].s || "") : "";
+    if (!text.trim()) { if (!d[key]) return ""; delete d[key]; } else d[key] = { s: text.slice(0, 1000), t: Date.now() };
+    Object.keys(d).sort(function (a, b) { return d[b].t - d[a].t; }).slice(30).forEach(function (k) { delete d[k]; });
+    try { localStorage.setItem(DRAFT, JSON.stringify(d)); } catch (e) { /* لا مساحة */ }
+    return text;
+  }
+
+  /* ---------- الإشارة «@» ---------- قائمة الأعضاء فوق حقل الكتابة. o: {input, form, load() ← وعد [{id,name,av}]} */
+  function mentions(o) {
+    var box = el("div", "mx-at"), people = null, busy = false, hits = [], at = 0, from = -1;
+    box.hidden = true; box.id = "mxAt"; box.setAttribute("role", "listbox"); box.setAttribute("aria-label", t("أعضاء الدردشة")); box.setAttribute("data-i18n-skip", ""); o.form.appendChild(box);
+    function need() { if (people || busy) return; busy = true; o.load().then(function (l) { busy = false; if (l) { people = l; update(); } }); }
+    function close() { box.hidden = true; hits = []; from = -1; o.input.removeAttribute("aria-activedescendant"); }
+    function mark() { Array.prototype.forEach.call(box.children, function (n, i) { n.setAttribute("aria-selected", String(i === at)); if (i === at) { n.scrollIntoView({ block: "nearest" }); o.input.setAttribute("aria-activedescendant", n.id); } }); }
+    function choose1(p) {
+      var x = o.input, end = x.selectionStart, ins = "@" + p.name + " ", s = from;
+      x.value = x.value.slice(0, s) + ins + x.value.slice(end).replace(/^ /, ""); x.selectionStart = x.selectionEnd = s + ins.length; close(); x.focus(); x.dispatchEvent(new Event("input"));
+    }
+    function update() {
+      var x = o.input, m = /(^|\s)@([^\s@]{0,20}(?: [^\s@]{1,20})?)$/.exec(x.value.slice(0, x.selectionStart));
+      if (!m || document.activeElement !== x) { close(); return; }
+      need(); if (!people) return;
+      var q = MS.norm(m[2]); from = x.selectionStart - m[2].length - 1;
+      hits = people.filter(function (p) { var n = MS.norm(p.name); return !q || n.indexOf(q) === 0 || n.indexOf(" " + q) > 0; }).slice(0, 20);
+      if (!hits.length) { close(); return; }
+      box.textContent = ""; at = 0;
+      hits.forEach(function (p, i) {
+        var b = el("button", "mx-at-b"); b.type = "button"; b.id = "mxAt" + i; b.tabIndex = -1; b.setAttribute("role", "option");
+        var av = el("span", "mx-sheet-av", (String(p.name).trim().charAt(0) || "?").toUpperCase()); av.setAttribute("aria-hidden", "true");
+        if (p.av) { var im = el("img"); im.alt = ""; im.loading = "lazy"; im.src = "api/avatar/" + p.id + "?v=" + p.av; im.addEventListener("load", function () { av.textContent = ""; av.appendChild(im); }); }
+        b.appendChild(av); b.appendChild(el("span", "", p.name));
+        b.addEventListener("mousedown", function (e) { e.preventDefault(); }); // يبقى المؤشر في الحقل
+        b.addEventListener("click", function () { choose1(p); });
+        box.appendChild(b);
+      });
+      box.hidden = false; mark();
+    }
+    o.input.addEventListener("input", update); o.input.addEventListener("click", update); o.input.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== o.input) close(); }, 150); });
+    o.input.addEventListener("keydown", function (e) {
+      if (box.hidden || e.isComposing) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") at = (at + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length;
+      else if (e.key === "Enter" || e.key === "Tab") choose1(hits[at]);
+      else if (e.key === "Escape") close();
+      else return;
+      e.preventDefault(); e.stopImmediatePropagation(); if (!box.hidden) mark();
+    });
+    return { // من كُتب اسمه فعلاً بعد @ : [[رقم، اسم]]
+      reset: function () { people = null; close(); },
+      find: function (text) { return text.indexOf("@") < 0 || !people ? [] : people.filter(function (p) { return text.indexOf("@" + p.name) >= 0; }).slice(0, 5).map(function (p) { return [p.id, p.name]; }); },
+      ready: function (text) { if (text.indexOf("@") >= 0) need(); }
+    };
+  }
+  /* يكتب النص ويميّز «@الاسم» لمن حدّدهم الخادم. at: {u:[[رقم، اسم]]}، me رقمي */
+  function atText(node, text, at, me) {
+    var list = ((at && at.u) || []).filter(function (x) { return x && x[1]; }).sort(function (a, b) { return b[1].length - a[1].length; }), i = 0;
+    while (list.length && i < text.length) {
+      var best = null, pos = -1;
+      list.forEach(function (x) { var k = text.indexOf("@" + x[1], i); if (k >= 0 && (pos < 0 || k < pos)) { pos = k; best = x; } });
+      if (!best) break;
+      if (pos > i) node.appendChild(document.createTextNode(text.slice(i, pos)));
+      var s = el(best[0] === me ? "span" : "a", "mx-at-n" + (best[0] === me ? " is-me" : ""), "@" + best[1]); if (best[0] !== me) s.href = "dm.html?u=" + Number(best[0]);
+      node.appendChild(s); i = pos + best[1].length + 1;
+    }
+    if (i < text.length) node.appendChild(document.createTextNode(text.slice(i)));
+  }
+
+  /* ---------- التصويت ---------- st: {t, n?, me, x} من الخادم. النتائج تظهر بعد أن يصوّت الطالب أو ينتهي التصويت.
+     o: {st, off (لم تُرسل بعد), vote(اختيارات) ← وعد} */
+  function pollBox(p, o) {
+    var b = el("div", "mx-poll"), st = o.st || { t: 0, me: [], x: 0 }, show = !!st.n, sel = o.sel || (o.sel = []);
+    b.setAttribute("data-i18n-skip", "");
+    var q = el("strong", "mx-poll-q", p.q); q.setAttribute("dir", "auto"); b.appendChild(q);
+    b.appendChild(el("small", "mx-poll-k", t(st.x ? "انتهى التصويت" : p.m ? "تصويت مجهول، يمكنك اختيار أكثر من خيار" : "تصويت مجهول")));
+    var list = el("div", "mx-poll-l"); list.setAttribute("role", show ? "list" : p.m ? "group" : "radiogroup"); list.setAttribute("aria-label", p.q); b.appendChild(list);
+    var go = null, top = show ? Math.max.apply(null, st.n) : 0;
+    function send(v) { if (b.classList.contains("is-busy")) return; b.classList.add("is-busy"); o.vote(v).then(function () { b.classList.remove("is-busy"); }); }
+    p.o.forEach(function (name, i) {
+      var r, mine = st.me.indexOf(i) >= 0;
+      if (show) {
+        var pc = st.t ? Math.round(st.n[i] / st.t * 100) : 0;
+        r = el("div", "mx-poll-r" + (mine ? " is-me" : "") + (st.n[i] === top && top ? " is-top" : "")); r.setAttribute("role", "listitem");
+        r.appendChild(el("b", "", pc + "%")); r.setAttribute("aria-label", name + " " + pc + "%" + (mine ? "، " + t("اختيارك") : ""));
+        var tx = el("span", "mx-poll-t", name); tx.setAttribute("dir", "auto"); r.appendChild(tx);
+        var bar = el("i"); bar.style.setProperty("--p", pc + "%"); r.appendChild(bar);
+      } else {
+        r = el("button", "mx-poll-o" + (p.m ? " is-multi" : "")); r.type = "button"; r.disabled = !!o.off; r.setAttribute("role", p.m ? "checkbox" : "radio"); r.setAttribute("aria-checked", String(sel.indexOf(i) >= 0));
+        r.appendChild(el("i")); var tn = el("span", "", name); tn.setAttribute("dir", "auto"); r.appendChild(tn);
+        r.addEventListener("click", function (e) {
+          e.stopPropagation(); if (!p.m) { r.setAttribute("aria-checked", "true"); send([i]); return; }
+          var k = sel.indexOf(i); if (k >= 0) sel.splice(k, 1); else sel.push(i);
+          r.setAttribute("aria-checked", String(k < 0)); go.disabled = !sel.length;
+        });
+      }
+      list.appendChild(r);
+    });
+    if (p.m && !show) { go = el("button", "mx-poll-go", t("أرسل صوتي")); go.type = "button"; go.disabled = !sel.length || !!o.off; go.addEventListener("click", function (e) { e.stopPropagation(); send(sel.slice()); }); b.appendChild(go); }
+    b.appendChild(el("small", "mx-poll-n", st.t ? t("عدد المصوّتين") + ": " + st.t.toLocaleString(loc()) : t("لا أصوات بعد")));
+    return b;
+  }
+  /* نافذة إنشاء تصويت. send({q,o,m}) ← وعد بنص خطأ أو "" */
+  function pollForm(send) {
+    var sh = sheet("تصويت جديد"), f = el("form", "mx-pf"), q = el("textarea", "mx-pf-in"), opts = el("div", "mx-pf-o"), msg = el("p", "mx-sheet-note");
+    sh.box.classList.add("is-form"); f.noValidate = true;
+    q.rows = 2; q.maxLength = 200; q.placeholder = t("اكتب سؤالك"); q.setAttribute("aria-label", t("اكتب سؤالك")); q.setAttribute("dir", "auto"); msg.hidden = true; msg.setAttribute("role", "alert");
+    function add() {
+      if (opts.children.length >= 10) return;
+      var i = el("input", "mx-pf-in"), n = opts.children.length + 1; i.type = "text"; i.maxLength = 80; i.placeholder = t("نص الخيار") + " " + n; i.setAttribute("aria-label", t("نص الخيار") + " " + n); i.setAttribute("dir", "auto");
+      i.addEventListener("input", function () { if (i === opts.lastChild && i.value.trim()) add(); }); // يظهر خيار جديد وحده
+      i.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (i.nextSibling) i.nextSibling.focus(); } });
+      opts.appendChild(i);
+    }
+    add(); add();
+    var lb = el("label", "mx-pf-m"), ck = el("input"); ck.type = "checkbox"; lb.appendChild(ck); lb.appendChild(el("span", "", "السماح باختيار أكثر من خيار"));
+    var go = el("button", "mx-comp-go", "نشر التصويت"); go.type = "submit";
+    [q, opts, lb, el("p", "mx-pf-h", "لا يرى أحد من اختار ماذا. يستطيع كل طالب تغيير صوته حتى ينتهي التصويت."), msg, go].forEach(function (n) { f.appendChild(n); });
+    f.addEventListener("submit", function (e) {
+      e.preventDefault(); if (go.disabled) return;
+      var o = Array.prototype.map.call(opts.children, function (i) { return i.value.replace(/\s+/g, " ").trim(); }).filter(Boolean), qs = q.value.replace(/\s+/g, " ").trim();
+      var bad = !qs ? "اكتب السؤال." : o.length < 2 ? "اكتب خيارين على الأقل." : o.some(function (x, i) { return o.indexOf(x) !== i; }) ? "يوجد خياران متشابهان." : "";
+      msg.textContent = bad ? t(bad) : ""; msg.hidden = !bad; if (bad) return;
+      go.disabled = true;
+      send({ q: qs, o: o, m: ck.checked }).then(function (err) { if (!err) { sh.close(); return; } go.disabled = false; msg.textContent = t(err); msg.hidden = false; });
+    });
+    f.addEventListener("input", function () { msg.hidden = true; });
+    sh.box.appendChild(f); q.focus({ preventScroll: true });
+  }
+
+  window.MsgX = { draft: draft, mentions: mentions, atText: atText, pollBox: pollBox, pollForm: pollForm, IMG: IMG, VOICE: VOICE, live: live, typing: typing, typingText: typingText, lastSeenText: lastSeenText, rxRow: rxRow, rxBar: rxBar, same: same, parts: parts, brief: brief, fwBox: fwBox, voiceBox: voiceBox, recorder: recorder, uploadVoice: uploadVoice, stopVoice: stopVoice, forward: forward, finder: finder, photoBox: photoBox, choose: choose, onPaste: onPaste, compose: compose, upload: upload, pinBar: pinBar, pin: pin };
 })();

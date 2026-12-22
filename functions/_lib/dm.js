@@ -11,7 +11,7 @@ import { usernameIds, usernamesOf } from "./username.js";
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
 import { roomOk } from "./chat.js";
-import { bump, stopTyping, dmScope, userScope, pairRef, claimMedia, purgeMessage, reactionsFor, pinFor, plain, headOf, forwardBody, norm, searchRows, MARK, FW, RE } from "./msgcore.js";
+import { bump, stopTyping, dmScope, userScope, pairRef, claimMedia, purgeMessage, reactionsFor, pinFor, plain, headOf, forwardBody, norm, searchRows, MARK, FW, RE, isQuiet } from "./msgcore.js";
 
 const json = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra }
@@ -32,7 +32,7 @@ const entry = (r) => ({ ...person(r), hasAvatar: !!r.av, sem: r.sem || null });
 
 export async function handleDm(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports|edit|search)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/dm\/(threads|messages|send|read|people|staff|block|unblock|report|delete|reports|edit|search|quiet)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.DM_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -90,7 +90,7 @@ export async function handleDm(req, env, opts = {}) {
         const rxFrom = Math.max(idOf(url.searchParams.get("from")) || (out[0] ? out[0].id : after), after - 2000, 1);
         const rx = await reactionsFor(env, "dm", "m.a_id=? AND m.b_id=?", [a, b], me.id, rxFrom, 9e15);
         const pin = await pinFor(env, "dm", dmScope(me.id, peer));
-        return json({ ok: true, older: !after && items.length === 60, rx, rxFrom, pin: pin && { id: pin.id, t: clean(plain(pin.body).replace(/\s+/g, " "), 80) }, items: out, gone, edited, now: Date.now(), peer: person(p), blocked, me: me.id, peerRead, myRead, unread: (unreadRow && unreadRow.n) || 0 });
+        return json({ ok: true, older: !after && items.length === 60, rx, rxFrom, pin: pin && { id: pin.id, t: clean(plain(pin.body).replace(/\s+/g, " "), 80) }, items: out, gone, edited, now: Date.now(), peer: person(p), blocked, quiet: await isQuiet(env, me.id, dmScope(me.id, peer)), me: me.id, peerRead, myRead, unread: (unreadRow && unreadRow.n) || 0 });
       }
       if (op === "search") { // داخل محادثتي مع peer فقط، في آخر 2000 رسالة
         const peer = idOf(url.searchParams.get("peer")), q = norm(clean(url.searchParams.get("q"), 60));
@@ -195,7 +195,7 @@ export async function handleDm(req, env, opts = {}) {
       await stopTyping(env, dmScope(me.id, peer), me.id);
       await bump(env, dmScope(me.id, peer), userScope(peer), userScope(me.id));
       // إشعار للمستلم وحده (لا يؤخّر الرد؛ الوسم لكل مرسل فيحلّ الجديد محل القديم)
-      const task = notifyUser(env, peer, { title: "رسالة خاصة · " + short(me.name), body: plain(body).slice(0, 120), url: "dm.html?u=" + me.id, tag: "dm-" + me.id }).catch(() => null);
+      const task = (await isQuiet(env, peer, dmScope(me.id, peer))) ? Promise.resolve() : notifyUser(env, peer, { title: "رسالة خاصة · " + short(me.name), body: plain(body).slice(0, 120), url: "dm.html?u=" + me.id, tag: "dm-" + me.id }).catch(() => null);
       if (opts.waitUntil) opts.waitUntil(task); else await task;
       return json({ ok: true, item: { id, sender_id: me.id, body, created_at: now } }, 201);
     }
@@ -224,6 +224,12 @@ export async function handleDm(req, env, opts = {}) {
       await db.prepare("UPDATE dm_threads SET last_body=? WHERE a_id=? AND b_id=? AND last_id=?").bind(plain(body).slice(0, 80), msg.a_id, msg.b_id, id).run();
       await bump(env, dmScope(msg.a_id, msg.b_id), userScope(msg.a_id), userScope(msg.b_id));
       return json({ ok: true, item: { id, body, edited_at: now } });
+    }
+    if (op === "quiet") { // كتم إشعارات هذه المحادثة لي وحدي؛ الطرف لا يعرف
+      const peer = idOf(b.peer); if (!peer || peer === me.id) return fail("bad_request", 400);
+      if (b.on) await db.prepare("INSERT OR IGNORE INTO msg_quiet(user_id,scope) VALUES(?,?)").bind(me.id, dmScope(me.id, peer)).run();
+      else await db.prepare("DELETE FROM msg_quiet WHERE user_id=? AND scope=?").bind(me.id, dmScope(me.id, peer)).run();
+      return json({ ok: true, quiet: !!b.on });
     }
     if (op === "block" || op === "unblock") {
       const peer = idOf(b.peer); if (!peer || peer === me.id) return fail("bad_request", 400);

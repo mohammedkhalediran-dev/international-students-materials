@@ -13,7 +13,7 @@
   var GAP = 300000;          // رسائل المرسل نفسه خلال 5 دقائق تُجمَّع
   var POLL_MS = 5000;
 
-  var me = null, peerId = null, peer = null, blocked = false;
+  var me = null, peerId = null, peer = null, blocked = false, quiet = false;
   var list = [], last = 0, since = 0, peerRead = 0, myRead = 0, openRead = 0, dividerId = 0, tseq = 0, loaded = false;
   var live = null, typer = null, pinned = null, presence = {}, typingNow = "", hasOlder = false, loadingOlder = false, polling = 0, pollAgain = false;
   var threads = [], filterQ = "";
@@ -105,8 +105,9 @@
       var tm = el("small", "dm-row-time", listTime(it.last.at)); top.appendChild(tm);
       tx.appendChild(top);
       var bot = el("span", "dm-row-bot");
-      if (it.lastMine) bot.appendChild(tick(it.lastSeen ? "seen" : "sent"));
-      var snip = el("span", "dm-snip" + (it.unread ? " is-unread" : "")); snip.textContent = it.last.body;
+      var dr = it.peer.id !== peerId && MsgX.draft("p" + it.peer.id);
+      if (dr) bot.appendChild(el("span", "dm-draft", "مسودة:")); else if (it.lastMine) bot.appendChild(tick(it.lastSeen ? "seen" : "sent"));
+      var snip = el("span", "dm-snip" + (it.unread ? " is-unread" : "")); snip.textContent = dr || it.last.body;
       bot.appendChild(snip);
       if (it.unread) bot.appendChild(el("span", "dm-badge", badgeOf(it.unread)));
       tx.appendChild(bot);
@@ -120,7 +121,7 @@
     if (document.hidden) return Promise.resolve();
     return api("GET", "threads").then(function (r) {
       if (r.status !== 200) { if (r.status) fail(r); return; }
-      me = r.j.me; note(""); threads = r.j.items || []; renderThreads();
+      me = r.j.me; note(""); threads = r.j.items || []; renderThreads(); MS.unread({ dm: threads.reduce(function (s, x) { return s + (x.unread || 0); }, 0) });
     });
   }
 
@@ -150,10 +151,15 @@
     $("log").textContent = ""; $("dmTitle").textContent = "…"; $("dmSub").textContent = "";
     var av = el("span", "dm-head-av"); av.id = "dmAv"; $("dmAv").replaceWith(av);
     $("form").hidden = false; $("dmBlocked").hidden = true; $("dmDown").hidden = true;
-    $("msg").value = ""; grow(); renderThreads();
+    setMsg(MsgX.draft(dkey())); renderThreads();
     poll(true);
     if (live) live.restart();
   }
+  /* المسودة: ما كُتب ولم يُرسل يبقى لكل محادثة ويظهر في القائمة */
+  function dkey() { return "p" + peerId; }
+  function setMsg(v) { $("msg").value = v; grow(); }
+  function clearMsg() { setMsg(""); MsgX.draft(dkey(), ""); }
+  function setQuiet(q) { quiet = !!q; $("dmQuiet").textContent = quiet ? "تفعيل الإشعارات" : "كتم الإشعارات"; $("dmTitle").classList.toggle("is-quiet", quiet); }
   function applyPeer(p, b) {
     peer = p; blocked = b;
     $("dmTitle").textContent = p.name; paintSub();
@@ -212,7 +218,7 @@
       var prevPeerRead = peerRead;
       peerRead = Math.max(peerRead, j.peerRead || 0);
       if (first) { myRead = openRead = j.myRead || 0; } else myRead = Math.max(myRead, j.myRead || 0);
-      applyPeer(j.peer, j.blocked);
+      applyPeer(j.peer, j.blocked); setQuiet(j.quiet);
       var changed = false;
       (j.gone || []).forEach(function (id) { var n = list.length; list = list.filter(function (x) { return x.id !== id; }); if (list.length !== n) changed = true; });
       (j.edited || []).forEach(function (e) { list.forEach(function (x) { if (x.id === e.id && (x.body !== e.body || x.edited_at !== e.edited_at)) { x.body = e.body; x.edited_at = e.edited_at; changed = true; } }); });
@@ -388,7 +394,7 @@
     var pid = peerId;
     MsgX.compose(file, $("msg").value.trim(), function (p, cap) {
       if (pid !== peerId) return;
-      $("msg").value = ""; grow();
+      clearMsg();
       sendMedia(function (id) { return MsgX.IMG + JSON.stringify({ id: id, w: p.w, h: p.h }); }, p.url, cap, function () { return MsgX.upload(p); });
     }, note);
   }
@@ -446,10 +452,11 @@
     var x = el("button", "dm-bar-x"); x.type = "button"; x.setAttribute("aria-label", t(editing ? "إلغاء التعديل" : "إلغاء الرد"));
     x.addEventListener("click", cancelBar); bar.appendChild(x);
   }
-  function cancelBar() { if (editing) { $("msg").value = ""; grow(); } replyTo = null; editing = null; paintBar(); }
+  function cancelBar() { if (editing) setMsg(peerId ? MsgX.draft(dkey()) : ""); replyTo = null; editing = null; paintBar(); }
   function startReply(m) {
     if (m.pending) return;
-    editing = null; var p = m.parsed || parse(m.body);
+    if (editing) cancelBar();
+    var p = m.parsed || parse(m.body);
     replyTo = { id: m.id, n: m.sender_id === me.id ? t("أنت") : (peer && peer.name) || "", t: MsgX.brief(p) };
     paintBar(); $("msg").focus();
   }
@@ -462,7 +469,7 @@
     var body = $("msg").value.trim();
     if (!body || !peerId) return;
     if (editing) {
-      var m = editing; editing = null; paintBar(); $("msg").value = ""; grow();
+      var m = editing; cancelBar();
       if (body === m.parsed.text) return;
       api("POST", "edit", { message_id: m.id, body: body }).then(function (r) {
         if (r.status === 200) { m.body = r.j.item.body; if (r.j.item.edited_at) m.edited_at = r.j.item.edited_at; render({}); loadList(); }
@@ -471,7 +478,7 @@
       return;
     }
     var rt = replyTo; replyTo = null; paintBar();
-    $("msg").value = ""; grow(); send(body, rt); $("msg").focus();
+    clearMsg(); send(body, rt); $("msg").focus();
   });
   /* لوحة إيموجي صغيرة (رموز النظام فقط، لا صور) */
   var EMOJI = "😀 😂 🤣 😊 😍 🥰 😘 😎 🤔 😅 😢 😭 😡 😴 🤗 🙏 👍 👎 👏 🙌 💪 👌 ✌️ 🤝 ❤️ 💙 💚 💔 🔥 ⭐ ✨ 🎉 💯 ✅ ❌ ⚠️ 📚 📖 📝 📌 🩺 💊 🧠 🫀 🦴 🧪 🕐 ☕".split(" ");
@@ -487,11 +494,11 @@
   }
   function insertAtCursor(x, s0) {
     var a = x.selectionStart == null ? x.value.length : x.selectionStart, b = x.selectionEnd == null ? a : x.selectionEnd;
-    x.value = x.value.slice(0, a) + s0 + x.value.slice(b); x.selectionStart = x.selectionEnd = a + s0.length; grow();
+    x.value = x.value.slice(0, a) + s0 + x.value.slice(b); x.selectionStart = x.selectionEnd = a + s0.length; x.dispatchEvent(new Event("input"));
   }
   $("dmEmojiBtn").addEventListener("click", toggleEmoji);
   document.addEventListener("pointerdown", function (e) { if (!$("dmEmoji").hidden && !e.target.closest("#dmEmoji, #dmEmojiBtn")) $("dmEmoji").hidden = true; });
-  $("msg").addEventListener("input", grow);
+  $("msg").addEventListener("input", function () { grow(); if (peerId && !editing) MsgX.draft(dkey(), this.value); });
   $("msg").addEventListener("keydown", function (e) {
     // الكمبيوتر: Enter يرسل وShift+Enter سطر جديد. أجهزة اللمس: Enter سطر جديد والإرسال بالزر.
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !coarse.matches) { e.preventDefault(); if (this.value.trim()) $("form").requestSubmit(); }
@@ -561,13 +568,17 @@
 
   /* ---------- قائمة الرأس: حظر / رفع الحظر ---------- */
   function closeMenu() { $("dmMenu").hidden = true; $("dmMenuBtn").setAttribute("aria-expanded", "false"); }
-  $("dmMenuBtn").addEventListener("click", function () { var open = $("dmMenu").hidden; $("dmMenu").hidden = !open; this.setAttribute("aria-expanded", String(open)); if (open) $("dmBlock").focus(); });
+  $("dmMenuBtn").addEventListener("click", function () { var open = $("dmMenu").hidden; $("dmMenu").hidden = !open; this.setAttribute("aria-expanded", String(open)); if (open) $("dmQuiet").focus(); });
   $("dmBlock").addEventListener("click", function () {
     closeMenu();
     if (!peerId || !peer) return;
     api("POST", blocked ? "unblock" : "block", { peer: peerId }).then(function (r) {
       if (r.status === 200) { applyPeer(peer, !blocked); } else fail(r);
     });
+  });
+  $("dmQuiet").addEventListener("click", function () {
+    closeMenu(); var pid = peerId, on = !quiet; if (!pid) return;
+    api("POST", "quiet", { peer: pid, on: on }).then(function (r) { if (r.status !== 200) { fail(r); return; } if (pid === peerId) setQuiet(on); MS.toast(t(on ? "لن تصلك إشعارات من هذه المحادثة." : "ستصلك إشعارات هذه المحادثة.")); });
   });
   $("dmBack").addEventListener("click", function () { if (peerId) { history.pushState({}, "", "dm.html"); route(); } });
   window.addEventListener("popstate", route);

@@ -2,10 +2,11 @@
 //   GET  /api/msg/wait?room=ID | ?peer=ID [&v=..&ty=..]   يبقى معلّقاً حتى 20 ثانية ويعود فور حدوث تغيير: {v, inbox, typing[], typers[], online?}
 //        v = إصدار المحادثة، inbox = إصدار قائمة محادثاتي. العميل يجلب الرسائل نفسها من /api/chat/messages و/api/dm/messages.
 //   POST /api/msg/typing {room} | {peer}                  «يكتب الآن» لمدة 7 ثوانٍ
+//   GET  /api/msg/unread                                  {chat, dm} غير المقروء في غرف كورسي ومحادثاتي (حتى 100 لكل منهما)، لعدّاد القائمة
 // الكلفة: كل دورة تقرأ صفّين من msg_ver وصفوف «يكتب الآن» فقط (بالمفتاح)، فلا يُستهلك حد القراءة المجاني في D1.
 // العزل: الغرفة عبر roomOk من chat.js، والخاص للطرفين فقط، والمحظور لا يرى كتابة ولا حضوراً.
 import { currentUser } from "./auth.js";
-import { roomOk } from "./chat.js";
+import { roomOk, allowedSlugs } from "./chat.js";
 import { roomScope, dmScope, userScope } from "./msgcore.js";
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {
@@ -20,11 +21,11 @@ const blocked = async (db, a, b) => !!(await db.prepare("SELECT 1 AS x FROM dm_b
 
 export async function handleMsg(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/msg\/(wait|typing)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/msg\/(wait|typing|unread)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (!env.DB) return fail("not_configured", 503);
   const op = m[1];
-  if ((op === "wait") !== (req.method === "GET")) return fail("not_found", 404);
+  if ((op !== "typing") !== (req.method === "GET")) return fail("not_found", 404);
   const clock = opts.now || Date.now;
   const me = await (opts.currentUser || currentUser)(req, env, clock());
   if (!me) return fail("unauthorized", 401);
@@ -35,6 +36,17 @@ export async function handleMsg(req, env, opts = {}) {
     if (origin && origin !== url.origin) return fail("forbidden", 403);
     try { b = await req.json(); } catch { /* فارغ */ }
     if (!b) return fail("bad_request", 400);
+  }
+  if (op === "unread") {
+    const one = async (sql, ...a) => { try { return ((await db.prepare(sql).bind(...a).first()) || {}).n || 0; } catch { return 0; } };
+    let chat = 0;
+    if (env.CHAT_ENABLED !== "0") for (const slug of await allowedSlugs(env, me)) { // غرفة لم يفتحها بعد: لا عدد
+      chat += await one("SELECT COUNT(*) AS n FROM (SELECT 1 FROM chat_rooms c JOIN chat_reads r ON r.room_id=c.id AND r.user_id=?1 JOIN chat_messages x ON x.room_id=c.id AND x.id>r.last_read WHERE c.slug=?2 AND x.user_id<>?1 AND x.deleted_at IS NULL LIMIT 100)", me.id, slug);
+    }
+    const dm = env.DM_ENABLED === "0" ? 0 : await one(
+      "SELECT COUNT(*) AS n FROM (SELECT 1 FROM dm_threads t JOIN dm_messages d ON d.a_id=t.a_id AND d.b_id=t.b_id AND d.id>COALESCE((SELECT last_read FROM dm_reads r WHERE r.user_id=?1 AND r.peer_id=CASE WHEN t.a_id=?1 THEN t.b_id ELSE t.a_id END),0) " +
+      "WHERE (t.a_id=?1 OR t.b_id=?1) AND d.sender_id<>?1 AND d.deleted_at IS NULL LIMIT 100)", me.id);
+    return json({ ok: true, chat: Math.min(chat, 100), dm });
   }
   const src = b || { room: url.searchParams.get("room"), peer: url.searchParams.get("peer") };
   const room = idOf(src.room), peer = idOf(src.peer);

@@ -18,10 +18,10 @@ export async function stopTyping(env, scope, userId) {
 }
 
 /* ---------- سطور الرسالة الخاصة ----------
-   أول الرسالة قد يحمل سطوراً يكتبها الخادم وحده: رد [[re]]، إعادة توجيه [[fw]]، مرفق [[att]]، صورة [[img]]، صوت [[voice]]. ثم نص الطالب.
+   أول الرسالة قد يحمل سطوراً يكتبها الخادم وحده: إشارة [[at]]، تصويت [[poll]]، رد [[re]]، إعادة توجيه [[fw]]، مرفق [[att]]، صورة [[img]]، صوت [[voice]]. ثم نص الطالب.
    MARK يمنع نص الطالب نفسه من أن يبدأ بسطر منها (انتحال اقتباس أو ملف). */
-export const VOICE = "[[voice]]", FW = "[[fw]]";
-export const MARK = /^\[\[(re|fw|att|img|voice)\]\]/;
+export const VOICE = "[[voice]]", FW = "[[fw]]", POLL = "[[poll]]", AT = "[[at]]";
+export const MARK = /^\[\[(re|fw|att|img|voice|poll|at)\]\]/;
 export function split(body) {
   let t = String(body || ""), head = "";
   const out = {};
@@ -35,6 +35,7 @@ export function split(body) {
 /* نص الرسالة للمعاينة والاقتباس والإشعار */
 export function plain(body) {
   const p = split(body);
+  if (p.poll) return "📊 " + String(p.poll.q || "");
   if (p.voice) return "🎤 " + (p.text || "رسالة صوتية");
   if (p.img) return "📷 " + (p.text || "صورة");
   return p.text || (p.att ? String(p.att.title || "") : "");
@@ -72,6 +73,7 @@ export async function forwardBody(env, me, fwd, to, roomOk, origin, now) {
   if (!src || src.deleted_at) return none;
   if (room ? !(await roomOk(env, me, src.room_id)) : src.a_id !== me.id && src.b_id !== me.id) return none;
   const p = split(src.body);
+  if (p.poll) return { error: "bad_request", status: 400 }; // الأصوات مربوطة بالرسالة الأصلية
   let body = FW + JSON.stringify({ n: p.fw ? String(p.fw.n || "") : room ? src.user_name : "" }), text = p.text;
   if (p.att) {
     if (to.kind === "room") body += "\n" + ATT + JSON.stringify(p.att);
@@ -112,6 +114,10 @@ export async function dropPhoto(env, id) {
     await env.DB.prepare("DELETE FROM msg_media_chunks WHERE media_id=?").bind(id).run();
     await env.DB.prepare("DELETE FROM msg_media WHERE id=?").bind(id).run();
   } catch { /* لا شيء */ }
+}
+/* هل كتم المستخدم إشعارات هذه المحادثة؟ */
+export async function isQuiet(env, userId, scope) {
+  try { return !!(await env.DB.prepare("SELECT 1 AS x FROM msg_quiet WHERE user_id=? AND scope=?").bind(userId, scope).first()); } catch { return false; }
 }
 /* بعد حذف رسالة: تفاعلاتها وتثبيتها وصورتها. keepPhoto = أُبلغ عنها فيبقى الدليل للمشرف */
 export async function purgeMessage(env, kind, msgId, scope, body, keepPhoto) {

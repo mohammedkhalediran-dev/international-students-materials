@@ -7,7 +7,8 @@ import { handleMsg } from "../functions/_lib/msg.js";
 import { handleMsgx } from "../functions/_lib/msgx.js";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit", "0029_messenger"]) DB.applyLoose(f);
+for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit", "0029_messenger", "0037_chat_polls"]) DB.applyLoose(f);
+DB._db.exec("INSERT INTO rep_scopes(user_id,semester,set_at) VALUES(5,3,1)");
 const users = {}; // 1،2 كورس ثالث؛ 3 كورس ثانٍ؛ 4 مشرف؛ 5 ممثل الثالث
 for (const [id, role, sem, scope] of [[1, "student", 3], [2, "student", 3], [3, "student", 2], [4, "admin", 3], [5, "rep", 3, 3]]) {
   DB._db.prepare("INSERT INTO users(id,google_sub,email,name,role,active,created_at) VALUES(?,?,?,?,?,1,1)").run(id, "g" + id, `s${id}@m.t`, "اسم" + id, role);
@@ -180,9 +181,55 @@ for (let i = 0; i < 300; i++) DB._db.prepare("INSERT INTO chat_messages(room_id,
 const tp = (await chat(2, "messages?room=" + room)).j.items[0].id, far = (await chat(2, `messages?room=${room}&before=${tp}&upto=${gq.id}`)).j;
 ok(far.items.some((x) => x.id === gq.id) && far.items.at(-1).id < tp && far.items.length > 200 && far.older === !!DB._db.prepare("SELECT 1 x FROM chat_messages WHERE room_id=? AND deleted_at IS NULL AND id<?").get(room, far.items[0].id), "القفز إلى رسالة بعيدة دفعة واحدة");
 
+// ===== التصويت =====
+t += 7200000; // رسائل الحشو أعلاه تستهلك حد الساعة
+const pl = { q: "متى نراجع؟", o: ["السبت", "الأحد", "الاثنين"] };
+ok((await chat(1, "send", { room, poll: { q: "س", o: ["واحد"] } })).s === 400 && (await chat(1, "send", { room, poll: { q: "س", o: ["أ", "أ "] } })).s === 400, "خياران مختلفان على الأقل");
+ok((await chat(1, "send", { room, body: "[[poll]]" + JSON.stringify(pl) })).s === 400 && (await chat(1, "send", { room, body: '[[at]]{"u":[]}' })).s === 400, "لا يُكتب سطر التصويت أو الإشارة يدوياً");
+const po = (await chat(1, "send", { room, poll: pl })).j.item;
+const pollOf = async (u, id = po.id) => (await chat(u, "messages?room=" + room)).j.polls[id];
+ok(JSON.stringify(await pollOf(2)) === '{"t":0,"me":[],"x":0}', "بلا أصوات");
+ok((await chat(3, "vote", { message_id: po.id, opts: [0] })).s === 404, "كورس آخر لا يصوّت");
+ok((await chat(2, "vote", { message_id: po.id, opts: [0, 1] })).s === 400 && (await chat(2, "vote", { message_id: po.id, opts: [3] })).s === 400 && (await chat(2, "vote", { message_id: po.id, opts: ["0"] })).s === 400, "اختيار واحد صحيح فقط");
+let pv = (await chat(2, "vote", { message_id: po.id, opts: [1] })).j.poll;
+ok(pv.t === 1 && pv.n.join() === "0,1,0" && pv.me.join() === "1", "صوّت ورأى النتيجة");
+pv = await pollOf(4); ok(pv.t === 1 && pv.n === undefined, "من لم يصوّت يرى العدد الكلي فقط، حتى المشرف");
+await chat(2, "vote", { message_id: po.id, opts: [2] }); ok((await pollOf(2)).n.join() === "0,0,1", "تغيير الصوت لا يضيف صوتاً");
+await chat(2, "vote", { message_id: po.id, opts: [] }); ok((await pollOf(2)).t === 0, "سحب الصوت");
+await chat(2, "vote", { message_id: po.id, opts: [0] });
+ok((await chat(2, "closepoll", { message_id: po.id })).s === 403, "لا ينهيه غير صاحبه");
+ok((await chat(1, "edit", { message_id: po.id, body: "غيّرت" })).s === 403 && (await dm(1, "send", { peer: 2, forward: { kind: "room", id: po.id } })).s === 400, "لا يُعدَّل ولا يُعاد توجيهه");
+ok((await chat(5, "closepoll", { message_id: po.id })).s === 200 && (await chat(4, "vote", { message_id: po.id, opts: [0] })).s === 409, "الممثل ينهيه، وبعدها لا تصويت");
+ok((await pollOf(1)).n.join() === "1,0,0", "النتيجة ظاهرة للجميع بعد الانتهاء");
+const pmu = (await chat(1, "send", { room, poll: { ...pl, m: true } })).j.item;
+ok((await chat(2, "vote", { message_id: pmu.id, opts: [0, 2, 2] })).j.poll.me.join() === "0,2" && (await pollOf(2, pmu.id)).t === 1, "عدة خيارات تُحسب مصوّتاً واحداً");
+ok((await chat(2, "vote", { message_id: at.id, opts: [0] })).s === 404, "لا تصويت على رسالة عادية");
+ok((await chat(2, "search?room=" + room + "&q=" + encodeURIComponent("متى نراجع"))).j.items[0].t.startsWith("📊 "), "البحث يجد السؤال");
+await chat(1, "delete", { message_id: pmu.id }); ok(DB._db.prepare("SELECT COUNT(*) n FROM chat_poll_votes WHERE msg_id=?").get(pmu.id).n === 0, "حذف الرسالة يمسح الأصوات");
+
+// ===== الإشارة @ =====
+const mem = (await chat(1, "members?room=" + room)).j.items;
+ok(mem.map((x) => x.id).sort().join() === "2,4,5" && !JSON.stringify(mem).includes("@m.t"), "أعضاء الغرفة وحدهم بلا بريد");
+ok((await chat(3, "members?room=" + room)).s === 403, "ولا تظهر لكورس آخر");
+const mt = (await chat(1, "send", { room, body: "شوف @اسم2 و @اسم3", mentions: [2, 3, 5, 1] })).j.item;
+ok(mt.body === '[[at]]{"u":[[2,"اسم2"]]}\nشوف @اسم2 و @اسم3', "تُحفظ إشارة العضو المكتوب اسمه فقط");
+ok((await chat(1, "edit", { message_id: mt.id, body: "شوف @اسم2" })).j.item.body.startsWith("[[at]]"), "وتبقى بعد التعديل");
+ok((await dm(1, "send", { peer: 2, forward: { kind: "room", id: mt.id } })).j.item.body.indexOf("[[at]]") < 0, "ولا تنتقل مع إعادة التوجيه");
+
+// ===== عدّاد غير المقروء وكتم المحادثة =====
+const un = async (u) => (await msg(u, "unread")).j;
+await dm(2, "read", { peer: 1 }); await chat(2, "read", { room, upTo: 1e9 });
+ok((await un(2)).chat === 0 && (await un(2)).dm === 0, "لا جديد");
+await chat(1, "send", { room, body: "جديد" }); await dm(1, "send", { peer: 2, body: "خاص" });
+let u2 = await un(2); ok(u2.chat === 1 && u2.dm === 1, "رسالة في كل منهما");
+ok((await un(1)).dm === 0 && (await un(3)).chat === 0 && (await un(3)).dm === 0 && (await msg(9, "unread")).s === 401, "لا يُحسب ما أرسلتُه ولا ما ليس لي");
+ok((await dm(2, "quiet", { peer: 1, on: true })).j.quiet && (await dm(2, "messages?peer=1")).j.quiet === true && (await dm(1, "messages?peer=2")).j.quiet === false, "الكتم لصاحبه وحده");
+await dm(2, "quiet", { peer: 1, on: false }); ok((await dm(2, "messages?peer=1")).j.quiet === false, "ويُلغى");
+
 // ===== قاعدة لم يُطبَّق عليها المخطط =====
 const D2 = createMockD1(); for (const f of ["0013_ai_chat", "0014_avatar", "0015_dm", "0026_msg_edit"]) D2.applyLoose(f);
 for (const id of [1, 2]) D2._db.prepare("INSERT INTO users(id,google_sub,email,name,role,active,created_at) VALUES(?,?,?,?,'student',1,1)").run(id, "g" + id, `s${id}@m.t`, "اسم" + id);
 env.DB = D2;
 ok((await dm(1, "send", { peer: 2, body: "أ" })).s === 201 && (await dm(2, "messages?peer=1")).j.items.length === 1, "الدردشة تعمل بلا الجداول الجديدة");
+ok((await msg(1, "unread")).s === 200 && (await dm(1, "messages?peer=2")).j.quiet === false, "والعدّاد لا يفشل");
 console.log("MESSENGER OK: " + n + " checks");

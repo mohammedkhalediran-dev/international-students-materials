@@ -335,6 +335,32 @@
     measure();
   }
 
+  /* ---------- عدّاد الرسائل غير المقروءة ---------- على «الدردشة» و«الرسائل الخاصة» وأيقونة الدردشة في الشريط السفلي.
+     MS.unread() يجلب إن مضت 45 ثانية، MS.unread(true) فوراً، MS.unread({dm: 3}) يضبط رقماً معروفاً. الصفحات تسمع ms:unread */
+  var KEY_UN = "ms.unread", un = { chat: 0, dm: 0, t: 0 }, unBusy = false;
+  function putCount(a, n) {
+    if (!a) return;
+    var c = a.querySelector(".nav-count");
+    if (!n) { if (c) c.remove(); return; }
+    if (!c) { c = el("span", "nav-count"); c.setAttribute("data-i18n-skip", ""); a.appendChild(c); }
+    c.textContent = n > 99 ? "99+" : String(n);
+  }
+  function paintUnread() {
+    putCount(links.chat, un.chat); putCount(links.dm, un.dm); putCount(document.querySelector('.mobile-dock a[href="chat.html"]'), un.chat + un.dm);
+    try { document.dispatchEvent(new CustomEvent("ms:unread", { detail: { chat: un.chat, dm: un.dm } })); } catch (e) { /* متصفح قديم */ }
+  }
+  function keepUnread() { try { sessionStorage.setItem(KEY_UN, JSON.stringify(un)); } catch (e) { /* محجوب */ } paintUnread(); }
+  MS.unread = function (o) {
+    if (o && typeof o === "object") { un.dm = Math.min(o.dm, 100); keepUnread(); return; }
+    var inn = false; try { inn = !!localStorage.getItem("ms.authed"); } catch (e) { /* محجوب */ }
+    if (!inn) { un = { chat: 0, dm: 0, t: 0 }; keepUnread(); return; }
+    if (document.hidden || unBusy || (o !== true && Date.now() - un.t < 45000)) return;
+    unBusy = true;
+    fetch("api/msg/unread", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      unBusy = false; if (!j) return; un = { chat: j.chat || 0, dm: j.dm || 0, t: Date.now() }; keepUnread();
+    }).catch(function () { unBusy = false; });
+  };
+
   /* ---------- التهيئة ---------- */
   MS.nav = {
     init: function (menuButton) {
@@ -387,6 +413,12 @@
       window.addEventListener("hashchange", paint);
       paint();
       startSpy();
+
+      try { un = JSON.parse(sessionStorage.getItem(KEY_UN)) || un; } catch (e) { /* محجوب */ }
+      setTimeout(function () { paintUnread(); MS.unread(); }, 0); // بعد أن يُرسم الشريط السفلي في app.js
+      document.addEventListener("ms:user", function (e) { if (!e.detail) MS.unread(); });
+      document.addEventListener("visibilitychange", function () { MS.unread(); });
+      setInterval(function () { MS.unread(); }, 120000);
     }
   };
 
