@@ -281,7 +281,7 @@ async function deleteAccount(req, user, env, now) {
   const id = user.id;
   await wipeMine(env, id); // ملفاته الخاصة ودفاتره
   const run = async (sql, ...args) => { try { await env.DB.prepare(sql).bind(...args).run(); } catch { /* الجدول غير موجود في قاعدة قديمة */ } };
-  for (const t of ["sessions", "user_data", "password_credentials", "profiles", "user_avatars", "pdf_notes", "pdf_assets", "user_activity", "ai_quota",
+  for (const t of ["sessions", "user_data", "password_credentials", "profiles", "user_avatars", "usernames", "pdf_notes", "pdf_assets", "user_activity", "ai_quota",
     "chat_mutes", "chat_reads", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads", "ai_messages", "ai_conversations", "ai_mistakes", "msg_typing", "msg_reactions"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
   await run("DELETE FROM msg_media_chunks WHERE owner_id = ?", id);
   await run("DELETE FROM msg_media WHERE owner_id = ?", id);
@@ -307,7 +307,7 @@ async function deleteAccount(req, user, env, now) {
 const WIPE = [
   ["sessions", "user_id"], ["user_data", "user_id"], ["push_subs", "user_id"], ["password_credentials", "user_id"],
   ["profiles", "user_id"], ["pdf_notes", "user_id"], ["pdf_assets", "user_id"], ["user_activity", "user_id"], ["ai_quota", "user_id"],
-  ["chat_messages", "user_id"], ["chat_reports", "reporter_id"], ["chat_mutes", "user_id"], ["chat_reads", "user_id"], ["user_avatars", "user_id"],
+  ["chat_messages", "user_id"], ["chat_reports", "reporter_id"], ["chat_mutes", "user_id"], ["chat_reads", "user_id"], ["user_avatars", "user_id"], ["usernames", "user_id"],
   ["dm_messages", "a_id"], ["dm_messages", "b_id"], ["dm_threads", "a_id"], ["dm_threads", "b_id"],
   ["dm_reads", "user_id"], ["dm_reads", "peer_id"], ["dm_blocks", "blocker_id"], ["dm_blocks", "blocked_id"],
   ["dm_reports", "reporter_id"], ["dm_reports", "sender_id"], ["anatomy_progress", "user_id"], ["rep_scopes", "user_id"], ["grade_attempts", "user_id"],
