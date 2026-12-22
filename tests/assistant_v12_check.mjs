@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail } from "../functions/_lib/assistant.js";
+import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER } from "../functions/_lib/assistant.js";
 import { runProbe, CHECK } from "../functions/_lib/assistant-eval.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -140,5 +140,15 @@ ok(pr.rows[2].text === "Hello!" && pr.rows[2].served === "gemini-3.5-flash-lite"
 ok(pr.rows[4].provider === "workers" && pr.rows[4].text === "workers answer", "وWorkers AI");
 ok(DB._db.prepare("SELECT COUNT(*) AS c FROM ai_eval_runs WHERE kind='probe'").get().c === 1, "النتيجة تُحفظ لتُقرأ");
 ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.reduce((s, c) => s + c.turns.length, 0) <= 14, "محادثته نفسها أول الفحص، وأقل من 15 طلباً");
+
+// «كمل»: الجواب السابق يصل كاملاً (كان يُقصّ إلى 1500 حرف فيعيد النموذج ما بعده)
+{
+  const long = "A".repeat(4000) + " ENDMARK";
+  const k = keepLastAnswer([{ role: "assistant", content: "B".repeat(5000) }, { role: "user", content: "q" }, { role: "assistant", content: long }], 1500);
+  ok(k[2].content === long && k[0].content.length === 1500 && LAST_ANSWER >= 8000, "آخر جواب كامل في الذاكرة، والأقدم مقصوص");
+  plan = [{ sse: ["more"] }]; sent = [];
+  await ask({ question: "كمل", history: [{ role: "user", content: "Explain the kidney in depth" }, { role: "assistant", content: long }] }, env);
+  ok(sent[0].body.messages.some((m) => m.role === "assistant" && m.content === long), "«كمل» يرى الجواب السابق كله");
+}
 
 console.log("assistant v12 check: " + n + " ok");

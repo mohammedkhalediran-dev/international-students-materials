@@ -663,13 +663,21 @@ export function parseItems(text, mode) {
 
 /* ---------- ذاكرة المحادثات (لكل طالب محادثاته فقط، 50 محادثة على الأكثر) ---------- */
 const CONV_RE = /^[A-Za-z0-9-]{8,40}$/;
+// «كمل» يحتاج الجواب السابق كاملاً: كان يُقصّ إلى 1500 حرف، فيظن النموذج أن الجواب توقف هناك ويعيد ما بعده.
+// آخر جواب يبقى حتى LAST_ANSWER حرف، والأقدم يُقصّ كما كان
+export const LAST_ANSWER = 9000;
+export function keepLastAnswer(msgs, n, u = n) {
+  let last = -1;
+  msgs.forEach((m, i) => { if (m && m.role === "assistant") last = i; });
+  return msgs.map((m, i) => ({ role: m.role, content: clip(m.content, i === last ? LAST_ANSWER : m.role === "assistant" ? n : u) }));
+}
 async function convHistory(env, user, id) {
   if (!CONV_RE.test(String(id || ""))) return null;
   try {
     const c = await env.DB.prepare("SELECT id FROM ai_conversations WHERE id = ? AND user_id = ?").bind(id, user.id).first();
     if (!c) return null;
     const rows = (await env.DB.prepare("SELECT role, content FROM ai_messages WHERE conv_id = ? ORDER BY id DESC LIMIT 10").bind(id).all()).results || [];
-    return rows.reverse().map((r) => ({ role: r.role, content: clip(r.content, 1500) }));
+    return keepLastAnswer(rows.reverse(), 1500);
   } catch { return null; }
 }
 async function saveTurn(env, user, conv, isNew, question, answer, meta, now, replaceLast = false) {
@@ -839,13 +847,12 @@ export async function handleAssistant(req, env, opts = {}) {
   if (remembered && Array.isArray(b.history)) {
     const h = b.history.slice(-2);
     if (h.length === 2 && h[0] && h[1] && h[0].role === "user" && h[1].role === "assistant" && /\n…$/.test(String(h[1].content || "")))
-      remembered = [...remembered, { role: "user", content: clip(h[0].content, 1200) }, { role: "assistant", content: clip(h[1].content, 3000) }];
+      remembered = [...remembered, { role: "user", content: clip(h[0].content, 1200) }, { role: "assistant", content: clip(h[1].content, LAST_ANSWER) }];
   }
   const replaceLast = b.replaceLast === true && !!remembered;
   if (replaceLast && remembered.length >= 2 && remembered[remembered.length - 1].role === "assistant") remembered = remembered.slice(0, -2);
-  const history = remembered || (mode === "ask" || mode === "anatomy" ? (Array.isArray(b.history) ? b.history : []).slice(-6)
-    .filter((m) => m && (m.role === "user" || m.role === "assistant"))
-    .map((m) => ({ role: m.role, content: clip(m.content, m.role === "assistant" ? 3000 : 1200) })) : []);
+  const history = remembered || (mode === "ask" || mode === "anatomy" ? keepLastAnswer((Array.isArray(b.history) ? b.history : []).slice(-6)
+    .filter((m) => m && (m.role === "user" || m.role === "assistant")), 3000, 1200) : []);
   // الوكيل (أدوات على المنصة) للسؤال العام مع البث؛ سؤال عن ملف مختار يبقى مباشراً وسريعاً
   // متابعة للجواب السابق («كمل»، «أضف المصطلحات الإنجليزية»): بلا وكيل ولا تعليمات «لم أجد»، والبحث بموضوع السؤال السابق
   const follow = mode === "ask" && !image && isFollowUp(question, history);
