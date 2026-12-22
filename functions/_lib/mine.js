@@ -3,19 +3,21 @@
 // كل استعلام مقيّد بـ user_id صاحب الجلسة؛ ملف غيرك = 404 حتى للمشرف.
 //
 //   GET    /api/mine                 {files, notebooks, usage}
-//   POST   /api/mine/start           {name, size} ← {id, chunk, chunks}
+//   POST   /api/mine/start           {name, size, course?} ← {id, chunk, chunks}
 //   PUT    /api/mine/chunk?id=&i=    قطعة من الملف (بايتات)
 //   POST   /api/mine/finish          {id}
-//   POST   /api/mine/rename          {id, name}
+//   POST   /api/mine/rename          {id, name?, course?}   course = معرّف المادة، أو فارغ
 //   POST   /api/mine/delete          {id, doc?}   doc = معرّف كتابته في pdf_notes فتُحذف معه
-//   POST   /api/mine/notebooks       {items:[{id, title, created}]} يضيف الناقص إلى الحساب
+//   POST   /api/mine/notebooks       {items:[{id, title, created, course?}]} يضيف الناقص إلى الحساب
+//   POST   /api/mine/notebook        {id, title?, course?}
+//   POST   /api/mine/notebook-delete {id, doc?}
 //   GET    /api/mine/file/<id>       الملف نفسه لصاحبه فقط
 import { validDoc } from "./pdfnotes.js";
 
 const MB = 1024 * 1024;
 export const LIMITS = { file: 20 * MB, user: 60 * MB, files: 40, all: 600 * MB, chunk: 2 * MB, dayUser: 40, dayAll: 600, notebooks: 200 };
 const STALE = 24 * 3600 * 1000;
-const ID = /^[0-9a-f]{32}$/, NB = /^[a-z0-9]{3,20}$/;
+const ID = /^[0-9a-f]{32}$/, NB = /^[a-z0-9]{3,20}$/, COURSE = /^[a-z0-9][a-z0-9-]{0,99}$/;
 const key = (uid, id, i) => "mine/" + uid + "/" + id + "/" + i;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -26,7 +28,8 @@ const sameOrigin = (req) => { const o = req.headers.get("origin"); return !o || 
 const all = async (env, sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results || [];
 const one = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).first();
 const run = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).run();
-const pub = (f) => ({ id: f.id, name: f.name, size: f.size, created: f.created });
+const pub = (f) => ({ id: f.id, name: f.name, size: f.size, created: f.created, course: f.course || "" });
+const courseOf = (v) => (COURSE.test(String(v)) ? String(v) : "");
 
 async function drop(env, f) {
   if (env.LECTURES) for (let i = 0; i < f.chunks; i++) await env.LECTURES.delete(key(f.user_id, f.id, i));
@@ -39,9 +42,10 @@ export async function wipeMine(env, userId) {
 }
 
 async function list(env, me) {
-  const files = await all(env, "SELECT id, name, size, created FROM my_files WHERE user_id = ? AND ready = 1 ORDER BY created DESC", me.id);
-  const notebooks = await all(env, "SELECT id, title, created FROM my_notebooks WHERE user_id = ? ORDER BY created", me.id);
-  return json({ ok: true, files: files.map(pub), notebooks, usage: { bytes: files.reduce((n, f) => n + f.size, 0), limit: LIMITS.user, file: LIMITS.file } });
+  const files = await all(env, "SELECT id, name, size, created, course FROM my_files WHERE user_id = ? AND ready = 1 ORDER BY created DESC", me.id);
+  const rows = await all(env, "SELECT id, title, created, course, gone FROM my_notebooks WHERE user_id = ? ORDER BY created", me.id);
+  const notebooks = rows.filter((n) => !n.gone).map((n) => ({ id: n.id, title: n.title, created: n.created, course: n.course }));
+  return json({ ok: true, files: files.map(pub), notebooks, gone: rows.filter((n) => n.gone).map((n) => n.id), usage: { bytes: files.reduce((n, f) => n + f.size, 0), limit: LIMITS.user, file: LIMITS.file } });
 }
 
 async function start(req, env, me, now) {
@@ -54,7 +58,7 @@ async function start(req, env, me, now) {
   const t = await one(env, "SELECT COALESCE(SUM(size), 0) AS s FROM my_files");
   if (t.s + size > LIMITS.all) return fail("full", 507);
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join(""), chunks = Math.ceil(size / LIMITS.chunk);
-  await run(env, "INSERT INTO my_files (id, user_id, name, size, chunks, got, ready, created) VALUES (?, ?, ?, ?, ?, 0, 0, ?)", id, me.id, name, size, chunks, now);
+  await run(env, "INSERT INTO my_files (id, user_id, name, size, chunks, got, ready, created, course) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)", id, me.id, name, size, chunks, now, courseOf(b.course));
   return json({ ok: true, id, chunk: LIMITS.chunk, chunks });
 }
 
@@ -109,13 +113,29 @@ async function file(req, env, me, id) {
 async function notebooks(req, env, me, now) {
   const b = await body(req);
   if (!b || !Array.isArray(b.items) || b.items.length > LIMITS.notebooks) return fail("bad_request", 400);
-  let n = (await one(env, "SELECT COUNT(*) AS n FROM my_notebooks WHERE user_id = ?", me.id)).n;
+  let n = (await one(env, "SELECT COUNT(*) AS n FROM my_notebooks WHERE user_id = ? AND gone = 0", me.id)).n;
   for (const x of b.items) {
     if (!x || !NB.test(String(x.id)) || n >= LIMITS.notebooks) continue;
-    const c = Number(x.created), r = await run(env, "INSERT INTO my_notebooks (user_id, id, title, created) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, id) DO NOTHING", me.id, String(x.id), clean(x.title, 60) || "دفتر", c > 0 && c <= now ? Math.floor(c) : now);
+    const c = Number(x.created), r = await run(env, "INSERT INTO my_notebooks (user_id, id, title, created, course) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, id) DO NOTHING", me.id, String(x.id), clean(x.title, 60) || "دفتر", c > 0 && c <= now ? Math.floor(c) : now, courseOf(x.course));
     n += (r.meta && r.meta.changes) || 0;
   }
   return json({ ok: true });
+}
+
+/* تعديل دفتر أو حذفه (صاحبه فقط). الحذف يمسح ما كُتب فيه */
+async function notebook(req, env, me, del) {
+  const b = await body(req), id = b && String(b.id || "");
+  const n = id && NB.test(id) ? await one(env, "SELECT * FROM my_notebooks WHERE user_id = ? AND id = ? AND gone = 0", me.id, id) : null;
+  if (!n) return fail("not_found", 404);
+  if (del) {
+    await run(env, "UPDATE my_notebooks SET gone = 1, title = '', course = '' WHERE user_id = ? AND id = ?", me.id, id);
+    if (validDoc(b.doc)) await run(env, "DELETE FROM pdf_notes WHERE user_id = ? AND doc = ?", me.id, b.doc);
+    return json({ ok: true });
+  }
+  const title = b.title === undefined ? n.title : clean(b.title, 60), course = b.course === undefined ? n.course : courseOf(b.course);
+  if (!title) return fail("bad_request", 400);
+  await run(env, "UPDATE my_notebooks SET title = ?, course = ? WHERE user_id = ? AND id = ?", title, course, me.id, id);
+  return json({ ok: true, notebook: { id, title, created: n.created, course } });
 }
 
 export async function handleMine(req, env, { currentUser, now = Date.now } = {}) {
@@ -130,6 +150,7 @@ export async function handleMine(req, env, { currentUser, now = Date.now } = {})
   try {
     if (get && !op) return await list(env, me);
     if (post && op === "notebooks") return await notebooks(req, env, me, t);
+    if (post && (op === "notebook" || op === "notebook-delete")) return await notebook(req, env, me, op === "notebook-delete");
     if (!env.LECTURES) return fail("not_configured", 503);
     if (get && op.startsWith("file/")) return await file(req, env, me, op.slice(5));
     if (post && op === "start") return await start(req, env, me, t);
@@ -144,10 +165,10 @@ export async function handleMine(req, env, { currentUser, now = Date.now } = {})
         if (validDoc(b.doc)) await run(env, "DELETE FROM pdf_notes WHERE user_id = ? AND doc = ?", me.id, b.doc);
         return json({ ok: true });
       }
-      const name = clean(b.name, 120);
+      const name = b.name === undefined ? f.name : clean(b.name, 120), course = b.course === undefined ? f.course : courseOf(b.course);
       if (!name) return fail("bad_request", 400);
-      await run(env, "UPDATE my_files SET name = ? WHERE id = ? AND user_id = ?", name, id, me.id);
-      return json({ ok: true, file: pub({ ...f, name }) });
+      await run(env, "UPDATE my_files SET name = ?, course = ? WHERE id = ? AND user_id = ?", name, course, id, me.id);
+      return json({ ok: true, file: pub({ ...f, name, course }) });
     }
     return fail("not_found", 404);
   } catch (e) {

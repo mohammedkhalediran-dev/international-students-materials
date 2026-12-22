@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-ai138";
+var V = "medixa-ai139";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -12,7 +12,7 @@ var SHELL = [
   "course.html",
   "css/ai-modal.css?v=ai134",
   "css/chat.css?v=tg30",
-  "css/dafter.css?v=my136",
+  "css/dafter.css?v=my137",
   "css/dm.css?v=tg30",
   "css/exams.css?v=ex96",
   "css/fonts.css?v=fnt102",
@@ -51,14 +51,14 @@ var SHELL = [
   "js/assistant-page.js?v=ai134",
   "js/auth.js?v=my136",
   "js/chat.js?v=mx1",
-  "js/dafter.js?v=my136",
+  "js/dafter.js?v=my137",
   "js/delete-account.js?v=my136",
   "js/dm.js?v=mx1",
   "js/exams-home.js?v=lz105",
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
   "js/home.js?v=home128",
-  "js/i18n.js?v=ai138",
+  "js/i18n.js?v=ai139",
   "js/lab-card.js?v=lab129",
   "js/login-i18n.js?v=my136",
   "js/login.js?v=my136",
