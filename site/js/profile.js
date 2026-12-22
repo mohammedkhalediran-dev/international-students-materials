@@ -1,5 +1,5 @@
 /* js/profile.js — الملف الشخصي: بطاقة تعريفية على فكرة صورة أرسلها محمد (2026-12-22)، وتحتها الأقسام.
-   البطاقة: غلاف بصورة مبنى الجامعة، والصورة والاسم واسم المستخدم والصفة، ثم الانضمام وآخر معدل، ثم المعلومات الشخصية وزر التعديل.
+   البطاقة: غلاف بصورة مبنى الجامعة، والصورة والاسم واسم المستخدم والصفة، ثم المعلومات الشخصية وزر التعديل.
    كل قسم يفتح تفاصيله (#info، #username، #lectures، …) فيعمل زر الرجوع. الهاتف: شاشة واحدة في كل مرة. من 760px: القائمة بجانب التفاصيل.
    المصادر: auth/me، profile/public، profile/overview، profile/username، grades/me، exams، وبيانات الدراسة المتزامنة عبر MS.
    ما لا يصل من الخادم لا يُعرض. رقم الجواز لا يُحفظ في الموقع أصلاً. النصوص بثلاث لغات هنا عبر L(عربي، إنجليزي، فارسي). */
@@ -161,13 +161,6 @@
     if (uname) who.appendChild(uname.username ? add(el("p", "pf-id-user"), handle()) : add(el("p", "pf-id-user"), link(L("اختر اسم المستخدم", "Choose a username", "نام کاربری را انتخاب کنید"), "#username", "pf-id-pick")));
     who.appendChild(add(el("p", "pf-id-role"), icon(role && user.role !== "rep" ? "shield" : "cap", 18), el("span", "", role || L("طالب", "Student", "دانشجو"))));
     add(c, add(cover, art, ph, who));
-
-    var two = el("div", "pf-two"), avg = terms().filter(function (x) { return x.complete; }).pop();
-    function tile(ic, k, v, href) { var a = el(href ? "a" : "div", "pf-tile"); if (href) a.href = href; two.appendChild(add(a, add(el("span", "pf-ic is-sq"), icon(ic, 24)), add(el("span", "pf-kv"), el("span", "pf-k", k), v))); }
-    if (ov && ov.account && ov.account.created) tile("calendar", L("الانضمام إلى المنصة", "Joined", "تاریخ عضویت"), bdi(date(ov.account.created, { day: "numeric", month: LANG === "en" ? "short" : "long", year: "numeric" }), "pf-v"));
-    if (gradesOk() && prof().complete) tile("chart", L("آخر معدل", "Latest average", "آخرین معدل"), avg ? bdi(String(avg.average), "pf-v is-num") : el("span", "pf-v is-none", L("لم تُرفع درجاتك بعد", "No grades yet", "هنوز نمره‌ای ثبت نشده")), "#grades");
-    if (two.childElementCount) c.appendChild(two);
-
     var info = el("div", "pf-about"), dl = el("dl", "pf-fields"), sem = semName(MS.load("ms.sem", null)), student = !role || user.role === "rep" || !!prof().code;
     function field(ic, k, v, ltr) { if (v) dl.appendChild(add(el("div"), add(el("span", "pf-ic"), icon(ic, 22)), el("dt", "pf-k", k), add(el("dd", "pf-v"), bdi(v, "", ltr)))); }
     field("user", L("الاسم الكامل", "Full name", "نام کامل"), prof().fullName || user.name);
