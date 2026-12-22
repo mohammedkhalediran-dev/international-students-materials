@@ -510,12 +510,12 @@
         menuItem("today", "ماذا أراجع اليوم؟", "", function () { ask(T("ماذا أراجع اليوم؟"), "ask", { noFile: true }); });
       }
     }
-    function showMenu(on) {
+    function showMenu(on, byKey) {
       if (on) buildMenu();
       menu.hidden = !on; toolsBtn.setAttribute("aria-expanded", on ? "true" : "false");
-      if (on) { var f = menu.querySelector(".ai-mi:not(:disabled)"); if (f) f.focus(); }
+      if (on && byKey) { var f = menu.querySelector(".ai-mi:not(:disabled)"); if (f) f.focus(); } // بلوحة المفاتيح فقط
     }
-    toolsBtn.addEventListener("click", function (e) { e.stopPropagation(); showMenu(menu.hidden); });
+    toolsBtn.addEventListener("click", function (e) { e.stopPropagation(); showMenu(menu.hidden, e.detail === 0); });
     document.addEventListener("click", function (e) { if (!menu.hidden && !menu.contains(e.target)) showMenu(false); });
     root.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (!menu.hidden) { showMenu(false); toolsBtn.focus(); } else if (!pickSheet.hidden) pickClose(); else if (app.classList.contains("ai-side-open")) openSide(false); } });
 
