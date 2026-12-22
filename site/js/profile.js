@@ -116,7 +116,7 @@
     if (user.role === "admin") return L("مشرف الموقع", "Site admin", "مدیر سایت");
     if (user.role === "rep") return L("ممثل الكورس", "Course representative", "نماینده ترم");
     if (user.role === "uploader") return L("رافع محاضرات", "Lecture uploader", "بارگذار جلسه‌ها");
-    return L("طالب", "Student", "دانشجو");
+    return "";
   }
   function stat(value, unit, label, sub) {
     var s = el("div", "pf-stat"), v = el("div", "pf-stat-v"); add(v, bdi(value), unit ? el("span", "pf-stat-u", unit) : null);
@@ -139,7 +139,7 @@
     cam.addEventListener("click", pickPhoto); add(av, face, cam);
     var who = el("div", "pf-who"), nm = el("p", "pf-name"); nm.appendChild(bdi(name || "—")); who.appendChild(nm);
     var chips = el("div", "pf-chips"), sem = MS.load("ms.sem", null);
-    add(chips, chip(roleText(), user.role === "student" ? "cap" : "shield"), semName(sem) ? chip(semName(sem), "book") : null);
+    add(chips, user.role && user.role !== "student" ? chip(roleText(), "shield") : null, semName(sem) ? chip(semName(sem), "book") : null);
     if (gradesOk()) chips.appendChild(prof().complete ? chip(L("الملف مكتمل", "Profile complete", "پروفایل کامل"), "check", "is-ok") : chip(L("الملف غير مكتمل", "Profile incomplete", "پروفایل ناقص"), "", "is-wait"));
     add(top, av, who, chips); h.appendChild(top);
     msgNode = el("p", "pf-msg"); msgNode.setAttribute("role", "status"); h.appendChild(msgNode);
