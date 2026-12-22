@@ -443,3 +443,10 @@
 - على iPhone يُحسب clientY من موضع تمرير متأخر عن تمرير السكربت، فكان window.scrollBy مع كل حركة إصبع يضخّم الخطأ وتقفز الصفحات. الآن dragBy في studio-ink.js يحرّك أقسام الصفحات بـtransform أثناء اللمس، وdragEnd يمرّر المستند مرة واحدة عند رفع الإصبع (إصبع أو إصبعان). لا تمرّر النافذة بالسكربت أثناء لمس قائم.
 - رسالة «جلسة سابقة» (study-recovery-v88) تظهر فقط إن لم يعد القارئ إلى الموضع وحده، فوق حبة الصفحة، وتختفي بعد 9 ثوانٍ (آخر studio-tabs.js). تنبيهات التخزين في الصندوق نفسه تبقى.
 - الإصدار my138 وV = "medixa-my138". فحص: tests/studio_finger_pan_browser.py (يحاكي التأخر؛ INK_OLD لتشغيل محرك قديم للمقارنة).
+
+## المساعد داخل قارئ PDF (2026-12-22، بطلب محمد)
+- زر ✦ في رأس pdf-notes.html (js/studio-assistant.js، الأنماط آخر css/studio-extras.css): لوحة بجانب الملف من 700px ومن الأسفل على الهاتف. هي إطار لـ assistant.html?in=reader حتى لا تختلط الأنماط، ويُحمَّل عند أول فتح فقط.
+- الربط window.MedixaReaderAssistant (file, title, doc, page, save, back) يقرؤه js/assistant-page.js: المستند المفتوح نفسه بلا تنزيل ثانٍ، والصفحة الظاهرة («اشرح الصفحة التي أمامي»)، والحفظ عبر MedixaStudyStore فقط (لا تكتب medixa.study.v1 من الإطار).
+- ai-chat.js: خيارات page وsave وback؛ والصفحة المذكورة في السؤال تُرسل أولاً، وإن كانت بلا نص تُرسل صورتها.
+- الملفات الخاصة (api/mine/file) لا تُفهرس؛ يُرسل نص ما يخص السؤال فقط حين يسأل صاحبها.
+- الإصدار ai141 وV = "medixa-ai141". فحص: tests/studio_assistant_browser.py.

@@ -1,6 +1,7 @@
 /* js/ai-chat.js — المساعد الذكي.
    AIChat.mount(عنصر, opts) أو AIChat.popup(زر, opts).
    opts: title, note, placeholder, courseName, lectureTitle, context (ملخص نصي)، file (رابط PDF المحاضرة)، picker (قائمة اختيار المحاضرة).
+   داخل قارئ PDF (assistant.html?in=reader): page() = رقم الصفحة الظاهرة، وsave(mode, items) = الحفظ عبر مخزن القارئ المفتوح.
    - يقرأ ملف PDF المختار في المتصفح (pdf.js) ويرسل الصفحات الأقرب للسؤال مع أرقامها، فيذكر الجواب رقم الصفحة.
    - «اختبرني» و«بطاقات» تصنع أسئلة من الملف، وتُحفظ في أدوات الدراسة لهذا الملف (قارئ PDF) على هذا الجهاز ثم تُزامَن مع الحساب.
    - الخادم يضيف بيانات المنصة (المواد، الجدول، الامتحانات، التبليغات، التقدّم) حسب صلاحية الطالب. */
@@ -171,10 +172,11 @@
   }
   /* يطلب الطالب شكلاً أو جدولاً في صفحة محددة: «ما الشكل في صفحة 4» */
   var FIG = /(صور|شكل|جدول|مخطط|رسم|figure|fig\.?|table|diagram|image|chart|graph)/i;
-  function pageAsked(q) {
+  function pageNamed(q) {
     var m = /(?:صفحة|الصفحة|ص|page|p\.?)\s*(\d{1,3})/i.exec(String(q || ""));
-    return m && FIG.test(q) ? Number(m[1]) : 0;
+    return m ? Number(m[1]) : 0;
   }
+  function pageAsked(q) { return FIG.test(q) ? pageNamed(q) : 0; }
   /* صورة من الجهاز: تصغير إلى 1280 بكسل JPEG حتى تبقى صغيرة */
   var MAX_SIDE = 1280;
   function shrinkImage(file) {
@@ -204,11 +206,12 @@
     if (!pages.length) return [];
     var total = pages.reduce(function (n, x) { return n + x.t.length; }, 0);
     if (total <= BUDGET) return pages;
+    var named = pageNamed(question);
     var words = String(question || "").toLowerCase().split(/[^a-z0-9؀-ۿ]+/).filter(function (w) { return w.length > 2 && !STOP.test(w); });
     var scored = pages.map(function (x) {
       var low = x.t.toLowerCase(), s = 0;
       words.forEach(function (w) { var i = low.indexOf(w); while (i !== -1) { s++; i = low.indexOf(w, i + w.length); } });
-      return { x: x, s: s };
+      return { x: x, s: x.p === named ? 1e6 : s }; // الصفحة المذكورة في السؤال أولاً
     });
     if (!whole && scored.some(function (y) { return y.s > 0; })) {
       var out = [], used = 0;
@@ -618,6 +621,7 @@
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
       menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
       menuHead("من المحاضرة");
+      if (opts.page && lec) menuItem("book", "اشرح الصفحة التي أمامي", "", askPage);
       menuItem("quiz", "اختبرني من المحاضرة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, lec);
       menuItem("cards", "بطاقات مراجعة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); }, lec);
       menuItem("sheet", "ورقة مذاكرة", lec ? "المصطلح والنطق والشرح وحيلة الحفظ" : "اختر محاضرة أولاً", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, lec);
@@ -693,9 +697,11 @@
       b.appendChild(el("span", "ai-sg-t", T(text)));
       b.addEventListener("click", fn); sugg.appendChild(b);
     }
+    function askPage() { ask(T("اشرح لي الصفحة") + " " + opts.page(), "ask"); }
     function buildSugg() {
       sugg.textContent = "";
       if (hasLecture()) {
+        if (opts.page) suggestion("اشرح الصفحة التي أمامي", askPage, "book", 5);
         suggestion("لخّص لي هذه المحاضرة", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, "sheet", 2);
         suggestion("اختبرني بخمسة أسئلة", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, "quiz", 4);
         suggestion("بطاقات مراجعة", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); }, "cards", 3);
@@ -746,7 +752,7 @@
       if (it) {
         pdfText(it.url).catch(function () {}); // نبدأ القراءة مبكراً
         lecChip.appendChild(ico("book"));
-        var t = el("span", "ai-lec-t"); t.dir = "auto"; plain(t, it.course + " · " + it.number + (it.title ? " — " + it.title : "")); lecChip.appendChild(t);
+        var t = el("span", "ai-lec-t"); t.dir = "auto"; plain(t, [it.course, it.number].filter(function (x) { return x || x === 0; }).join(" · ") + (it.title ? (it.course || it.number ? " — " : "") + it.title : "")); lecChip.appendChild(t);
         if (opts.picker) { var rm = iconBtn("close", "بلا محاضرة", "ai-lec-x"); rm.addEventListener("click", function () { setLecture(null); }); lecChip.appendChild(rm); }
       }
       buildSugg();
@@ -850,11 +856,11 @@
         var openA = el("a", "btn btn-secondary btn-sm", T("افتح الملف في القارئ"));
         openA.href = "pdf-notes.html?file=" + encodeURIComponent(fileNow.url);
         sv.addEventListener("click", function () {
-          var done = saveToStudy(fileNow.url, mode, items);
+          var done = opts.save ? opts.save(mode, items) : saveToStudy(fileNow.url, mode, items);
           sv.disabled = true;
           sv.textContent = done ? T("حُفظت ✓ تجدها في أدوات الدراسة داخل القارئ") : T("تعذّر الحفظ على هذا الجهاز");
         });
-        row.appendChild(sv); row.appendChild(openA); box.appendChild(row);
+        row.appendChild(sv); if (!opts.save) row.appendChild(openA); box.appendChild(row);
       }
     }
 
@@ -1027,7 +1033,7 @@
       } else if (res.status === 401) {
         wait.className = "ai-msg ai-err"; wait.textContent = "";
         var a = el("a", "", T("سجّل الدخول لتستخدم المساعد الذكي"));
-        a.href = "login.html?next=" + encodeURIComponent(location.pathname.split("/").pop() + location.search);
+        a.href = "login.html?next=" + encodeURIComponent(opts.back || location.pathname.split("/").pop() + location.search);
         wait.appendChild(a);
       } else fail(wait, res.j.message || T("حدث خطأ، حاول مرة أخرى."));
       if (res.j && res.j.quota) setQuota(res.j.quota);
@@ -1125,6 +1131,12 @@
       var pagesP = file ? pdfText(file.url).then(function (pg) { return pickPages(pg, q, mode !== "ask"); }, function () { return null; }) : Promise.resolve(null);
       var pageNo = !img && file && mode === "ask" ? pageAsked(q) : 0;
       var imgP = pageNo ? pageImage(file.url, pageNo).catch(function () { return null; }) : Promise.resolve(img);
+      // «اشرح لي الصفحة 7» وهي صورة بلا نص: نرسل صورتها
+      if (!pageNo && !img && file && mode === "ask" && pageNamed(q)) imgP = pagesP.then(function (pg) {
+        var n = pageNamed(q);
+        if (!pg || pg.some(function (x) { return x.p === n && x.t.length > 40; })) return null;
+        return pageImage(file.url, n).catch(function () { return null; });
+      });
       Promise.all([pagesP, imgP]).then(function (got) {
         var pages = got[0]; img = got[1];
         if (file && !pages) wait.textContent = T("تعذّرت قراءة الملف؛ سأجيب بلا نصه.");

@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-ai140";
+var V = "medixa-ai141";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -27,7 +27,7 @@ var SHELL = [
   "css/semester.css?v=step58",
   "css/studio-annotations.css?v=ink2",
   "css/studio-compact.css?v=my138",
-  "css/studio-extras.css?v=nw65b",
+  "css/studio-extras.css?v=ai141",
   "css/studio-objects.css?v=ink2",
   "css/studio-search.css?v=ink2",
   "css/studio-settings.css?v=nw65b",
@@ -45,10 +45,10 @@ var SHELL = [
   "fonts/ibm-plex-sans-arabic-400-arabic.woff2",
   "grades.html",
   "index.html",
-  "js/ai-chat.js?v=ai134",
+  "js/ai-chat.js?v=ai141",
   "js/anki-scheduler.js",
   "js/app.js?v=my136",
-  "js/assistant-page.js?v=ai134",
+  "js/assistant-page.js?v=ai141",
   "js/auth.js?v=my136",
   "js/chat.js?v=mx1",
   "js/dafter.js?v=my137",
@@ -58,7 +58,7 @@ var SHELL = [
   "js/exams.js?v=ex96",
   "js/grades.js?v=step66",
   "js/home.js?v=home128",
-  "js/i18n.js?v=ai139",
+  "js/i18n.js?v=ai141",
   "js/lab-card.js?v=lab129",
   "js/login-i18n.js?v=my136",
   "js/login.js?v=my136",
@@ -78,6 +78,7 @@ var SHELL = [
   "js/questions.js?v=step58",
   "js/report-problem.js?v=rep23",
   "js/studio-assets.js?v=img66",
+  "js/studio-assistant.js?v=ai141",
   "js/studio-compact.js?v=nw65b",
   "js/studio-core.js?v=compact2",
   "js/studio-ink.js?v=my138",
