@@ -212,3 +212,86 @@ body.ai-page { margin: 0; background: var(--color-bg); overflow: hidden; }
 .ai-eval-q { margin: 0; font-weight: 600; }
 .ai-eval small { color: var(--color-muted); }
 .ai-eval-x { margin: var(--space-1) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+
+/* ===== المرحلة السابعة (ai132): ترتيب أهدأ وأوضح ===== */
+/* أشرطة تمرير رفيعة بدل الرمادية العريضة */
+.ai-scroll, .ai-convs, .ai-menu, .ai-pick-list, .ai-table { scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
+.ai-scroll::-webkit-scrollbar, .ai-convs::-webkit-scrollbar, .ai-menu::-webkit-scrollbar, .ai-pick-list::-webkit-scrollbar { width: 6px; height: 6px; }
+.ai-scroll::-webkit-scrollbar-thumb, .ai-convs::-webkit-scrollbar-thumb, .ai-menu::-webkit-scrollbar-thumb, .ai-pick-list::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 6px; }
+.ai-scroll::-webkit-scrollbar-track { background: transparent; }
+
+/* الرأس: اسم المساعد في الوسط قبل أول سؤال */
+.ai-ttl:empty::before { content: attr(data-brand); color: var(--color-heading); font-family: var(--font-display); }
+.ai-wide:not(.ai-side-hidden) .ai-ttl:empty::before { content: ""; }
+
+/* البداية: اقتراحات صفوف كاملة بأيقونات بدل فقاعات ملتفّة */
+.ai-hero { gap: var(--space-2); }
+.ai-hello { margin-block-start: var(--space-3); letter-spacing: -.01em; }
+.ai-sugg { display: grid; grid-template-columns: 1fr; gap: var(--space-2); width: min(440px, 100%); margin-block-start: var(--space-5); }
+.ai-sg { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); text-align: start; font-size: var(--text-sm); box-shadow: 0 1px 0 rgba(16, 40, 63, .04); transition: border-color .15s, background .15s; }
+.ai-sg .ai-ico { width: 18px; height: 18px; color: var(--color-secondary-ink); }
+.ai-sg:hover { background: var(--color-surface-alt); }
+@media (min-width: 700px) { .ai-wide .ai-sugg { grid-template-columns: repeat(3, 1fr); width: min(var(--ai-col), 100%); } .ai-wide .ai-sg { flex-direction: column; align-items: flex-start; gap: var(--space-2); min-height: 84px; } }
+
+/* الانتظار: نص لامع هادئ بدل نص ثابت، وخطوات على خط زمني */
+.ai-pending, .ai-typing .ai-dots { display: inline-block; background: linear-gradient(90deg, var(--color-muted) 0%, var(--color-muted) 35%, var(--color-text) 50%, var(--color-muted) 65%, var(--color-muted) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: ai-shine 1.8s linear infinite; }
+.ai-app .ai-pending { align-self: flex-start; font-size: var(--text-sm); }
+.ai-typing .ai-dots { font-size: var(--text-sm); }
+@keyframes ai-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.ai-steps { gap: var(--space-2); padding: var(--space-1) 0 var(--space-1) 0; padding-inline-start: var(--space-3); background: transparent; border-inline-start: 2px solid var(--color-border); border-radius: 0; font-size: var(--text-sm); }
+.ai-step { align-items: flex-start; gap: var(--space-2); line-height: 1.6; }
+.ai-step-dot { margin-block-start: 7px; }
+.ai-step .ai-ico { width: 16px; height: 16px; margin-block-start: 3px; color: var(--color-success); }
+.ai-step-t { display: flex; flex-wrap: wrap; gap: 0 var(--space-1); min-width: 0; }
+.ai-step-w { color: var(--color-text); overflow-wrap: anywhere; }
+.ai-step-i { margin-inline-start: 0; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-surface-alt); font-size: var(--text-xs); white-space: nowrap; }
+
+/* الجواب: عناوين وقوائم وجداول أوضح */
+.ai-body .ai-h { font-family: var(--font-display); }
+.ai-body ul, .ai-body ol { margin-block: var(--space-1) var(--space-3); padding-inline-start: var(--space-5); }
+.ai-body li { margin-block-end: var(--space-1); }
+.ai-table { border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.ai-table table { min-width: 100%; }
+.ai-table th, .ai-table td { border: 0; border-block-end: 1px solid var(--color-border); padding: var(--space-2) var(--space-3); }
+.ai-table tr:last-child td { border-block-end: 0; }
+.ai-table th { background: var(--color-surface-alt); font-size: var(--text-xs); color: var(--color-muted); }
+
+/* المصادر: رقم صغير ثم اسم مختصر لا يلتف */
+.ai-sources { gap: var(--space-2); border-block-start: 0; padding-block-start: 0; margin-block-start: var(--space-3); }
+.ai-sources-h { display: inline-flex; align-items: center; gap: var(--space-1); }
+.ai-sources-h .ai-ico { width: 14px; height: 14px; }
+.ai-src { display: inline-flex; align-items: center; gap: var(--space-2); max-width: min(280px, 100%); padding: 3px var(--space-3) 3px 3px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); }
+[dir="ltr"] .ai-src { padding: 3px 3px 3px var(--space-3); }
+.ai-src:hover { border-color: var(--color-secondary); background: var(--color-surface); }
+.ai-src-n { flex: none; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--color-secondary-soft); color: var(--color-secondary-ink); font-weight: 600; }
+.ai-src-t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* تحت الجواب: أيقونات في صف، واقتراحات المتابعة في صف خاص */
+.ai-tools { flex-direction: column; align-items: stretch; gap: var(--space-2); margin-block-start: var(--space-2); }
+.ai-acts { margin-inline: -6px 0; }
+.ai-next { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ai-next .ai-chip, .ai-sheet .ai-chip { padding: var(--space-1) var(--space-3); font-size: var(--text-xs); }
+.ai-sheet .ai-tools { flex-direction: row; }
+
+/* الخطأ: بطاقة هادئة مع زر إعادة */
+.ai-app .ai-err { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); border: 1px solid var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 35%, transparent); color: var(--color-text); font-size: var(--text-sm); line-height: 1.7; }
+.ai-err > .ai-ico { color: var(--color-danger); }
+.ai-err-t { flex: 1; min-width: 12em; }
+.ai-retry { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.ai-retry .ai-ico { width: 15px; height: 15px; }
+.ai-retry:hover { border-color: var(--color-secondary); }
+
+/* قائمة الأدوات: أقسام قصيرة بلا أسطر شرح إلا للمعطّل */
+.ai-menu { gap: 0; padding: var(--space-1); }
+.ai-menu-h { margin: var(--space-2) var(--space-3) 2px; color: var(--color-muted); font-size: var(--text-xs); font-weight: 600; }
+.ai-menu .ai-mi { padding-block: 9px; }
+
+/* قائمة المحادثات */
+.ai-convs-h { margin-block-start: var(--space-4); }
+.ai-conv-open { padding-block: 9px; }
+
+/* صندوق الكتابة */
+.ai-composer { border-color: var(--color-border); box-shadow: 0 4px 24px rgba(16, 40, 63, .08); }
+[data-theme="dark"] .ai-composer { box-shadow: 0 4px 24px rgba(0, 0, 0, .35); }
+.ai-app .ai-note { color: var(--color-muted); opacity: .85; }
+@media (prefers-reduced-motion: reduce) { .ai-pending, .ai-typing .ai-dots { animation: none; color: var(--color-muted); background: none; } }
