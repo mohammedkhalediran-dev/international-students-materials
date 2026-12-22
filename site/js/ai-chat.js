@@ -60,9 +60,40 @@
       }
       list = null;
       var h = /^#{1,6}\s+(.*)$/.exec(line);
-      var p = el("p", h ? "ai-h" : "ai-p");
-      inline(p, h ? h[1] : line);
+      if (h) { var hh = el("p", "ai-h"); inline(hh, h[1]); box.appendChild(hh); return; }
+      var bare = line.replace(/\*\*/g, "");
+      // سطر المصطلح الإنجليزي وحده: يظهر بارزاً من اليسار إلى اليمين
+      if (!ARABIC.test(bare) && /[A-Za-z]/.test(bare) && bare.length <= 90) { var tm = el("p", "ai-p ai-term"); tm.dir = "ltr"; tm.lang = "en"; tm.textContent = bare; box.appendChild(tm); return; }
+      // سطور بعنوان (النطق، الشرح، حيلة الحفظ…): العنوان شارة صغيرة، وحيلة الحفظ في صندوق مميز
+      var lb = LABELS.exec(bare);
+      if (lb) {
+        var kind = /النطق/.test(lb[1]) ? "say" : /حيل|تذك/.test(lb[1]) ? "tip" : /ملاحظ|انتب/.test(lb[1]) ? "note" : /مثال/.test(lb[1]) ? "ex" : "def";
+        var lp = el("p", "ai-p ai-lab ai-lab-" + kind); lp.dir = "rtl";
+        lp.appendChild(el("span", "ai-lbl", lb[1]));
+        inline(lp, line.replace(/^\**[^:：]*[:：]\**\s*/, ""));
+        box.appendChild(lp); return;
+      }
+      var p = el("p", "ai-p");
+      inline(p, line);
       box.appendChild(p);
+    });
+    cites(box);
+  }
+  var ARABIC = /[\u0600-\u06FF]/;
+  var LABELS = /^(النطق|الشرح|حيلة الحفظ|حيلة للحفظ|الحيلة|تذكّر|تذكر|ملاحظة|انتبه|مثال|التعريف)\s*[:：]/;
+  /* «(م1، ص 2)» داخل الجواب ← شارة صغيرة واضحة */
+  var CITE = /\((م\d+)\s*[،,]\s*(ص\s*\d+)\)/;
+  function cites(box) {
+    if (!document.createTreeWalker) return;
+    var w = document.createTreeWalker(box, 4), nodes = [], n;
+    while ((n = w.nextNode())) if (CITE.test(n.nodeValue)) nodes.push(n);
+    nodes.forEach(function (t) {
+      var parts = t.nodeValue.split(/\((م\d+)\s*[،,]\s*(ص\s*\d+)\)/), frag = document.createDocumentFragment();
+      for (var i = 0; i < parts.length; i += 3) {
+        if (parts[i]) frag.appendChild(document.createTextNode(parts[i]));
+        if (i + 2 < parts.length) frag.appendChild(el("span", "ai-cite", parts[i + 1] + " · " + parts[i + 2].replace(/\s+/, " ")));
+      }
+      t.parentNode.replaceChild(frag, t);
     });
   }
 
@@ -237,7 +268,10 @@
     gauge: "M4 18a8 8 0 1116 0M12 18l4-5",
     alert: "M12 8v5M12 16.5h.01M12 3a9 9 0 100 18 9 9 0 000-18z",
     arrow: "M15 6l-6 6 6 6",
-    spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"
+    spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6",
+    chat: "M5 5h14v10H9l-4 4V5z",
+    bulb: "M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z",
+    home: "M4 11l8-7 8 7M6 10v10h12V10"
   };
   function ico(name) {
     var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
@@ -300,6 +334,13 @@
     searchWrap.appendChild(search);
     var list = el("div", "ai-convs"); list.setAttribute("role", "list");
     side.appendChild(sideHead); side.appendChild(newBtn); side.appendChild(searchWrap); side.appendChild(list);
+    var me = firstName();
+    if (me || opts.home) {
+      var foot = el("div", "ai-side-foot");
+      if (me) { var av = el("span", "ai-av", me.charAt(0)); foot.appendChild(av); var nm = el("span", "ai-me", me); nm.dir = "auto"; foot.appendChild(nm); }
+      if (opts.home) { var hm = el("a", "ai-ib ai-side-home"); hm.href = opts.home; hm.setAttribute("aria-label", T("الرئيسية")); hm.title = T("الرئيسية"); hm.appendChild(ico("home")); foot.appendChild(hm); }
+      side.appendChild(foot);
+    }
 
     // الرأس
     var top = el("div", "ai-top");
@@ -313,16 +354,22 @@
     // المحادثة
     var scroller = el("div", "ai-scroll");
     var hero = el("div", "ai-hero");
-    hero.appendChild(el("span", "ai-mark ai-mark-lg", "M"));
+    var greet = el("div", "ai-greet");
+    greet.appendChild(el("span", "ai-mark ai-mark-lg", "M"));
     var h = new Date().getHours(), name = firstName();
     var hello = el("h2", "ai-hello", (h >= 5 && h < 12 ? T("صباح الخير") : T("مساء الخير")) + (name ? T("، ") + name : ""));
     hello.dir = "auto";
-    hero.appendChild(hello);
+    greet.appendChild(hello);
+    hero.appendChild(greet);
     var sub = el("p", "ai-sub", opts.lectureTitle ? T("اسألني عن هذه المحاضرة:") + " " + opts.lectureTitle : T(opts.placeholderHero || "كيف أساعدك في مذاكرتك اليوم؟"));
     sub.dir = "auto";
     hero.appendChild(sub);
+    // نقطة البداية: بطاقات سريعة + آخر المحادثات (تحت صندوق الكتابة في الشاشة الواسعة، وتحت التحية في الهاتف)
+    var starters = el("div", "ai-start");
     var sugg = el("div", "ai-sugg");
-    hero.appendChild(sugg);
+    var recent = el("div", "ai-recent"); recent.hidden = true;
+    starters.appendChild(sugg); starters.appendChild(recent);
+    hero.appendChild(starters);
     var log = el("div", "ai-log"); log.setAttribute("aria-live", "polite");
     scroller.appendChild(hero); scroller.appendChild(log);
     main.appendChild(scroller);
@@ -332,7 +379,7 @@
     var ctxRow = el("div", "ai-ctx");
     var lecChip = el("div", "ai-lec"); lecChip.hidden = true;
     var chip = el("div", "ai-pic"); chip.hidden = true;
-    ctxRow.appendChild(lecChip); ctxRow.appendChild(chip);
+    ctxRow.appendChild(chip);
     var form = el("form", "ai-form ai-composer");
     var label = el("label", "ai-label ai-sr", T("اكتب سؤالك"));
     var input = el("textarea", "ai-input");
@@ -343,7 +390,7 @@
     var send = el("button", "ai-send"); send.type = "submit"; send.setAttribute("aria-label", T("إرسال")); send.title = T("إرسال"); send.appendChild(ico("send"));
     var stop = el("button", "ai-send ai-stop"); stop.type = "button"; stop.setAttribute("aria-label", T("إيقاف")); stop.title = T("إيقاف"); stop.appendChild(ico("stop")); stop.hidden = true;
     var fileIn = el("input"); fileIn.type = "file"; fileIn.accept = "image/*"; fileIn.hidden = true;
-    form.appendChild(label); form.appendChild(toolsBtn); form.appendChild(input); form.appendChild(send); form.appendChild(stop); form.appendChild(fileIn);
+    form.appendChild(label); form.appendChild(input); form.appendChild(toolsBtn); form.appendChild(lecChip); form.appendChild(send); form.appendChild(stop); form.appendChild(fileIn);
     var note = el("p", "ai-note", T(opts.note || "قد يخطئ المساعد؛ راجع الملف للتأكد."));
     dock.appendChild(ctxRow); dock.appendChild(form); dock.appendChild(note);
     main.appendChild(dock);
@@ -358,12 +405,35 @@
     function toEnd() { scroller.scrollTop = scroller.scrollHeight; }
     function setQuota(q) { if (q) note.textContent = T("المتبقي اليوم:") + " " + q.remaining + " / " + q.limit; }
     function hasLecture() { return !!(current || opts.context); }
-    function showHero(on) { hero.hidden = !on; app.classList.toggle("ai-empty", on); }
+    function showHero(on) { hero.hidden = !on; starters.hidden = !on; app.classList.toggle("ai-empty", on); if (on) drawRecent(); }
+    /* آخر المحادثات في شاشة البداية: تكمل من حيث توقفت بضغطة */
+    function drawRecent() {
+      recent.textContent = "";
+      var items = convs.filter(function (c) { return c.id !== conv; }).slice(0, 3);
+      recent.hidden = !items.length;
+      if (!items.length) return;
+      recent.appendChild(el("div", "ai-recent-h", T("تابع من حيث توقفت")));
+      var now = Date.now();
+      items.forEach(function (c) {
+        var b = el("button", "ai-recent-it"); b.type = "button";
+        b.appendChild(ico("chat"));
+        var t = el("span", "ai-recent-t", c.title || T("محادثة")); t.dir = "auto"; b.appendChild(t);
+        b.appendChild(el("small", "ai-recent-d", T(dayGroup(c.updated_at, now))));
+        b.addEventListener("click", function () { openConv(c.id, c.title); });
+        recent.appendChild(b);
+      });
+    }
 
     /* ===== العرض حسب العرض المتاح: عمود جانبي ثابت في الشاشات الواسعة، ودرج في الضيقة ===== */
     function layout() {
       var w = root.getBoundingClientRect().width || window.innerWidth;
       app.classList.toggle("ai-wide", w >= 860);
+      var mw = main.getBoundingClientRect().width || w;
+      app.classList.toggle("ai-roomy", mw >= 880);
+      // البطاقات السريعة تحت صندوق الكتابة حين يكون في وسط الشاشة
+      var wantAfterDock = app.classList.contains("ai-wide");
+      if (wantAfterDock && starters.parentNode !== main) main.insertBefore(starters, dock.nextSibling);
+      else if (!wantAfterDock && starters.parentNode !== hero) hero.appendChild(starters);
     }
     layout();
     if (window.ResizeObserver) new ResizeObserver(layout).observe(root); else window.addEventListener("resize", layout);
@@ -373,10 +443,11 @@
       if (on) { loadConvs(); setTimeout(function () { search.focus(); }, 60); }
     }
     histBtn.addEventListener("click", function () {
-      if (app.classList.contains("ai-wide")) app.classList.toggle("ai-side-hidden");
+      if (app.classList.contains("ai-wide")) { app.classList.toggle("ai-side-hidden"); layout(); }
       else openSide(!app.classList.contains("ai-side-open"));
       loadConvs();
     });
+    scroller.addEventListener("scroll", function () { top.classList.toggle("is-scrolled", scroller.scrollTop > 4); }, { passive: true });
     sideClose.addEventListener("click", function () { openSide(false); });
     scrim.addEventListener("click", function () { openSide(false); });
     if (opts.full) loadConvs();
@@ -388,7 +459,7 @@
       convsLoaded = true;
       return fetch("api/assistant/conversations" + (q ? "?q=" + encodeURIComponent(q) : ""), { credentials: "same-origin" })
         .then(function (r) { return r.ok ? r.json() : { items: [] }; })
-        .then(function (j) { if (q === undefined || q === search.value.trim()) { if (!q) convs = j.items || []; drawConvs(j.items || [], q); } })
+        .then(function (j) { if (q === undefined || q === search.value.trim()) { if (!q) { convs = j.items || []; if (!hero.hidden) drawRecent(); } drawConvs(j.items || [], q); } })
         .catch(function () { convsLoaded = false; });
     }
     search.addEventListener("input", function () {
@@ -599,21 +670,24 @@
     root.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (!menu.hidden) { showMenu(false); toolsBtn.focus(); } else if (!pickSheet.hidden) pickClose(); else if (app.classList.contains("ai-side-open")) openSide(false); } });
 
     // اقتراحات البداية (تختفي بعد أول سؤال)
-    function suggestion(text, fn, icon) {
-      var b = el("button", "ai-sg"); b.type = "button"; b.dir = "auto";
-      b.appendChild(ico(icon || "spark")); b.appendChild(el("span", "", T(text)));
+    function suggestion(text, fn, icon, hue) {
+      var b = el("button", "ai-sg hue-" + (hue || 2)); b.type = "button"; b.dir = "auto";
+      var tile = el("span", "ai-sg-i"); tile.appendChild(ico(icon || "spark")); b.appendChild(tile);
+      b.appendChild(el("span", "ai-sg-t", T(text)));
       b.addEventListener("click", fn); sugg.appendChild(b);
     }
     function buildSugg() {
       sugg.textContent = "";
       if (hasLecture()) {
-        suggestion("لخّص لي هذه المحاضرة", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, "sheet");
-        suggestion("اختبرني بخمسة أسئلة", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, "quiz");
-        suggestion("ما أهم ما في هذه المحاضرة للامتحان؟", function () { ask(T("ما أهم ما في هذه المحاضرة للامتحان؟"), "ask"); }, "past");
+        suggestion("لخّص لي هذه المحاضرة", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, "sheet", 2);
+        suggestion("اختبرني بخمسة أسئلة", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, "quiz", 4);
+        suggestion("بطاقات مراجعة", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); }, "cards", 3);
+        suggestion("ما أهم ما في هذه المحاضرة للامتحان؟", function () { ask(T("ما أهم ما في هذه المحاضرة للامتحان؟"), "ask"); }, "past", 1);
       } else {
-        suggestion("ماذا أراجع اليوم؟", function () { ask(T("ماذا أراجع اليوم؟"), "ask"); }, "today");
-        suggestion("متى امتحاني القادم؟", function () { ask(T("متى امتحاني القادم؟"), "ask"); }, "plan");
-        if (opts.picker) suggestion("ابنِ لي خطة مذاكرة", function () { ask(T("ابنِ لي خطة مذاكرة تغطي كل محاضرات موادي حتى الامتحان."), "ask", { noFile: true }); }, "sheet");
+        suggestion("ماذا أراجع اليوم؟", function () { ask(T("ماذا أراجع اليوم؟"), "ask"); }, "today", 2);
+        suggestion("متى امتحاني القادم؟", function () { ask(T("متى امتحاني القادم؟"), "ask"); }, "plan", 1);
+        if (opts.picker) suggestion("ابنِ لي خطة مذاكرة", function () { ask(T("ابنِ لي خطة مذاكرة تغطي كل محاضرات موادي حتى الامتحان."), "ask", { noFile: true }); }, "sheet", 4);
+        suggestion("راجع أخطائي", reviewMistakes, "mistakes", 3);
       }
     }
 
@@ -711,23 +785,37 @@
       box.textContent = "";
       box.classList.add("ai-items");
       if (extra.review) box.appendChild(el("p", "ai-sheet-h", T("مراجعة أخطائك") + " (" + items.length + ")"));
+      var total = items.length, answered = 0, right = 0, LET = ["أ", "ب", "ج", "د", "هـ", "و"];
+      var score = el("div", "ai-score"); score.hidden = true;
       items.forEach(function (it, n) {
-        var c = el("div", "ai-q");
-        var head = el("p", "ai-qh", (n + 1) + ". " + it.q); head.dir = "auto"; c.appendChild(head);
+        var c = el("div", "ai-q" + (mode === "cards" ? " ai-flash" : ""));
+        c.appendChild(el("span", "ai-qn", (mode === "cards" ? T("بطاقة") : T("سؤال")) + " " + (n + 1) + " " + T("من") + " " + total));
+        var head = el("p", "ai-qh", it.q); head.dir = "auto"; c.appendChild(head);
         if (mode === "cards") {
           var d = el("details", "ai-ans"); var s = el("summary", "", T("أظهر الجواب")); d.appendChild(s);
           var p = el("p", "ai-p", it.a); p.dir = "auto"; d.appendChild(p); c.appendChild(d);
+          d.addEventListener("toggle", function () { c.classList.toggle("is-open", d.open); });
         } else {
           var opts_ = el("div", "ai-opts"), why = el("p", "ai-why"); why.dir = "auto";
           why.hidden = true;
           it.options.forEach(function (o, i) {
-            var b = el("button", "ai-opt", o); b.type = "button"; b.dir = "auto";
+            var b = el("button", "ai-opt"); b.type = "button"; b.dir = "auto";
+            b.appendChild(el("span", "ai-opt-l", LET[i] || String(i + 1)));
+            var ot = el("span", "ai-opt-t", o); ot.dir = "auto"; b.appendChild(ot);
             b.addEventListener("click", function () {
               if (c.dataset.done) return; c.dataset.done = "1";
               b.classList.add(i === it.correct ? "is-right" : "is-wrong");
               opts_.children[it.correct].classList.add("is-right");
+              c.classList.add(i === it.correct ? "is-right" : "is-wrong");
               why.hidden = false;
               noteAnswer(it, i === it.correct, fileRef, course);
+              answered++; if (i === it.correct) right++;
+              if (answered === total) {
+                score.hidden = false; score.textContent = "";
+                score.appendChild(el("strong", "", T("نتيجتك:") + " " + right + " " + T("من") + " " + total));
+                var bar = el("span", "ai-score-bar"), fill = el("span"); fill.style.width = Math.round(100 * right / total) + "%"; bar.appendChild(fill); score.appendChild(bar);
+                score.appendChild(el("small", "", right === total ? T("ممتاز! أجبت عن كل الأسئلة صحيحاً.") : T("الأسئلة التي أخطأت فيها محفوظة في «راجع أخطائي».")));
+              }
             });
             opts_.appendChild(b);
           });
@@ -738,6 +826,7 @@
         if (it.page) c.appendChild(el("small", "ai-page", T("صفحة الجواب في الملف:") + " " + it.page));
         box.appendChild(c);
       });
+      if (mode !== "cards") box.appendChild(score);
       if (fileNow && fileNow.url) {
         var row = el("div", "ai-save");
         var sv = el("button", "btn btn-primary btn-sm", T("احفظها في أدوات الدراسة لهذا الملف")); sv.type = "button";
@@ -752,21 +841,32 @@
       }
     }
 
+    /* لوحة الجواب: المصادر وأدوات المتابعة. بجانب الجواب في الشاشة الواسعة، وتحته في الهاتف */
+    function rail(box) {
+      var r = null;
+      [].forEach.call(box.children, function (c) { if (c.classList.contains("ai-rail")) r = c; });
+      if (!r) { r = el("aside", "ai-rail"); r.setAttribute("aria-label", T("المصادر")); box.appendChild(r); box.classList.add("has-rail"); }
+      return r;
+    }
     /* المصادر: المحاضرات والصفحات التي اعتمد عليها الجواب (روابط تفتح المادة) */
     function showSources(box, list) {
       var old = box.querySelector(".ai-sources"); if (old) old.remove();
       if (!list || !list.length) return;
       var seen = {}, wrap = el("div", "ai-sources");
-      var h = el("span", "ai-sources-h"); h.appendChild(ico("book")); h.appendChild(el("span", "", T("المصادر"))); wrap.appendChild(h);
+      var h = el("div", "ai-rail-h"); h.appendChild(ico("book")); h.appendChild(el("span", "", T("المصادر"))); wrap.appendChild(h);
       list.forEach(function (s) {
         var label = s.site ? T("دليل Medixa") : s.course + (s.number ? " · " + T("محاضرة") + " " + s.number : "") + (s.page ? " · " + T("ص") + " " + s.page : "");
         if (seen[label]) return; seen[label] = 1;
         var a = el("a", "ai-src"); a.href = s.href; a.title = (s.title ? s.title + " — " : "") + label;
         if (s.n) a.appendChild(el("b", "ai-src-n", "م" + s.n));
-        var lt = el("span", "ai-src-t", label); lt.dir = "auto"; a.appendChild(lt);
+        var tx = el("span", "ai-src-t");
+        var c1 = el("span", "ai-src-c", s.site ? T("دليل Medixa") : s.course); c1.dir = "auto"; tx.appendChild(c1);
+        var where = s.site ? "" : (s.number ? T("محاضرة") + " " + s.number : "") + (s.page ? (s.number ? " · " : "") + T("ص") + " " + s.page : "");
+        if (where) tx.appendChild(el("span", "ai-src-w", where));
+        a.appendChild(tx);
         wrap.appendChild(a);
       });
-      box.appendChild(wrap);
+      var r = rail(box); r.insertBefore(wrap, r.firstChild);
     }
     /* أدوات هادئة تحت الجواب: نسخ، 👍/👎، إعادة الجواب (آخر جواب فقط)، واقتراحات تكمل الحديث عن المحاضرة المذكورة */
     function tools(box, text, sources, meta) {
@@ -800,15 +900,17 @@
       var lec = (sources || []).filter(function (s) { return !s.site && s.number; })[0];
       if (lec) {
         var next = el("div", "ai-next");
+        var nh = el("div", "ai-rail-h"); nh.appendChild(ico("spark")); nh.appendChild(el("span", "", T("تابع المذاكرة"))); next.appendChild(nh);
         var name = lec.course + " — " + T("محاضرة") + " " + lec.number;
         [["اختبرني عليها", "اختبرني بخمسة أسئلة على "], ["لخّصها", "لخّص لي "]].forEach(function (x) {
           var c = el("button", "ai-chip", T(x[0])); c.type = "button"; c.title = name;
           c.addEventListener("click", function () { ask(T(x[1]) + name + (lec.title ? ": " + lec.title : ""), "ask"); });
           next.appendChild(c);
         });
-        row.appendChild(next);
+        rail(box).appendChild(next);
       }
-      box.appendChild(row);
+      var rl = null; [].forEach.call(box.children, function (c) { if (c.classList.contains("ai-rail")) rl = c; });
+      box.insertBefore(row, rl);
     }
     /* آخر سؤال: قلم صغير لتعديله (يُرسل من جديد ويحلّ محل الجواب القديم) */
     function editable(ub, q) {
