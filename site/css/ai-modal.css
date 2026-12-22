@@ -163,7 +163,7 @@ body.ai-modal-open { overflow: hidden; }
 .ai-send[hidden] { display: none; }
 .ai-app .ai-note { margin: var(--space-2) 0 0; text-align: center; font-size: var(--text-xs); }
 .ai-app .ai-pic { margin-block-end: var(--space-2); }
-.ai-menu { position: absolute; inset-block-end: 96px; inset-inline-start: max(var(--space-4), calc(50% - var(--ai-col) / 2 + var(--space-4))); width: min(320px, calc(100% - 2 * var(--space-4))); max-height: 60%; overflow-y: auto; animation: ai-pop .18s ease-out; }
+.ai-menu { position: absolute; inset-block-end: 96px; inset-inline-start: max(var(--space-4), calc(50% - var(--ai-col) / 2 + var(--space-4))); width: min(320px, calc(100% - 2 * var(--space-4))); max-height: calc(100% - 120px); overflow-y: auto; animation: ai-pop .18s ease-out; }
 .ai-menu[hidden], .ai-pickbox[hidden] { display: none; }
 .ai-pickbox { position: absolute; inset: auto var(--space-3) 90px; z-index: 30; display: flex; flex-direction: column; max-width: calc(var(--ai-col) - 2 * var(--space-4)); max-height: 70%; margin-inline: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-md); animation: ai-pop .18s ease-out; }
 .ai-pick-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-block-end: 1px solid var(--color-border); }

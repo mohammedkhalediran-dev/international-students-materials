@@ -12,6 +12,17 @@
   fit();
   (window.visualViewport || window).addEventListener("resize", fit);
   if (window.visualViewport) window.visualViewport.addEventListener("scroll", fit);
+  // نسخة جديدة من الموقع: حين يتسلّم عامل الحفظ الجديد الصفحة نعيد تحميلها مرة واحدة (إن لم يبدأ الطالب الكتابة)،
+  // فلا تبقى الواجهة القديمة المحفوظة على iPhone (تطبيق الشاشة الرئيسية بلا زر تحديث)
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+    var reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (reloaded || root.querySelector(".ai-msg")) return;
+      var t = root.querySelector("textarea"); if (t && t.value.trim()) return;
+      reloaded = true; location.reload();
+    });
+    navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update(); }).catch(function () {});
+  }
   var id = null;
   try { id = new URL(location.href).searchParams.get("c"); } catch (e) {}
   AIChat.mount(root, {
