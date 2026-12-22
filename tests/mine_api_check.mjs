@@ -9,7 +9,7 @@ import { mint, fakeFetch, CLIENT_ID } from "./google_token.mjs";
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log("FAIL", m); } };
 const env = { DB: createMockD1(), LECTURES: kvOver(), GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: "boss@x.com" };
-env.DB.applyLoose("0033_my_files");
+env.DB.applyLoose("0033_my_files"); env.DB.applyLoose("0034_my_course");
 let clock = Date.now();
 const req = (m, p, b, c, h = {}) => new Request("https://m.test" + p, { method: m, headers: { ...(c ? { cookie: c } : {}), ...h }, body: b === undefined ? undefined : b instanceof Uint8Array ? b : JSON.stringify(b) });
 const call = (m, p, b, c, h) => handleMine(req(m, p, b, c, h), env, { currentUser, now: () => clock });
@@ -64,6 +64,23 @@ await j("POST", "/api/mine/notebooks", { items: [{ id: "nabc123", title: "تشر
 await j("POST", "/api/mine/notebooks", { items: [{ id: "nabc123", title: "غيره", created: 9 }] }, a);
 const la = (await j("GET", "/api/mine", undefined, a)).b;
 ok(la.notebooks.length === 1 && la.notebooks[0].title === "تشريح", "notebooks saved once"); ok((await j("GET", "/api/mine", undefined, b)).b.notebooks.length === 0, "notebooks are private");
+
+// داخل مادة، ثم التعديل والحذف
+const upc = await j("POST", "/api/mine/start", { name: "c", size: 60, course: "medical-immunology" }, a); await j("PUT", `/api/mine/chunk?id=${upc.b.id}&i=0`, pdf(60), a);
+ok((await j("POST", "/api/mine/finish", { id: upc.b.id }, a)).b.file.course === "medical-immunology", "file added inside a subject");
+ok((await j("POST", "/api/mine/rename", { id: upc.b.id, course: "" }, a)).b.file.course === "" && (await j("POST", "/api/mine/rename", { id: upc.b.id, course: "../x" }, a)).b.file.name === "c", "file moved out, name kept");
+await j("POST", "/api/mine/delete", { id: upc.b.id }, a);
+ok((await j("POST", "/api/mine/notebook", { id: "nabc123", course: "medical-immunology" }, b)).s === 404 && (await j("POST", "/api/mine/notebook-delete", { id: "nabc123" }, boss)).s === 404, "others cannot change a notebook");
+const mv = (await j("POST", "/api/mine/notebook", { id: "nabc123", course: "medical-immunology" }, a)).b.notebook;
+ok(mv.title === "تشريح" && mv.course === "medical-immunology" && (await j("POST", "/api/mine/notebook", { id: "nabc123", title: "جديد" }, a)).b.notebook.course === "medical-immunology", "notebook moved and renamed");
+ok((await j("POST", "/api/mine/notebook", { id: "nabc123", title: " " }, a)).s === 400, "empty notebook name refused");
+const nd = "aaaaaaaaaaaaaaaaaaaaaaaa", insn = env.DB._db.prepare("INSERT INTO pdf_notes (user_id, doc, k, d, t) VALUES (?, ?, 'ink:1', '[]', 1)"), who = (x) => env.DB._db.prepare("SELECT id FROM users WHERE email = ?").get(x).id;
+insn.run(who("a@x.com"), nd); insn.run(who("b@x.com"), nd);
+ok((await j("POST", "/api/mine/notebook-delete", { id: "nabc123", doc: nd }, a)).s === 200 && env.DB._db.prepare("SELECT COUNT(*) n FROM pdf_notes WHERE doc = ?").get(nd).n === 1, "deleting a notebook deletes only its owner's writing");
+env.DB._db.prepare("DELETE FROM pdf_notes WHERE doc = ?").run(nd);
+await j("POST", "/api/mine/notebooks", { items: [{ id: "nabc123", title: "عاد", created: 5 }] }, a);
+const lg = (await j("GET", "/api/mine", undefined, a)).b;
+ok(lg.notebooks.length === 0 && lg.gone.join() === "nabc123", "another device cannot bring it back");
 
 const doc = "0123456789abcdef01234567", ins = env.DB._db.prepare("INSERT INTO pdf_notes (user_id, doc, k, d, t) VALUES (?, ?, 'ink:1', '[]', 1)"), uid = (x) => env.DB._db.prepare("SELECT id FROM users WHERE email = ?").get(x).id;
 ins.run(uid("a@x.com"), doc); ins.run(uid("b@x.com"), doc);
