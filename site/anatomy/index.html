@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#07080a">
+<meta name="theme-color" content="#071923">
 <title>مختبر التشريح · MEDIXA</title>
 <meta name="description" content="مختبر التشريح في MEDIXA: تدرّب على العظام والمفاصل والعضلات والأعصاب والأوعية والدماغ بنماذج ثلاثية الأبعاد.">
 <meta property="og:title" content="مختبر التشريح · MEDIXA">
@@ -14,18 +14,22 @@
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-icon.png">
 <link rel="stylesheet" href="fonts.css?v=fnt102">
-<link rel="stylesheet" href="anatomy.css?v=ai1">
+<link rel="stylesheet" href="/css/fonts.css?v=fnt102">
+<link rel="stylesheet" href="anatomy.css?v=lab130">
 <!--
   «مختبر التشريح» — طبقة MEDIXA فوق نسخة مستوردة من Speed Anatomy.
-  هذا الملف وprogress.js وanatomy.css لـMEDIXA (الاسم، زر الرجوع، الدخول، حفظ التقدّم) ولا يلمسها الاستيراد.
+  هذا الملف وhome.js (الرئيسية وصفحة المنطقة) وar.js (العربية) وassist.js (المساعد) وprogress.js وanatomy.css لـMEDIXA (الاسم، زر الرجوع، الدخول، حفظ التقدّم) ولا يلمسها الاستيراد.
   game/ كله مستورد بواسطة tools/anatomy-lab/import.py: يُقرأ منه manifest.json (السكربتات والإصدارات) وmarkup.html (علامات اللعبة).
 -->
 </head>
 <body>
 <a class="mx-back" id="mxBack" href="/index.html" aria-label="العودة إلى MEDIXA">‹ MEDIXA</a>
+<p class="mx-load" id="mxLoad" dir="rtl">جارٍ تحميل المختبر…</p>
 <div id="mxRoot"></div>
 <script src="progress.js?v=al2"></script>
-<script src="assist.js?v=ai1" defer></script>
+<script src="ar.js?v=lab130"></script>
+<script src="home.js?v=lab130"></script>
+<script src="assist.js?v=lab130" defer></script>
 <script src="offline.js?v=lab2" defer></script>
 <script>
 (function () {
@@ -44,7 +48,12 @@
       document.getElementById("mxRoot").innerHTML = html;
       return m.scripts.reduce(function (p, s) { return p.then(function () { return load("game/" + s); }); }, Promise.resolve());
     });
-  }).catch(function (e) { console.error(e); });
+  }).then(function () {
+    window.__mxHomeInit(); if (window.__mxAssistInit) window.__mxAssistInit();
+    var l = document.getElementById("mxLoad"); if (l) l.remove();
+  }).catch(function (e) {
+    console.error(e); var l = document.getElementById("mxLoad"); if (l) l.textContent = "تعذّر تحميل المختبر. تحقّق من الاتصال ثم أعد فتح الصفحة.";
+  });
 })();
 </script>
 </body>
