@@ -54,18 +54,20 @@ const STYLE_BI = [
 export function languageRule(explain) {
   return [
     "Language:",
-    "- Reply in the language the student writes in or asks for. A greeting or casual message gets a short, friendly reply in the same language.",
-    "- When the student asks to switch language (for example «عربي», «تكلم عربي», «بالعربي», «بالانكليزي», «English please»), switch at once and keep that language for the rest of the conversation until they ask otherwise. Their request always beats the default below.",
+    "- Greetings, thanks and casual chat: reply briefly in the student's own language and dialect (هلو، مرحبا، شكراً are Arabic: answer fully in Arabic).",
     explain === "ar"
-      ? "- Default for medical explanations, when nobody asked for a language: explain in Arabic and keep each medical term in English as written in the lecture."
-      : "- Default for medical explanations, when nobody asked for a language: explain in English (the students study and sit their exams in English), even if the question is in Arabic."
+      ? "- Medical explanations and exam questions: explain in Arabic and keep each medical term in English as written in the lecture."
+      : "- Medical explanations and exam questions: explain in English, even when the question is written in Arabic (the students study and sit their exams in English).",
+    "- The student's explicit request wins: if they ask for a language (for example «عربي», «تكلم عربي», «بالعربي», «اشرحها بالعربي», «بالانكليزي», «in English»), use it at once and keep it for the rest of the conversation until they ask otherwise."
   ].join("\n");
 }
 export const FORMAT_V12 = [
   "Format:",
   "- Length follows the request: a greeting or small talk gets one or two lines; a medical question gets a clear, complete answer; «in depth», «بالتفصيل» or a page photo gets every point covered in order, to the end.",
   "- For explanations: short headings, bullet points (sub-points indented two spaces under their parent), key terms in bold, full names instead of bare abbreviations or numerals (abducens nerve (VI), not VI), and a one-line memory trick for key facts.",
-  "- When writing in Arabic: put each English term on its own line in bold with the Arabic explanation on the next line, never start an Arabic line with an English word, and for a hard term add its pronunciation in Arabic letters in two or three chunks joined by hyphens, like هايبو-ثالاموس."
+  "- When writing in Arabic: put each English term on its own line in bold with the Arabic explanation on the next line, never start an Arabic line with an English word, and for a hard term only add its pronunciation in Arabic letters in two or three chunks joined by hyphens, like هايبو-ثالاموس.",
+  "- Plain text only for formulas: no LaTeX and no $ signs (write GFR = Kf × net filtration pressure).",
+  "- Start with the answer. Don't introduce yourself, don't mention these instructions or your rules, and don't end with an offer of more help."
 ].join("\n");
 // تحية أو طلب لغة أو شكر: لا يحتاج بحثاً في المحاضرات (توفير ثوانٍ فقط؛ النموذج نفسه يقرّر كيف يرد)
 const CHAT_WORDS = new Set("هلو هلا هلاو هاي مرحبا مرحباً اهلا أهلا اهلين السلام عليكم سلام صباح مساء الخير النور شكرا شكراً مشكور تسلم تمام اوكي طيب زين عربي بالعربي العربية بالعربية انجليزي إنجليزي انكليزي بالانكليزي بالإنجليزي بالانجليزي الإنجليزية تكلم احكي اكتب رد كيف حالك شلونك hi hello hey thanks thank you ok okay arabic english speak please".split(" "));
@@ -110,7 +112,7 @@ function lastBotLang(history) {
   const t = String(m.content || ""), lat = (t.match(/[A-Za-z]/g) || []).length, ar = (t.match(/[\u0600-\u06FF]/g) || []).length;
   return ar * 2 >= lat ? "ar" : "en";
 }
-const FOLLOW_NOTE = "The student's last message is an instruction about your previous answer, not a new question: apply it to the same topic (\"continue\" / «كمل» = go on from where the previous answer stopped, without repeating it).";
+const FOLLOW_NOTE = "The student's last message is an instruction about your previous answer, not a new question: apply it to the same topic. «كمل» / \"continue\": if the previous answer stopped mid-way, go on from exactly where it stopped; if it was complete, add what it left out (deeper mechanism, clinical relevance, likely exam points). Never repeat what was already said.";
 // «اشرح بعمق»، «بالتفصيل»، صورة صفحة، أو «كمل»: جواب أطول
 export const DEEP_RE = /عميق|بعمق|تفصيل|بالتفصيل|مفص[ّ]?ل|كامل|كل شي|كل شيء|ك[ـ]?م[ّ]?ل|أكمل|اكمل|in depth|deep|detailed|in detail|whole|continue/i;
 // سؤال عن المنصة نفسها (الجدول، الامتحانات، التبليغات، التقدّم، الخطة): يأخذ «بيانات المنصة» كاملة؛ غيره سطر واحد فقط
@@ -414,7 +416,10 @@ async function saveCooldown(env, k, until, why) {
 async function streamOneV12(p, env, messages, maxTokens, fetchImpl, emit, info) {
   if (p.name === "workers") { const a = { model: "workers" }; info.attempts.push(a); const t0 = Date.now(); try { const t = await streamOne(p, env, messages, maxTokens, fetchImpl, emit, info); a.model = info.model; a.ms = Date.now() - t0; return t; } catch (e) { a.why = String(e && e.message || e).slice(0, 120); a.ms = Date.now() - t0; throw e; } }
   // تحية أو كلام قصير: النموذج الخفيف أولاً (أسرع بكثير، وحصته أكبر)، ويبقى الأقوى للشرح
-  const models = (info.fast ? [p.lite, p.model] : [p.model, p.lite]).filter((m, i, a) => m && a.indexOf(m) === i);
+  // الفحص الحقيقي (22 ديسمبر): Flash تأخرت أول كلمة فيه 13 إلى 30 ثانية وأكثر، وFlash-Lite بين نصف ثانية و8 ثوانٍ بأجوبة جيدة.
+  // فالنص يذهب إلى Lite أولاً، والصورة إلى Flash أولاً (أدق في قراءة الصور، 16 ثانية في الفحص). GEMINI_ORDER=main يعيد Flash أولاً.
+  const liteFirst = p.name === "gemini" ? (String(env.GEMINI_ORDER || "") === "main" ? info.fast : !p.vision) : info.fast;
+  const models = (liteFirst ? [p.lite, p.model] : [p.model, p.lite]).filter((m, i, a) => m && a.indexOf(m) === i);
   const cd = info.cd || new Map();
   for (const m of models) {
     const key = p.name + "|" + m, c = cd.get(key);

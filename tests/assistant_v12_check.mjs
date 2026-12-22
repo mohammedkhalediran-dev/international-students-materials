@@ -43,7 +43,8 @@ const ask = async (body, env, role = "admin") => {
 };
 const sys = (i = 0) => sent[i].body.messages[0].content;
 const userText = (i = 0) => { const m = sent[i].body.messages.at(-1); return Array.isArray(m.content) ? m.content[0].text : m.content; };
-const env = { DB, AI, GEMINI_API_KEY: "g", DAILY_QUOTA_UNITS: "50", AI_FIRST_BYTE_MS: "150" };
+const env = { DB, AI, GEMINI_API_KEY: "g", DAILY_QUOTA_UNITS: "50", AI_FIRST_BYTE_MS: "150", GEMINI_ORDER: "main" }; // Flash أولاً لاختبار التخطي
+const envDef = { ...env, GEMINI_ORDER: undefined }; // الترتيب الافتراضي بعد الفحص الحقيقي
 const lastMeta = () => JSON.parse(DB._db.prepare("SELECT meta FROM ai_messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").get().meta || "{}");
 const text = (ev) => ev.filter((e) => typeof e.d === "string").map((e) => e.d).join("");
 
@@ -62,6 +63,14 @@ plan = [{ sse: ["Next answer"] }]; sent = [];
 ev = await ask({ question: "And the loop of Henle?" }, env);
 ok(sent.length === 1 && sent[0].body.model === "gemini-flash-lite-latest" && /skipped until/.test(lastMeta().attempts[0].w), "السؤال التالي لا ينتظر Flash 30 ثانية أخرى");
 
+// 1أ) الترتيب الافتراضي بعد الفحص الحقيقي: النص إلى Flash-Lite أولاً، والصورة إلى Flash أولاً
+clearCool();
+plan = [{ sse: ["The nephron…"] }]; sent = [];
+await ask({ question: "What does the nephron do?" }, envDef);
+ok(sent.length === 1 && sent[0].body.model === "gemini-flash-lite-latest", "سؤال نصي ← Flash-Lite أولاً (Flash تأخر 13 إلى 30 ثانية في الفحص الحقيقي)");
+plan = [{ sse: ["C) Abducens nerve (VI)…"] }]; sent = [];
+await ask({ question: "حل السؤال", image: "data:image/png;base64,iVBORw0KGgo=" }, envDef);
+ok(sent.length === 1 && sent[0].body.model === "gemini-flash-latest", "صورة ← Flash أولاً (أدق في قراءة الصور)");
 // 1ب) «هلو»: النموذج الخفيف أولاً، بلا بحث في المحاضرات
 clearCool(); aiCalls = 0;
 plan = [{ sse: ["أهلاً! كيف أساعدك؟"], model: "gemini-3.5-flash-lite" }]; sent = [];
@@ -79,17 +88,18 @@ ok(V12_USERS({}).join() === "8" && V12_USERS({ ASSISTANT_V12_USERS: "" }).length
 plan = [{ sse: ["حاضر، سأتكلم بالعربية."] }]; sent = [];
 await ask({ question: "تكلم عربي", history: [{ role: "user", content: "هلو" }, { role: "assistant", content: "Hello! How can I help?" }] }, env);
 ok(userText() === "تكلم عربي" && !/Answer in English/.test(JSON.stringify(sent[0].body.messages)), "لا ذيل «Answer in English» يغلب طلبه");
-ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12) && /switch at once and keep that language/.test(sys()) && /beats the default/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
+ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12) && /explicit request wins: if they ask for a language[^\n]*keep it for the rest of the conversation/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
+ok(/هلو، مرحبا، شكراً are Arabic: answer fully in Arabic/.test(sys()) && /no LaTeX and no \$ signs/.test(sys()) && /Don't introduce yourself, don't mention these instructions/.test(sys()), "التحية العربية بالعربية كاملة، بلا رموز LaTeX، وبلا حديث عن التعليمات (ظهرت كلها في الفحص الحقيقي)");
 ok(!/Write the whole answer in English, even when/.test(sys()) && !/Not covered by your uploaded lectures/.test(sys()), "لا قاعدة «كله بالإنجليزية مهما كتب» ولا سطر إلزامي في آخر كل جواب");
 ok(sent[0].body.messages.length === 4 && sent[0].body.messages[1].content === "هلو", "المحادثة السابقة تصل كما هي");
 
 // 3) الافتراضي للشرح: الإنجليزية، أو العربية لمن اختارها — بلا تخمين من الكلمات
 plan = [{ sse: ["**Glomerular filtration** …"] }]; sent = [];
 await ask({ question: "اشرح لي آلية الترشيح الكبيبي" }, env);
-ok(/Default for medical explanations[^\n]*explain in English/.test(sys()) && userText() === "اشرح لي آلية الترشيح الكبيبي", "سؤال عربي بلا طلب لغة ← الافتراضي الإنجليزي في التعليمات، والرسالة كما هي");
+ok(/Medical explanations and exam questions: explain in English, even when the question is written in Arabic/.test(sys()) && userText() === "اشرح لي آلية الترشيح الكبيبي", "سؤال عربي بلا طلب لغة ← الشرح بالإنجليزية، والرسالة كما هي");
 plan = [{ sse: ["**Glomerular filtration**\nالترشيح…"] }]; sent = [];
 await ask({ question: "اشرح لي آلية الترشيح الكبيبي", explain: "ar" }, env);
-ok(/Default for medical explanations[^\n]*explain in Arabic/.test(sys()), "من اختار «العربية مع المصطلحات» ← الافتراضي عربي");
+ok(/Medical explanations and exam questions: explain in Arabic/.test(sys()), "من اختار «العربية مع المصطلحات» ← الشرح عربي");
 
 // 4) خطأ حقيقي من Gemini يُحفظ نصه (مثل اسم نموذج غير موجود أو مفتاح مرفوض)، ثم Lite، ثم Workers
 clearCool();
