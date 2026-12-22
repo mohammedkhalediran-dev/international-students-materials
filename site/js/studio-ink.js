@@ -546,7 +546,7 @@
      limits (28-46) took most fingers for palms and the finger could neither scroll nor zoom (2026-10-21, محمد). */
   const PALM = { low: { window: 250, size: 130 }, medium: { window: 500, size: 100 }, high: { window: 900, size: 80 } };
   const PENDING_MS = 70, PENDING_PX = 7, HOLD_MS = 520;
-  const G = { ptrs: new Map(), state: 'idle', penDown: null, lastPenUp: 0, nav: null, hover: null, lastScroll: 0, selfScroll: 0, inertia: 0 };
+  const G = { ptrs: new Map(), state: 'idle', penDown: null, lastPenUp: 0, nav: null, drag: null, hover: null, lastScroll: 0, selfScroll: 0, inertia: 0 };
   let penSeenAt = +(rd(PEN_SEEN_KEY, 0)) || 0;
   /* «القلم يكتب والإصبع يحرّك» (pen mode). fingerMode: 'auto' = on once an Apple Pencil was used on this device (the
      switch is automatic); 'nav' = always on; 'draw' = off (the finger writes too). The toolbar toggle sets nav / draw. */
@@ -573,7 +573,8 @@
   for (const ev of ['wheel', 'keydown']) addEventListener(ev, stopInertia, { passive: true, capture: true });
 
   function onDown(e) {
-    stopInertia(); if (api.reader && api.reader.cancelSettle) api.reader.cancelSettle();
+    stopInertia(); if (G.drag && ![...G.ptrs.values()].some(r => r.role === 'pan' || r.role === 'nav')) dragEnd();   /* a finger the system took away without telling us */
+    if (api.reader && api.reader.cancelSettle) api.reader.cancelSettle();
     const t = e.target, inPages = !!(t && t.closest && t.closest('#pages'));
     if (!inPages || (blocked(t) && !t.closest('canvas.ink'))) return;   /* text selection is MEDIXA's own (studio-smart.js), never a mode that blocks the pen or the finger */
     const ink = t.closest('canvas.ink'), pg = ink ? inkPages.get(ink) : null;
@@ -597,7 +598,7 @@
       if (r.type !== 'touch') continue;
       if (r.role === 'pending') { clearTimeout(r.timer); r.role = 'rejected'; continue; }
       if (r.role === 'draw') { const fresh = now() - r.t0 < 450 || r.len < 30; endTool(r, fresh ? 'discard' : 'commit'); r.role = 'rejected'; }
-      else if (r.role === 'pan' && now() - r.t0 < 450) { stopInertia(); r.role = 'rejected'; }   /* a palm landing just before the pen does not move the page */
+      else if (r.role === 'pan' && now() - r.t0 < 450) { stopInertia(); dragEnd(); r.role = 'rejected'; }   /* a palm landing just before the pen does not move the page */
     }
   }
   function touchDown(e, pg) {
@@ -646,7 +647,7 @@
       /* a browser cancel (system gesture) keeps a real stroke; a tiny one is treated as accidental */
       const keep = !cancel || rec.len > 30 || now() - rec.t0 > 400;
       endTool(rec, keep ? 'commit' : 'discard', e);
-    } else if (rec.role === 'pan') panEnd(rec);
+    } else if (rec.role === 'pan') { dragEnd(); if (!cancel) panEnd(rec); }
     else if (rec.role === 'nav') navUp(rec);
     if (!G.ptrs.size) setG('idle');
   }
@@ -866,17 +867,34 @@
     G.ptrs.set(e.pointerId, rec); setG('panning');
     try { (pg ? pg.ink : col()).setPointerCapture(e.pointerId); } catch {}
   }
+  /* The page follows the finger with a transform and the document scrolls once, when the finger lifts (2026-12-22, فيديو محمد).
+     On iPhone a pointer's clientY is worked out from the scroll position, which lags behind a scroll made by script: scrolling
+     on every move fed that error back into the next move, and a short swipe jumped from page 2 to 9 and back to 5. */
+  const nearSections = () => { const R = api.reader, vh = innerHeight, root = (R && R.root) || col(); return root ? [...root.children].filter(el => { if (el.tagName !== 'SECTION') return false; const r = el.getBoundingClientRect(); return r.bottom > -3 * vh && r.top < 4 * vh; }) : []; };
+  function dragBy(dx, dy) {
+    const c = col(); if (c && dx) c.scrollBy(-dx, 0);                /* the pages column scrolls sideways itself: it does not move clientX */
+    if (!G.drag) { const y = window.scrollY; G.drag = { t: 0, hi: y, lo: Math.min(0, y - (document.documentElement.scrollHeight - innerHeight)), els: nearSections() }; for (const el of G.drag.els) el.style.willChange = 'transform'; }
+    const d = G.drag, t = C.clamp(d.t + dy, d.lo, d.hi); if (t === d.t) return; d.t = t;
+    for (const el of d.els) el.style.transform = 'translateY(' + t + 'px)';
+  }
+  function dragEnd() {
+    const d = G.drag; if (!d) return; G.drag = null;
+    for (const el of d.els) { el.style.transform = ''; el.style.transformOrigin = ''; el.style.willChange = ''; }
+    if (d.t) scrollByXY(0, -d.t);
+  }
   function scrollByXY(dx, dy) { G.selfScroll = now(); if (dy) window.scrollBy(0, dy); G.expectY = window.scrollY; const c = col(); if (c && dx) c.scrollBy(dx, 0); }
   function panMove(rec, e) {
-    scrollByXY(rec.x - e.clientX, rec.y - e.clientY); rec.x = e.clientX; rec.y = e.clientY;
+    /* caught while the page was still gliding: the first positions may belong to the scroll before this touch */
+    if (!G.drag && now() - G.selfScroll < 60) { rec.x = e.clientX; rec.y = e.clientY; rec.samples = [[now(), e.clientX, e.clientY]]; return; }
+    dragBy(e.clientX - rec.x, e.clientY - rec.y); rec.x = e.clientX; rec.y = e.clientY;
     rec.samples.push([now(), e.clientX, e.clientY]); if (rec.samples.length > 8) rec.samples.shift();
   }
   function panEnd(rec) {
     const s = rec.samples || []; if (s.length < 2) return;
     const a = s[0], b = s[s.length - 1], dt = Math.max(24, b[0] - a[0]); if (now() - b[0] > 80) return;   /* sparse samples must not fake a huge fling */
-    const cap = v => C.clamp(v, -3, 3);                              /* px per ms */
-    let vx = cap((a[1] - b[1]) / dt), vy = cap((a[2] - b[2]) / dt), last = now();
-    const step = () => { const t = now(), d = t - last; last = t; scrollByXY(vx * d, vy * d); const f = Math.pow(0.94, d / 16); vx *= f; vy *= f; G.inertia = Math.hypot(vx, vy) > 0.03 ? requestAnimationFrame(step) : 0; };
+    const cap = v => C.clamp(v, -4, 4);                              /* px per ms */
+    let vx = cap((a[1] - b[1]) / dt), vy = cap((a[2] - b[2]) / dt), last = now(), rest = 0;
+    const step = () => { const t = now(), d = t - last; last = t; rest += vy * d; const y = Math.trunc(rest); rest -= y; scrollByXY(vx * d, y); const f = Math.exp(-d / 325);   /* whole pixels only: iPhone drops fractions */ vx *= f; vy *= f; G.inertia = Math.hypot(vx, vy) > 0.03 ? requestAnimationFrame(step) : 0; };
     if (Math.hypot(vx, vy) > 0.25) G.inertia = requestAnimationFrame(step);
   }
   function startNav(recs) {
@@ -899,14 +917,13 @@
          and the pinch fought itself (2026-10-21, فيديو محمد). Each nearby section is scaled about the fingers instead:
          they live inside the scroll column, so the document never changes size. */
       n.mode = 'pinch'; n.m0 = m; n.d0 = d; n.s = 1; setG('pinching');
-      const vh = innerHeight;
-      n.secs = [...R.root.children].filter(el => { if (el.tagName !== 'SECTION') return false; const r = el.getBoundingClientRect(); return r.bottom > -3 * vh && r.top < 4 * vh; });
+      n.t0 = G.drag ? G.drag.t : 0; n.secs = G.drag ? G.drag.els : nearSections();   /* the pan before the pinch is still a transform */
       for (const el of n.secs) { const r = el.getBoundingClientRect(); el.style.transformOrigin = (m[0] - r.left) + 'px ' + (m[1] - r.top) + 'px'; el.style.willChange = 'transform'; }
       if (R.freeze) R.freeze(true);
     }
-    if (n.mode === 'pan') { scrollByXY(n.last[0] - m[0], n.last[1] - m[1]); n.last = m; n.samples.push([now(), m[0], m[1]]); if (n.samples.length > 8) n.samples.shift(); return; }
+    if (n.mode === 'pan') { dragBy(m[0] - n.last[0], m[1] - n.last[1]); n.last = m; n.samples.push([now(), m[0], m[1]]); if (n.samples.length > 8) n.samples.shift(); return; }
     n.s = C.clamp(d / n.d0, zmin / n.z0, zmax / n.z0); n.last = m;
-    const tf = 'translate(' + (m[0] - n.m0[0]) + 'px,' + (m[1] - n.m0[1]) + 'px) scale(' + n.s + ')';
+    const tf = 'translate(' + (m[0] - n.m0[0]) + 'px,' + (m[1] - n.m0[1] + n.t0) + 'px) scale(' + n.s + ')';
     for (const el of n.secs) el.style.transform = tf;
     if (R.preview) R.preview(n.z0 * n.s);
   }
@@ -917,10 +934,10 @@
     if (n.mode === 'pinch') {
       const R = api.reader;
       for (const el of n.secs || []) { el.style.transform = ''; el.style.transformOrigin = ''; el.style.willChange = ''; }
-      if (R.freeze) R.freeze(false);
+      dragEnd(); if (R.freeze) R.freeze(false);
       /* the document point that was under the fingers lands where the fingers are now (no jump) */
       if (R.zoomAt) R.zoomAt(n.z0 * n.s, n.m0[0], n.m0[1], n.last[0], n.last[1]); else R.setZoom(n.z0 * n.s);
-    } else panEnd({ samples: n.samples });
+    } else { dragEnd(); panEnd({ samples: n.samples }); }
     emit('nav-end', n.mode);
   }
   document.addEventListener('pointerdown', onDown, { passive: false });
