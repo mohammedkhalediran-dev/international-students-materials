@@ -117,7 +117,7 @@ try:
         chk(pd.locator('#sidebar a[href="profile.html"]').count() >= 1, 'sidebar has an enabled profile link')
         pd.goto(BASE + 'profile.html'); pd.wait_for_selector('#pfRoot:not([hidden]) .pf-nav', timeout=8000)
         acc = pd.inner_text('#pfRoot'); locked = pd.locator('.pf-nav a[data-v="grades"]').count() == 0
-        pd.click('.pf-nav a[data-v="info"]'); pd.wait_for_selector('#grPassport', timeout=8000); acc += pd.inner_text('#pfRoot')
+        pd.click('.pf-edit'); pd.wait_for_selector('#grPassport', timeout=8000); acc += pd.inner_text('#pfRoot')
         chk('delta@x.com' in acc and 'Delta G' in acc and 'الكورس الثالث' in acc, 'profile shows Google name, email and semester automatically: ' + acc)
         chk('غير مكتملة' in acc and locked, 'grades box locked while the profile is incomplete')
         chk(pd.evaluate("[...document.querySelectorAll('#sidebar a[href=\"profile.html\"]')].some(a => a.getAttribute('aria-current') === 'page' || a.classList.contains('is-active') || a.classList.contains('active'))"), 'sidebar marks profile as current page')

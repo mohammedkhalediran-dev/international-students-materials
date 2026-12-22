@@ -1,6 +1,6 @@
-/* js/profile.js — الملف الشخصي (أُعيد من الصفر 2026-12-22 بطلب محمد: احترافي، سهل وواضح، واسم مستخدم لكل طالب).
-   الشاشة الأولى: بطاقة الطالب ثم قائمة قصيرة، وكل صف يعرض قيمته ويفتح تفاصيله (#lectures، #time، …) فيعمل زر الرجوع.
-   الهاتف: القائمة أو التفاصيل. من 760px: القائمة والتفاصيل جنباً إلى جنب، وتُفتح «المعلومات الشخصية» أولاً.
+/* js/profile.js — الملف الشخصي: بطاقة تعريفية على فكرة صورة أرسلها محمد (2026-12-22)، وتحتها الأقسام.
+   البطاقة: غلاف بصورة مبنى الجامعة، والصورة والاسم واسم المستخدم والصفة، ثم الانضمام وآخر معدل، ثم المعلومات الشخصية وزر التعديل.
+   كل قسم يفتح تفاصيله (#info، #username، #lectures، …) فيعمل زر الرجوع. الهاتف: شاشة واحدة في كل مرة. من 760px: القائمة بجانب التفاصيل.
    المصادر: auth/me، profile/public، profile/overview، profile/username، grades/me، exams، وبيانات الدراسة المتزامنة عبر MS.
    ما لا يصل من الخادم لا يُعرض. رقم الجواز لا يُحفظ في الموقع أصلاً. النصوص بثلاث لغات هنا عبر L(عربي، إنجليزي، فارسي). */
 (function () {
@@ -135,23 +135,49 @@
     return f;
   }
 
-  /* ---------- بطاقة الطالب ---------- */
+  /* ---------- البطاقة التعريفية ---------- */
+  /* أيقونات لا توجد في MS.icon، بالشبكة نفسها 24×24 */
+  var DRAWN = {
+    camera: '<path d="M4 8.5h3.2L8.7 6h6.6l1.5 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.3" r="3.3"/>',
+    pencil: '<path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M13.8 6.7l3.5 3.5"/>',
+    uni: '<path d="M3.5 9.5L12 4.5l8.5 5z"/><path d="M6 9.8V17M10 9.8V17M14 9.8V17M18 9.8V17M4.5 17h15M3.5 20h17"/>',
+    steth: '<path d="M6 4H4.5v5a4.5 4.5 0 0 0 9 0V4H12"/><path d="M9 13.5V16a4.5 4.5 0 0 0 9 0v-2.6"/><circle cx="18" cy="11.3" r="2.1"/>',
+    badge: '<rect x="3.5" y="5.5" width="17" height="13.5" rx="2"/><circle cx="8.8" cy="11" r="1.9"/><path d="M5.9 16c.4-1.5 1.5-2.2 2.9-2.2s2.5.7 2.9 2.2M14.5 10h3.2M14.5 13.5h3.2"/>'
+  };
+  function icon(name, size) {
+    var s = MS.icon(DRAWN[name] ? "user" : name, size); if (DRAWN[name]) s.querySelector("svg").innerHTML = DRAWN[name];
+    s.setAttribute("aria-hidden", "true"); return s;
+  }
+  /* الموقع كله لطلاب الطب (MBBS) في جامعة بابل، فالجامعة والتخصص صحيحان لكل طالب. المرحلة (السنة) لا يعرفها الموقع فلا تُكتب. */
+  var UNI = L("جامعة بابل للعلوم الطبية", "Babol University of Medical Sciences", "دانشگاه علوم پزشکی بابل"), MAJOR = L("الطب البشري", "Medicine (MBBS)", "پزشکی عمومی");
   function idCard() {
-    var c = el("section", "pf-id"), top = el("div", "pf-id-top"), who = el("div", "pf-id-who"), sem = semName(MS.load("ms.sem", null));
-    c.setAttribute("aria-label", L("بطاقة الطالب", "Student card", "کارت دانشجو"));
-    var ph = el("button", "pf-id-photo"); ph.type = "button"; ph.appendChild(face());
-    ph.setAttribute("aria-label", pub.has_avatar ? L("تغيير الصورة", "Change photo", "تغییر عکس") : L("إضافة صورة", "Add photo", "افزودن عکس"));
-    if (!pub.has_avatar) ph.appendChild(el("span", "pf-id-add", L("أضف صورة", "Add photo", "افزودن عکس")));
-    ph.addEventListener("click", pickPhoto);
+    var c = el("section", "pf-id"), cover = el("div", "pf-cover"), who = el("div", "pf-id-who"), role = roleText(), todo = gradesOk() && !prof().complete;
+    c.setAttribute("aria-label", L("بطاقتك التعريفية", "Your profile card", "کارت شناسایی شما"));
+    var art = el("div", "pf-cover-art"); art.setAttribute("aria-hidden", "true");
+    art.innerHTML = '<img src="assets/profile-cover.webp" alt="" decoding="async"><svg class="pf-ecg" viewBox="0 0 260 80" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M0 46h58l8-9 8 15 8-6h12L108 6l17 68 13-42 8 18 8-10 7 6h99"/></svg>';
+    var ph = el("button", "pf-id-photo"); ph.type = "button"; ph.setAttribute("aria-label", pub.has_avatar ? L("تغيير الصورة", "Change photo", "تغییر عکس") : L("إضافة صورة", "Add photo", "افزودن عکس"));
+    add(ph, face(), add(el("span", "pf-id-cam"), icon("camera", 18))); ph.addEventListener("click", pickPhoto);
     who.appendChild(add(el("p", "pf-id-name"), bdi(shownName() || "—")));
-    if (uname && uname.username) who.appendChild(add(el("p", "pf-id-user"), handle()));
-    var dl = el("dl", "pf-id-data");
-    function fact(k, v, ltr) { if (v) dl.appendChild(add(el("div"), el("dt", "", k), add(el("dd"), bdi(v, "", ltr)))); }
-    fact(L("الدراسة", "Semester", "ترم"), sem);
-    if (roleText()) fact(L("الصفة", "Role", "نقش"), roleText());
-    fact(L("رمز الطالب", "Student code", "کد دانشجو"), prof().code, true);
-    if (!roleText() && ov && ov.account && ov.account.created) fact(L("عضو منذ", "Member since", "عضو از"), date(ov.account.created, { month: "long", year: "numeric" }));
-    add(c, add(top, ph, who), dl.childElementCount ? dl : null);
+    if (uname) who.appendChild(uname.username ? add(el("p", "pf-id-user"), handle()) : add(el("p", "pf-id-user"), link(L("اختر اسم المستخدم", "Choose a username", "نام کاربری را انتخاب کنید"), "#username", "pf-id-pick")));
+    who.appendChild(add(el("p", "pf-id-role"), icon(role && user.role !== "rep" ? "shield" : "cap", 18), el("span", "", role || L("طالب", "Student", "دانشجو"))));
+    add(c, add(cover, art, ph, who));
+
+    var two = el("div", "pf-two"), avg = terms().filter(function (x) { return x.complete; }).pop();
+    function tile(ic, k, v, href) { var a = el(href ? "a" : "div", "pf-tile"); if (href) a.href = href; two.appendChild(add(a, add(el("span", "pf-ic is-sq"), icon(ic, 24)), add(el("span", "pf-kv"), el("span", "pf-k", k), v))); }
+    if (ov && ov.account && ov.account.created) tile("calendar", L("الانضمام إلى المنصة", "Joined", "تاریخ عضویت"), bdi(date(ov.account.created, { day: "numeric", month: LANG === "en" ? "short" : "long", year: "numeric" }), "pf-v"));
+    if (gradesOk() && prof().complete) tile("chart", L("آخر معدل", "Latest average", "آخرین معدل"), avg ? bdi(String(avg.average), "pf-v is-num") : el("span", "pf-v is-none", L("لم تُرفع درجاتك بعد", "No grades yet", "هنوز نمره‌ای ثبت نشده")), "#grades");
+    if (two.childElementCount) c.appendChild(two);
+
+    var info = el("div", "pf-about"), dl = el("dl", "pf-fields"), sem = semName(MS.load("ms.sem", null)), student = !role || user.role === "rep" || !!prof().code;
+    function field(ic, k, v, ltr) { if (v) dl.appendChild(add(el("div"), add(el("span", "pf-ic"), icon(ic, 22)), el("dt", "pf-k", k), add(el("dd", "pf-v"), bdi(v, "", ltr)))); }
+    field("user", L("الاسم الكامل", "Full name", "نام کامل"), prof().fullName || user.name);
+    if (student) field("uni", L("الجامعة", "University", "دانشگاه"), UNI);
+    field("badge", L("رمز الطالب", "Student code", "کد دانشجو"), prof().code, true);
+    if (student) field("steth", L("التخصص", "Degree", "رشته"), MAJOR);
+    field("cap", L("الكورس الدراسي", "Semester", "ترم تحصیلی"), sem);
+    var edit = link("", "#info", "pf-edit"); add(edit, icon("pencil", 20), el("span", "", todo ? L("أكمل معلوماتك", "Complete your information", "اطلاعات خود را کامل کنید") : L("تعديل المعلومات", "Edit information", "ویرایش اطلاعات")));
+    add(info, add(el("h2", "pf-about-t"), icon("user", 24), el("span", "", L("المعلومات الشخصية", "Personal information", "اطلاعات شخصی")), todo ? el("span", "pf-todo", L("غير مكتملة", "Incomplete", "ناقص")) : null), dl, edit);
+    c.appendChild(info);
     return c;
   }
 
@@ -171,11 +197,11 @@
     var g = el("section", "pf-group"), ul = el("ul"); rows.forEach(function (r) { ul.appendChild(add(el("li"), r)); });
     return add(g, el("h2", "pf-group-t", title), ul);
   }
-  function list() {
+  function list(open) { // open: القسم المفتوح بجانب القائمة على الشاشة العريضة؛ «المعلومات الشخصية» في البطاقة نفسها فلا تتكرر تحتها
     var rd = reading(), avg = terms().filter(function (x) { return x.complete; }).pop(), m = ov && ov.mine, mk = ov && ov.mistakes, bad = gradesOk() && !prof().complete;
     var f = document.createDocumentFragment();
     add(f, group(L("حسابي", "My account", "حساب من"), [
-      row(L("المعلومات الشخصية", "Personal information", "اطلاعات شخصی"), bad ? L("غير مكتملة", "Incomplete", "ناقص") : "", "#info", { tone: bad ? "warn" : "" }),
+      open && row(L("المعلومات الشخصية", "Personal information", "اطلاعات شخصی"), bad ? L("غير مكتملة", "Incomplete", "ناقص") : "", "#info", { tone: bad ? "warn" : "" }),
       uname && row(L("اسم المستخدم", "Username", "نام کاربری"), uname.username ? handle("pf-row-v") : L("اختر اسمك", "Choose yours", "انتخاب کنید"), "#username", { tone: "link" }),
       row(L("الدخول والأمان", "Sign-in and security", "ورود و امنیت"), "", "#security")
     ]), group(L("دراستي", "My studies", "درس‌های من"), [
@@ -401,15 +427,16 @@
 
   /* ---------- الرسم والتنقل ---------- */
   var wide = window.matchMedia("(min-width: 760px)"), danger = null, fromList = false, listY = 0;
-  function view() { var v = location.hash.slice(1); if (!VIEWS[v] || (v === "username" && !uname)) v = ""; return v || (wide.matches ? "info" : ""); }
+  function view() { var v = location.hash.slice(1); if (!VIEWS[v] || (v === "username" && !uname)) v = ""; return v; }
   function draw() {
     var v = view(), side = el("div", "pf-side"), pane = el("section", "pf-pane");
     $("grStatus").textContent = ""; root.dataset.v = v;
     document.body.classList.toggle("pf-open", !!v && !wide.matches);
-    add(side, idCard(), el("nav", "pf-nav")); side.lastChild.setAttribute("aria-label", L("أقسام الملف الشخصي", "Profile sections", "بخش‌های پروفایل")); side.lastChild.appendChild(list());
+    var nav = el("nav", "pf-nav"); nav.setAttribute("aria-label", L("أقسام الملف الشخصي", "Profile sections", "بخش‌های پروفایل")); nav.appendChild(list(v));
+    add(side, v ? null : idCard(), nav);
     if (v) {
       var cur = side.querySelector('[data-v="' + v + '"]'); if (cur) cur.setAttribute("aria-current", "page");
-      var hd = el("header", "pf-pane-h"), h = el("h2", "", VIEWS[v].title), back = btn("", "pf-back", function () { if (fromList) history.back(); else location.hash = ""; });
+      var hd = el("header", "pf-pane-h"), h = el("h2", "", VIEWS[v].title), back = btn("", "pf-back", function () { if (fromList && !wide.matches) history.back(); else location.hash = ""; });
       h.id = "pfPaneT"; h.tabIndex = -1; pane.setAttribute("aria-labelledby", h.id); back.innerHTML = CHEV; back.setAttribute("aria-label", L("رجوع إلى الملف الشخصي", "Back to profile", "بازگشت به پروفایل"));
       var body = el("div", "pf-pane-b"); add(pane, add(hd, back, h), body); VIEWS[v].draw(body);
     }
@@ -418,13 +445,13 @@
   function go() {
     if (location.hash.length > 1 && !VIEWS[location.hash.slice(1)]) return; // رابط «تخطَّ إلى المحتوى» وما شابهه
     var v = view(), phone = !wide.matches, calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    function step() { draw(); if (phone) window.scrollTo(0, v ? 0 : listY); }
+    function step() { var was = root.dataset.v; draw(); if (phone || !v || !was) window.scrollTo(0, v ? 0 : listY); }
     function focus() { var h = v && $("pfPaneT"); if (h) h.focus({ preventScroll: true }); }
     if (!phone || calm || !document.startViewTransition) { step(); return focus(); }
     document.documentElement.dataset.pfGo = v ? "in" : "out";
     document.startViewTransition(step).finished.then(function () { delete document.documentElement.dataset.pfGo; focus(); }, function () { /* أُلغي الانتقال */ });
   }
-  root.addEventListener("click", function (e) { var a = e.target.closest(".pf-nav a[data-v]"); if (a) { fromList = true; if (!wide.matches) listY = window.scrollY; } });
+  root.addEventListener("click", function (e) { var a = e.target.closest('.pf-side a[href^="#"]'); if (a) { fromList = true; if (!root.dataset.v) listY = window.scrollY; } });
   /* قسم الحذف يضيفه delete-account.js إلى نهاية main بعد التحميل؛ مكانه «الدخول والأمان» */
   function keepDanger() { var d = document.querySelector("#main > .pf-danger"); if (!d) return; danger = d; d.remove(); if (!root.hidden && view() === "security") draw(); }
   new MutationObserver(keepDanger).observe($("main"), { childList: true }); keepDanger();
