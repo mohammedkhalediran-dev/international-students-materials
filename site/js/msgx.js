@@ -158,35 +158,53 @@
     return fetch("api/msgx/photo?w=" + p.w + "&h=" + p.h, { method: "POST", credentials: "same-origin", headers: { "content-type": "image/jpeg" }, body: p.blob })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (r.status !== 201) throw new Error(PHOTO_ERR[j.error] || "تعذر رفع الصورة، حاول مرة أخرى."); return j.id; }); }, function () { throw new Error("تعذر الاتصال، تحقق من الإنترنت."); });
   }
-  function choose(cb) {
-    var i = el("input"); i.type = "file"; i.accept = "image/*"; i.className = "visually-hidden"; i.tabIndex = -1;
-    i.addEventListener("change", function () { var f = i.files && i.files[0]; i.remove(); if (f) cb(f); });
+  var MAX_PICK = 5;
+  function choose(cb) { // cb(قائمة ملفات)
+    var i = el("input"); i.type = "file"; i.accept = "image/*"; i.multiple = true; i.className = "visually-hidden"; i.tabIndex = -1;
+    i.addEventListener("change", function () { var fs = Array.prototype.slice.call(i.files || []); i.remove(); if (fs.length) cb(fs); });
     i.addEventListener("cancel", function () { i.remove(); });
     document.body.appendChild(i); i.click();
   }
   function onPaste(input, cb) {
     input.addEventListener("paste", function (e) {
-      var fs = e.clipboardData && e.clipboardData.files; if (!fs) return;
-      for (var k = 0; k < fs.length; k++) if (/^image\//.test(fs[k].type)) { e.preventDefault(); cb(fs[k]); return; }
+      var fs = Array.prototype.filter.call((e.clipboardData && e.clipboardData.files) || [], function (f) { return /^image\//.test(f.type); });
+      if (fs.length) { e.preventDefault(); cb(fs); }
     });
   }
-  /* نافذة معاينة قبل الإرسال: الصورة وتعليق وزر إرسال. send({blob,w,h}, caption) */
-  function compose(file, caption, send, fail) {
-    shrink(file).then(function (p) {
-      var url = URL.createObjectURL(p.blob), s = el("div", "mx-comp"); s.setAttribute("role", "dialog"); s.setAttribute("aria-modal", "true"); s.setAttribute("aria-label", t("إرسال صورة"));
+  /* نافذة معاينة قبل الإرسال: حتى 5 صور وتعليق وزر إرسال. send({blob,w,h,url}, caption) لكل صورة بترتيبها، والتعليق مع الأولى */
+  function compose(files, caption, send, fail) {
+    var over = files.length > MAX_PICK;
+    Promise.all(files.slice(0, MAX_PICK).map(function (f) { return shrink(f).catch(function () { return null; }); })).then(function (all) {
+      var ps = all.filter(Boolean), now = 0;
+      if (ps.length < all.length) fail(PHOTO_ERR.bad_image); else if (over) fail("يمكن إرسال 5 صور في المرة الواحدة.");
+      if (!ps.length) return;
+      ps.forEach(function (p) { p.url = URL.createObjectURL(p.blob); });
+      var s = el("div", "mx-comp"); s.setAttribute("role", "dialog"); s.setAttribute("aria-modal", "true"); s.setAttribute("aria-label", t("إرسال صورة"));
       var box = el("div", "mx-comp-box"), head = el("div", "mx-comp-head"); head.appendChild(el("strong", "", "إرسال صورة"));
       var x = el("button", "mx-comp-x", "✕"); x.type = "button"; x.setAttribute("aria-label", t("إلغاء")); head.appendChild(x); box.appendChild(head);
-      var im = el("img"); im.src = url; im.alt = t("صورة"); box.appendChild(im);
+      var im = el("img"); im.alt = t("صورة"); box.appendChild(im);
+      var strip = el("div", "mx-comp-strip"); box.appendChild(strip);
+      function paint() {
+        im.src = ps[now].url; strip.textContent = ""; strip.hidden = ps.length < 2;
+        ps.forEach(function (p, k) {
+          var w = el("span", "mx-comp-t" + (k === now ? " is-on" : "")), b = el("button", "mx-comp-tb"), ti = el("img"), d = el("button", "mx-comp-td", "✕");
+          b.type = d.type = "button"; b.setAttribute("aria-label", t("صورة") + " " + (k + 1)); d.setAttribute("aria-label", t("إزالة الصورة"));
+          ti.src = p.url; ti.alt = ""; b.appendChild(ti); w.appendChild(b); w.appendChild(d); strip.appendChild(w);
+          b.addEventListener("click", function () { now = k; paint(); });
+          d.addEventListener("click", function (e) { e.stopPropagation(); URL.revokeObjectURL(p.url); ps.splice(k, 1); now = Math.min(now > k ? now - 1 : now, ps.length - 1); paint(); });
+        });
+      }
+      paint();
       var f = el("form", "mx-comp-form"), c = el("input", "mx-comp-cap"); c.type = "text"; c.maxLength = 900; c.value = caption || ""; c.placeholder = t("أضف تعليقاً…"); c.setAttribute("aria-label", t("أضف تعليقاً…")); c.setAttribute("dir", "auto");
       var go = el("button", "mx-comp-go", "إرسال"); go.type = "submit"; f.appendChild(c); f.appendChild(go); box.appendChild(f); s.appendChild(box);
-      function close(keep) { s.remove(); document.removeEventListener("keydown", key, true); if (!keep) URL.revokeObjectURL(url); }
+      function close(keep) { s.remove(); document.removeEventListener("keydown", key, true); if (!keep) ps.forEach(function (p) { URL.revokeObjectURL(p.url); }); }
       function key(e) { if (e.key === "Escape") { e.stopPropagation(); close(); } }
       x.addEventListener("click", function () { close(); });
       s.addEventListener("click", function (e) { if (e.target === s) close(); });
-      f.addEventListener("submit", function (e) { e.preventDefault(); close(true); p.url = url; send(p, c.value.trim()); });
+      f.addEventListener("submit", function (e) { e.preventDefault(); if (!s.isConnected) return; close(true); var cap = c.value.trim(); ps.forEach(function (p, k) { send(p, k ? "" : cap); }); });
       document.addEventListener("keydown", key, true);
       document.body.appendChild(s); go.focus({ preventScroll: true });
-    }, function () { fail(PHOTO_ERR.bad_image); });
+    });
   }
 
   /* ---------- أجزاء الرسالة ----------

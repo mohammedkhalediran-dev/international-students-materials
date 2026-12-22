@@ -423,4 +423,33 @@
   };
 
   build();
+
+  /* ---------- نسخة جديدة من الموقع ----------
+     sw.js يعرض الصفحة المحفوظة فوراً، فكانت الصفحة المفتوحة تبقى قديمة حتى تُفتح مرة ثانية.
+     حين يتسلّم العامل الجديد الصفحة نعيد تحميلها مرة واحدة، فقط إن كان الطالب لم يلمس شيئاً بعد فتحها.
+     وإن كان قد بدأ: صفحات القراءة تتجدد حين يعود إليها بعد دقيقة فأكثر خارجها. لا إعادة تحميل فوق كتابة أو نافذة مفتوحة أو تسجيل. */
+  (function () {
+    var sw = navigator.serviceWorker, KEY = "ms.swReload";
+    if (!sw || !sw.controller) return;
+    var touched = false, ready = false, left = 0, checked = Date.now();
+    var READ = /^\/(index|semester|exams|timetable|grades)?(\.html)?$/.test(location.pathname);
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach(function (n) { window.addEventListener(n, function () { touched = true; }, { passive: true, capture: true }); });
+    function busy() {
+      if (document.querySelector("dialog[open], [aria-modal=true]:not([hidden]), .mx-rec")) return true;
+      var a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+      return Array.prototype.some.call(document.querySelectorAll("textarea, input[type=text], input[type=password], input[type=search], input:not([type])"), function (x) { return x.value !== x.defaultValue; });
+    }
+    function reload() {
+      if (navigator.onLine === false || busy()) return;
+      try { if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) < 60000) return; sessionStorage.setItem(KEY, String(Date.now())); } catch (e) { return; } // بلا تخزين لا نضمن مرة واحدة
+      ready = false; location.reload();
+    }
+    sw.addEventListener("controllerchange", function () { ready = true; if (!touched) reload(); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) { left = Date.now(); return; }
+      if (ready && READ && left && Date.now() - left > 60000) { reload(); return; }
+      // تطبيق الشاشة الرئيسية قد يبقى مفتوحاً أياماً: نسأل عن نسخة جديدة عند العودة إليه
+      if (Date.now() - checked > 1800000) { checked = Date.now(); sw.getRegistration().then(function (r) { if (r) r.update(); }).catch(function () {}); }
+    });
+  })();
 })();

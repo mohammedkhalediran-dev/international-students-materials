@@ -392,10 +392,10 @@
     list.push(m); queue.push({ m: m, peer: peerId, tries: 0 });
     render({ stick: true }); updateDown(); pump();
   }
-  function photo(file) {
+  function photo(files) {
     if (!peerId || !me || editing) return;
     var pid = peerId;
-    MsgX.compose(file, $("msg").value.trim(), function (p, cap) {
+    MsgX.compose(files, $("msg").value.trim(), function (p, cap) {
       if (pid !== peerId) return;
       clearMsg();
       sendMedia(function (id) { return MsgX.IMG + JSON.stringify({ id: id, w: p.w, h: p.h }); }, p.url, cap, function () { return MsgX.upload(p); });
