@@ -187,6 +187,36 @@
     if (opts.picker) act("ماذا أراجع اليوم؟", function () { ask(T("ماذا أراجع اليوم؟"), "ask"); });
     card.appendChild(actions);
 
+    /* المحادثات: جديدة أو سابقة محفوظة في حسابك */
+    var conv = null;
+    var bar = el("div", "ai-bar");
+    var bNew = el("button", "btn btn-secondary btn-sm", T("محادثة جديدة")); bNew.type = "button";
+    var past = el("select", "field ai-past"); past.setAttribute("aria-label", T("المحادثات السابقة"));
+    past.appendChild(el("option", "", T("المحادثات السابقة")));
+    bar.appendChild(bNew); bar.appendChild(past);
+    card.appendChild(bar);
+    var pastLoaded = false;
+    function loadPast() {
+      if (pastLoaded) return; pastLoaded = true;
+      fetch("api/assistant/conversations", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : { items: [] }; }).then(function (j) {
+        (j.items || []).forEach(function (c) { var o = el("option", "", c.title || T("محادثة")); o.value = c.id; past.appendChild(o); });
+      }).catch(function () { pastLoaded = false; });
+    }
+    past.addEventListener("focus", loadPast); past.addEventListener("pointerdown", loadPast);
+    bNew.addEventListener("click", function () { if (busy) return; conv = null; history = []; log.textContent = ""; past.value = ""; input.focus(); });
+    past.addEventListener("change", function () {
+      if (!past.value || busy) return;
+      var id = past.value;
+      fetch("api/assistant/conversations/" + encodeURIComponent(id), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
+        if (!j.ok) return;
+        conv = id; history = []; log.textContent = "";
+        (j.messages || []).forEach(function (m) {
+          if (m.role === "user") add("ai-user").appendChild(document.createTextNode(m.content));
+          else { var b = add("ai-bot"); var body = el("div", "ai-body"); b.appendChild(body); render(body, m.content); showSources(b, m.sources); tools(b, m.content); }
+        });
+      });
+    });
+
     var log = el("div", "ai-log");
     log.setAttribute("aria-live", "polite");
     var form = el("form", "ai-form");
@@ -197,7 +227,11 @@
     if (opts.placeholder) input.placeholder = T(opts.placeholder);
     var send = el("button", "btn btn-primary", T("إرسال"));
     send.type = "submit";
-    form.appendChild(label); form.appendChild(input); form.appendChild(send);
+    var stop = el("button", "btn btn-secondary ai-stop", T("إيقاف")); stop.type = "button"; stop.hidden = true;
+    form.appendChild(label); form.appendChild(input); form.appendChild(send); form.appendChild(stop);
+    var busy = false, ctl = null;
+    stop.addEventListener("click", function () { if (ctl) ctl.abort(); });
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : send.click(); } });
     card.appendChild(log); card.appendChild(form);
     root.appendChild(card);
 
@@ -214,7 +248,8 @@
     }
     function fail(m, text) { m.className = "ai-msg ai-err"; m.textContent = text; }
 
-    function showItems(box, mode, items) {
+    function showItems(box, mode, items, fileUrl) {
+      var fileNow = fileUrl ? { url: new URL(fileUrl, location.href).href } : current;
       box.textContent = "";
       box.classList.add("ai-items");
       items.forEach(function (it, n) {
@@ -243,13 +278,13 @@
         if (it.page) c.appendChild(el("small", "ai-page", T("صفحة الجواب في الملف:") + " " + it.page));
         box.appendChild(c);
       });
-      if (current && current.url) {
+      if (fileNow && fileNow.url) {
         var row = el("div", "ai-save");
         var sv = el("button", "btn btn-primary btn-sm", T("احفظها في أدوات الدراسة لهذا الملف")); sv.type = "button";
         var openA = el("a", "btn btn-secondary btn-sm", T("افتح الملف في القارئ"));
-        openA.href = "pdf-notes.html?file=" + encodeURIComponent(current.url);
+        openA.href = "pdf-notes.html?file=" + encodeURIComponent(fileNow.url);
         sv.addEventListener("click", function () {
-          var done = saveToStudy(current.url, mode, items);
+          var done = saveToStudy(fileNow.url, mode, items);
           sv.disabled = true;
           sv.textContent = done ? T("حُفظت ✓ تجدها في أدوات الدراسة داخل القارئ") : T("تعذّر الحفظ على هذا الجهاز");
         });
@@ -257,21 +292,139 @@
       }
     }
 
+    /* المصادر: المحاضرات والصفحات التي اعتمد عليها الجواب (روابط تفتح المادة) */
+    function showSources(box, list) {
+      var old = box.querySelector(".ai-sources"); if (old) old.remove();
+      if (!list || !list.length) return;
+      var seen = {}, wrap = el("div", "ai-sources");
+      wrap.appendChild(el("span", "ai-sources-h", T("المصادر:")));
+      list.forEach(function (s) {
+        var label = s.site ? T("دليل Medixa") : s.course + (s.number ? " · " + T("محاضرة") + " " + s.number : "") + (s.page ? " · " + T("ص") + " " + s.page : "");
+        if (seen[label]) return; seen[label] = 1;
+        var a = el("a", "ai-src", (s.n ? "م" + s.n + " · " : "") + label); a.href = s.href; if (s.title) a.title = s.title;
+        wrap.appendChild(a);
+      });
+      box.appendChild(wrap);
+    }
+    /* أدوات تحت الجواب: نسخ، واقتراحات تكمل الحديث عن المحاضرة المذكورة */
+    function tools(box, text, sources) {
+      var row = el("div", "ai-tools");
+      var cp = el("button", "ai-chip", T("نسخ")); cp.type = "button";
+      cp.addEventListener("click", function () {
+        var ok = function () { cp.textContent = T("نُسخ ✓"); setTimeout(function () { cp.textContent = T("نسخ"); }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () {}); 
+      });
+      row.appendChild(cp);
+      var lec = (sources || []).filter(function (s) { return !s.site && s.number; })[0];
+      if (lec) {
+        var name = lec.course + " — " + T("محاضرة") + " " + lec.number;
+        [["اختبرني عليها", "اختبرني بخمسة أسئلة على "], ["لخّصها", "لخّص لي "]].forEach(function (x) {
+          var c = el("button", "ai-chip", T(x[0])); c.type = "button"; c.title = name;
+          c.addEventListener("click", function () { ask(T(x[1]) + name + (lec.title ? ": " + lec.title : ""), "ask"); });
+          row.appendChild(c);
+        });
+      }
+      box.appendChild(row);
+    }
+    /* خطوات الوكيل: ما يفعله الآن (يبحث، يقرأ، يصنع اختباراً) */
+    function stepLine(stepsBox, st) {
+      var key = st.tool + "|" + (st.what || "");
+      var line = stepsBox.querySelector('[data-k="' + key.replace(/"/g, "") + '"]:not(.is-done)');
+      if (!line) {
+        line = el("div", "ai-step"); line.dataset.k = key.replace(/"/g, "");
+        line.appendChild(el("span", "ai-step-dot"));
+        var t = el("span", "ai-step-t"); plain(t, T(st.label) + (st.what ? ": " + st.what : "")); line.appendChild(t);
+        stepsBox.appendChild(line); stepsBox.hidden = false;
+      }
+      if (st.state === "done") { line.classList.add("is-done"); if (st.info) line.appendChild(el("small", "ai-step-i", st.info)); }
+    }
+
+    function finishJson(res, wait, mode, q) {
+      if (res.ok && res.j.items) showItems(wait, mode, res.j.items);
+      else if (res.ok && res.j.answer) {
+        wait.textContent = "";
+        var body = el("div", "ai-body"); wait.appendChild(body);
+        render(body, String(res.j.answer));
+        showSources(wait, res.j.sources); tools(wait, String(res.j.answer), res.j.sources);
+        history.push({ role: "user", content: q }, { role: "assistant", content: String(res.j.answer) });
+        history = history.slice(-6);
+      } else if (res.status === 401) {
+        wait.className = "ai-msg ai-err"; wait.textContent = "";
+        var a = el("a", "", T("سجّل الدخول لتستخدم المساعد الذكي"));
+        a.href = "login.html?next=" + encodeURIComponent(location.pathname.split("/").pop() + location.search);
+        wait.appendChild(a);
+      } else fail(wait, res.j.message || T("حدث خطأ، حاول مرة أخرى."));
+      if (res.j && res.j.quota) note.textContent = T("المتبقي اليوم:") + " " + res.j.quota.remaining + " / " + res.j.quota.limit;
+    }
+
+    /* البث: الخطوات والكلمات تظهر فور وصولها */
+    function readStream(r, wait, q) {
+      var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", sources = null, end = null, queued = false, closed = false;
+      wait.textContent = "";
+      var stepsBox = el("div", "ai-steps"); stepsBox.hidden = true; wait.appendChild(stepsBox);
+      var body = el("div", "ai-body ai-typing"); wait.appendChild(body);
+      body.appendChild(el("span", "ai-dots", T("جارٍ التفكير…")));
+      function paint() { queued = false; if (closed) return; render(body, text); log.scrollTop = log.scrollHeight; }
+      function onEvent(o) {
+        if (o.sources) { sources = o.sources; }
+        else if (o.step) { stepLine(stepsBox, o.step); log.scrollTop = log.scrollHeight; }
+        else if (o.quiz) {
+          var qb = el("div", "ai-msg ai-bot");
+          log.insertBefore(qb, wait.nextSibling);
+          showItems(qb, o.quiz.mode, o.quiz.items, o.quiz.file);
+        }
+        else if (typeof o.d === "string") { text += o.d; if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(paint); } }
+        else if (o.reset) { text = ""; if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(paint); } }
+        else if (o.done || o.error) end = o;
+      }
+      function pump() {
+        return reader.read().then(function (x) {
+          if (!x.done) {
+            buf += dec.decode(x.value, { stream: true });
+            var i;
+            while ((i = buf.indexOf("\n\n")) !== -1) {
+              var line = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+              if (line.indexOf("data:") === 0) { try { onEvent(JSON.parse(line.slice(5))); } catch (e) { /* سطر ناقص */ } }
+            }
+            return pump();
+          }
+          closed = true; body.classList.remove("ai-typing");
+          if (end && end.done && text) {
+            render(body, text); showSources(wait, sources); tools(wait, text, sources);
+            if (end.conversation) conv = end.conversation;
+            history.push({ role: "user", content: q }, { role: "assistant", content: text }); history = history.slice(-6);
+          } else fail(wait, (end && end.message) || T("حدث خطأ، حاول مرة أخرى."));
+          if (end && end.quota) note.textContent = T("المتبقي اليوم:") + " " + end.quota.remaining + " / " + end.quota.limit;
+        }, function (err) {
+          closed = true; body.classList.remove("ai-typing");
+          if (err && err.name === "AbortError") { render(body, text); body.appendChild(el("p", "ai-note", T("أوقفتَ الجواب."))); }
+          else throw err;
+        });
+      }
+      return pump();
+    }
+
+    function setBusy(on) {
+      busy = on; send.disabled = on; send.hidden = on; stop.hidden = !on;
+      bNew.disabled = past.disabled = on;
+    }
     function ask(q, mode) {
-      if (!q || send.disabled) return;
+      if (!q || busy) return;
       add("ai-user").appendChild(document.createTextNode(q));
-      send.disabled = true;
+      setBusy(true);
       var wait = add("ai-bot", current ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
+      ctl = window.AbortController ? new AbortController() : null;
       var pagesP = current ? pdfText(current.url).then(function (pg) { return pickPages(pg, q, mode !== "ask"); }, function () { return null; }) : Promise.resolve(null);
       pagesP.then(function (pages) {
         if (current && !pages) wait.textContent = T("تعذّرت قراءة الملف؛ سأجيب بلا نصه.");
         else if (current && !pages.length) wait.textContent = T("هذا الملف صور بلا نص قابل للقراءة؛ سأجيب بلا نصه.");
         else wait.textContent = T("جارٍ التفكير…");
+        var streamIt = mode === "ask" && !!(window.ReadableStream && window.TextDecoder);
         return fetch("api/assistant/ask", {
-          method: "POST", credentials: "same-origin",
+          method: "POST", credentials: "same-origin", signal: ctl ? ctl.signal : undefined,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: q, mode: mode, lang: lang(),
+            question: q, mode: mode, lang: lang(), stream: streamIt, conversation: mode === "ask" ? conv : null,
             courseName: current ? current.course : opts.courseName,
             lectureTitle: current ? current.title : opts.lectureTitle,
             pages: pages || [], context: pages && pages.length ? "" : opts.context,
@@ -279,23 +432,15 @@
           })
         });
       })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
-        .then(function (res) {
-          if (res.ok && res.j.items) showItems(wait, mode, res.j.items);
-          else if (res.ok && res.j.answer) {
-            render(wait, String(res.j.answer));
-            history.push({ role: "user", content: q }, { role: "assistant", content: String(res.j.answer) });
-            history = history.slice(-6);
-          } else if (res.status === 401) {
-            wait.className = "ai-msg ai-err"; wait.textContent = "";
-            var a = el("a", "", T("سجّل الدخول لتستخدم المساعد الذكي"));
-            a.href = "login.html?next=" + encodeURIComponent(location.pathname.split("/").pop() + location.search);
-            wait.appendChild(a);
-          } else fail(wait, res.j.message || T("حدث خطأ، حاول مرة أخرى."));
-          if (res.j && res.j.quota) note.textContent = T("المتبقي اليوم:") + " " + res.j.quota.remaining + " / " + res.j.quota.limit;
+        .then(function (r) {
+          if (r.ok && r.body && /event-stream/.test(r.headers.get("content-type") || "")) return readStream(r, wait, q);
+          return r.json().catch(function () { return {}; }).then(function (j) { finishJson({ ok: r.ok, status: r.status, j: j }, wait, mode, q); });
         })
-        .catch(function () { fail(wait, T("تعذر الاتصال، تحقق من الإنترنت.")); })
-        .then(function () { send.disabled = false; log.scrollTop = log.scrollHeight; });
+        .catch(function (err) {
+          if (err && err.name === "AbortError") { if (!wait.querySelector(".ai-body")) fail(wait, T("أوقفتَ الجواب.")); }
+          else fail(wait, T("تعذر الاتصال، تحقق من الإنترنت."));
+        })
+        .then(function () { ctl = null; setBusy(false); log.scrollTop = log.scrollHeight; });
     }
 
     form.addEventListener("submit", function (e) {

@@ -139,6 +139,7 @@
     peerId = null; peer = null; list = []; last = 0; since = 0; peerRead = 0; myRead = 0; openRead = 0; dividerId = 0; loaded = false; blocked = false; vis = 0;
     clearTimeout(readTimer); readTimer = null; if (io) { io.disconnect(); io = null; }
     closeCtx(); closeMenu();
+    if (typeof cancelBar === "function" && (replyTo || editing)) cancelBar();
   }
   function openThread(id) {
     resetThread(); peerId = id; queue = queue.filter(function (q) { return q.peer === id; });
@@ -173,6 +174,7 @@
       applyPeer(j.peer, j.blocked);
       var changed = false;
       (j.gone || []).forEach(function (id) { var n = list.length; list = list.filter(function (x) { return x.id !== id; }); if (list.length !== n) changed = true; });
+      (j.edited || []).forEach(function (e) { list.forEach(function (x) { if (x.id === e.id && (x.body !== e.body || x.edited_at !== e.edited_at)) { x.body = e.body; x.edited_at = e.edited_at; changed = true; } }); });
       var have = {}; list.forEach(function (x) { have[x.id] = 1; });
       var added = [];
       (j.items || []).forEach(function (m) { last = Math.max(last, m.id); if (have[m.id]) return; have[m.id] = 1; added.push(m); list.push(m); changed = true; });
@@ -216,20 +218,71 @@
     else log.scrollTop = top;
     observeIncoming();
   }
+  /* نص الرسالة كتلغرام: روابط http/https قابلة للضغط (عناصر DOM فقط)، وإيموجي وحده يظهر كبيراً بلا فقاعة */
+  var URL_RE = /\bhttps?:\/\/[^\s<>"']+/gi;
+  function appendRich(node, text) {
+    var i = 0, mm; text = String(text || ""); URL_RE.lastIndex = 0;
+    while ((mm = URL_RE.exec(text))) {
+      var url = mm[0].replace(/[)\].,!?؛،:]+$/, "");
+      if (mm.index > i) node.appendChild(document.createTextNode(text.slice(i, mm.index)));
+      var a = document.createElement("a"); a.href = url; a.textContent = url; a.target = "_blank"; a.rel = "noopener noreferrer nofollow"; a.dir = "ltr";
+      node.appendChild(a);
+      i = mm.index + url.length; URL_RE.lastIndex = i;
+    }
+    if (i < text.length) node.appendChild(document.createTextNode(text.slice(i)));
+  }
+  function emojiOnly(tx) {
+    tx = String(tx || "").replace(/\s+/g, "");
+    if (!tx || tx.length > 24) return false;
+    try {
+      if (!/^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f)+$/u.test(tx)) return false;
+      var n = window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(tx)).length : Array.from(tx).length;
+      return n <= 3;
+    } catch (e) { return false; }
+  }
+  /* سطر الرد [[re]]{"id","n","t"} في أول الرسالة (الخادم يتحقق منه) */
+  var RE = "[[re]]";
+  function parse(body) {
+    var t0 = String(body || ""), out = { re: null, text: t0 };
+    if (t0.indexOf(RE) === 0) {
+      var nl = t0.indexOf("\n"), line = nl < 0 ? t0.slice(RE.length) : t0.slice(RE.length, nl);
+      try { var o = JSON.parse(line); if (o && o.id) out.re = o; } catch (e) { /* تالف */ }
+      out.text = nl < 0 ? "" : t0.slice(nl + 1);
+    }
+    return out;
+  }
+  function quoteBox(r) {
+    var q = el("button", "dm-quote"); q.type = "button";
+    var nm = el("strong", "", r.n || ""); nm.setAttribute("data-i18n-skip", ""); q.appendChild(nm);
+    var tx = el("span", "", r.t || ""); tx.setAttribute("dir", "auto"); tx.setAttribute("data-i18n-skip", ""); q.appendChild(tx);
+    q.addEventListener("click", function (e) { e.stopPropagation(); jumpTo(Number(r.id)); });
+    return q;
+  }
+  function jumpTo(id) {
+    var n = $("log").querySelector('.dm-msg[data-id="' + id + '"]');
+    if (!n) { note("الرسالة الأصلية غير متاحة."); return; }
+    n.scrollIntoView({ block: "center", behavior: "smooth" });
+    n.classList.add("flash"); setTimeout(function () { n.classList.remove("flash"); }, 1200);
+  }
+  var EDIT_MS = 48 * 3600000;
   function bubble(m, first, lastOfGroup) {
-    var mine = m.sender_id === (me && me.id);
-    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : ""));
+    var mine = m.sender_id === (me && me.id), p = parse(m.body);
+    m.parsed = p;
+    var big = !p.re && emojiOnly(p.text);
+    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : "") + (big ? " is-emoji" : ""));
     box.dataset.id = String(m.id);
     var bub = el("div", "dm-bub");
-    var txt = el("p", "dm-txt"); txt.setAttribute("dir", "auto");
-    txt.appendChild(document.createTextNode(m.body));
+    if (p.re) bub.appendChild(quoteBox(p.re));
+    var txt = el("p", "dm-txt"); txt.setAttribute("dir", "auto"); txt.setAttribute("data-i18n-skip", "");
+    appendRich(txt, p.text);
     var meta = el("span", "dm-meta");
+    if (m.edited_at) meta.appendChild(el("span", "dm-edited", "مُعدَّلة"));
     meta.appendChild(el("time", "dm-time", clock(m.created_at)));
     if (mine) meta.appendChild(tick(stOf(m)));
-    txt.appendChild(meta);
-    bub.appendChild(txt);
+    if (big) { bub.appendChild(txt); bub.appendChild(meta); } // الإيموجي الكبير: الوقت تحته في حبة
+    else { txt.appendChild(meta); bub.appendChild(txt); }
     box.appendChild(bub);
-    bindMenu(bub, m, mine);
+    bindMenu(bub, m, mine, box);
     return box;
   }
   function updateTicks() {
@@ -273,9 +326,10 @@
   $("dmDown").addEventListener("click", function () { var log = $("log"); log.scrollTo({ top: log.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); });
 
   /* ---------- الإرسال: تفاؤلي بساعة ثم ✓ ثم ✓✓ ---------- */
-  function send(body) {
+  function send(body, rt) {
     if (!peerId || !me) return;
-    var m = { id: "t" + (++tseq), seq: tseq, pending: true, sender_id: me.id, body: body, created_at: Date.now() };
+    var shown = (rt ? RE + JSON.stringify({ id: rt.id, n: rt.n, t: rt.t }) + "\n" : "") + body;
+    var m = { id: "t" + (++tseq), seq: tseq, pending: true, sender_id: me.id, body: shown, text: body, replyTo: rt ? rt.id : null, created_at: Date.now() };
     list.push(m); queue.push({ m: m, peer: peerId, tries: 0 });
     render({ stick: true }); updateDown(); pump();
   }
@@ -283,7 +337,9 @@
     if (sending || !queue.length) return;
     sending = true;
     var q = queue[0];
-    api("POST", "send", { peer: q.peer, body: q.m.body }).then(function (r) {
+    var payload = { peer: q.peer, body: q.m.text != null ? q.m.text : q.m.body };
+    if (q.m.replyTo) payload.reply_to = q.m.replyTo;
+    api("POST", "send", payload).then(function (r) {
       if (r.status === 201) {
         queue.shift();
         if (q.peer === peerId) {
@@ -303,13 +359,66 @@
   }
 
   /* ---------- حقل الكتابة ---------- */
-  function grow() { var x = $("msg"); x.style.height = "auto"; x.style.height = Math.min(x.scrollHeight, 140) + "px"; $("send").hidden = !x.value.trim(); }
+  function grow() { var x = $("msg"); x.style.height = "auto"; x.style.height = Math.min(x.scrollHeight, 140) + "px"; x.style.overflowY = x.scrollHeight > 140 ? "auto" : "hidden"; $("send").classList.toggle("is-empty", !x.value.trim()); }
+  /* الرد والتعديل: شريط فوق حقل الكتابة كتلغرام (✕ يلغيه) */
+  var replyTo = null, editing = null;
+  function paintBar() {
+    var bar = $("dmBar"); bar.textContent = ""; bar.hidden = !replyTo && !editing;
+    $("send").classList.toggle("is-edit", !!editing); $("send").setAttribute("aria-label", t(editing ? "حفظ التعديل" : "إرسال"));
+    if (bar.hidden) return;
+    var ic = el("span", "dm-bar-ico" + (editing ? " is-edit" : "")); ic.setAttribute("aria-hidden", "true"); bar.appendChild(ic);
+    var q = el("span", "dm-bar-txt");
+    q.appendChild(el("strong", "", editing ? "تعديل الرسالة" : (replyTo.n || "")));
+    var sn = el("span", "", editing ? editing.parsed.text : replyTo.t); sn.setAttribute("dir", "auto"); sn.setAttribute("data-i18n-skip", ""); q.appendChild(sn);
+    bar.appendChild(q);
+    var x = el("button", "dm-bar-x"); x.type = "button"; x.setAttribute("aria-label", t(editing ? "إلغاء التعديل" : "إلغاء الرد"));
+    x.addEventListener("click", cancelBar); bar.appendChild(x);
+  }
+  function cancelBar() { if (editing) { $("msg").value = ""; grow(); } replyTo = null; editing = null; paintBar(); }
+  function startReply(m) {
+    if (m.pending) return;
+    editing = null; var p = m.parsed || parse(m.body);
+    replyTo = { id: m.id, n: m.sender_id === me.id ? t("أنت") : (peer && peer.name) || "", t: String(p.text).replace(/\s+/g, " ").slice(0, 80) };
+    paintBar(); $("msg").focus();
+  }
+  function startEdit(m) {
+    replyTo = null; editing = m; m.parsed = m.parsed || parse(m.body);
+    $("msg").value = m.parsed.text; grow(); paintBar(); $("msg").focus();
+  }
   $("form").addEventListener("submit", function (e) {
     e.preventDefault();
     var body = $("msg").value.trim();
     if (!body || !peerId) return;
-    $("msg").value = ""; grow(); send(body); $("msg").focus();
+    if (editing) {
+      var m = editing; editing = null; paintBar(); $("msg").value = ""; grow();
+      if (body === m.parsed.text) return;
+      api("POST", "edit", { message_id: m.id, body: body }).then(function (r) {
+        if (r.status === 200) { m.body = r.j.item.body; if (r.j.item.edited_at) m.edited_at = r.j.item.edited_at; render({}); loadList(); }
+        else fail(r);
+      });
+      return;
+    }
+    var rt = replyTo; replyTo = null; paintBar();
+    $("msg").value = ""; grow(); send(body, rt); $("msg").focus();
   });
+  /* لوحة إيموجي صغيرة (رموز النظام فقط، لا صور) */
+  var EMOJI = "😀 😂 🤣 😊 😍 🥰 😘 😎 🤔 😅 😢 😭 😡 😴 🤗 🙏 👍 👎 👏 🙌 💪 👌 ✌️ 🤝 ❤️ 💙 💚 💔 🔥 ⭐ ✨ 🎉 💯 ✅ ❌ ⚠️ 📚 📖 📝 📌 🩺 💊 🧠 🫀 🦴 🧪 🕐 ☕".split(" ");
+  function toggleEmoji() {
+    var pn = $("dmEmoji");
+    if (!pn.hidden) { pn.hidden = true; return; }
+    if (!pn.childNodes.length) EMOJI.forEach(function (e) {
+      var b = el("button", "dm-emoji-k", e); b.type = "button"; b.setAttribute("data-i18n-skip", "");
+      b.addEventListener("click", function () { insertAtCursor($("msg"), e); });
+      pn.appendChild(b);
+    });
+    pn.hidden = false;
+  }
+  function insertAtCursor(x, s0) {
+    var a = x.selectionStart == null ? x.value.length : x.selectionStart, b = x.selectionEnd == null ? a : x.selectionEnd;
+    x.value = x.value.slice(0, a) + s0 + x.value.slice(b); x.selectionStart = x.selectionEnd = a + s0.length; grow();
+  }
+  $("dmEmojiBtn").addEventListener("click", toggleEmoji);
+  document.addEventListener("pointerdown", function (e) { if (!$("dmEmoji").hidden && !e.target.closest("#dmEmoji, #dmEmojiBtn")) $("dmEmoji").hidden = true; });
   $("msg").addEventListener("input", grow);
   $("msg").addEventListener("keydown", function (e) {
     // الكمبيوتر: Enter يرسل وShift+Enter سطر جديد. أجهزة اللمس: Enter سطر جديد والإرسال بالزر.
@@ -326,8 +435,12 @@
   function removeMsg(m) { list = list.filter(function (x) { return x !== m; }); render({}); updateDown(); }
   function openCtx(m, mine, x, y) {
     var c = $("dmCtx"); c.textContent = "";
-    function item(label, cls, fn) { var b = el("button", "dm-ctx-item" + (cls ? " " + cls : ""), label); b.type = "button"; b.setAttribute("role", "menuitem"); b.addEventListener("click", function () { closeCtx(); fn(); }); c.appendChild(b); }
-    item("نسخ", "", function () { copyText(m.body); });
+    var ICO = { "رد": "reply", "نسخ": "copy", "تعديل": "edit", "إعادة المحاولة": "retry", "حذف": "delete", "إبلاغ": "report" };
+    function item(label, cls, fn) { var b = el("button", "dm-ctx-item" + (cls ? " " + cls : ""), label); b.type = "button"; b.setAttribute("role", "menuitem"); if (ICO[label]) b.dataset.ico = ICO[label]; b.addEventListener("click", function () { closeCtx(); fn(); }); c.appendChild(b); }
+    var p = m.parsed || parse(m.body);
+    if (!m.pending) item("رد", "", function () { startReply(m); });
+    item("نسخ", "", function () { copyText(p.text); });
+    if (mine && !m.pending && Date.now() - m.created_at < EDIT_MS) item("تعديل", "", function () { startEdit(m); });
     if (m.pending) {
       if (m.failed) item("إعادة المحاولة", "", function () { retry(m); });
       item("حذف", "is-danger", function () { queue = queue.filter(function (q) { return q.m !== m; }); removeMsg(m); });
@@ -347,20 +460,29 @@
     ctxAt = Date.now();
     var first = c.querySelector("button"); if (first && !coarse.matches) first.focus();
   }
-  function bindMenu(bub, m, mine) {
+  function bindMenu(bub, m, mine, box) {
     bub.addEventListener("contextmenu", function (e) { e.preventDefault(); openCtx(m, mine, e.clientX, e.clientY); });
-    var tm = null, sx = 0, sy = 0;
+    bub.addEventListener("dblclick", function (e) { if (!coarse.matches && !m.pending && !e.target.closest("a")) startReply(m); }); // الكمبيوتر: نقرتان للرد
+    var tm = null, sx = 0, sy = 0, dx = 0, swiping = false;
     bub.addEventListener("touchstart", function (e) {
-      var p = e.touches[0]; sx = p.clientX; sy = p.clientY; clearTimeout(tm);
+      var p = e.touches[0]; sx = p.clientX; sy = p.clientY; dx = 0; swiping = false; clearTimeout(tm);
       tm = setTimeout(function () { tm = null; openCtx(m, mine, sx, sy); }, 450);
     }, { passive: true });
-    bub.addEventListener("touchmove", function (e) { var p = e.touches[0]; if (Math.abs(p.clientX - sx) > 8 || Math.abs(p.clientY - sy) > 8) { clearTimeout(tm); tm = null; } }, { passive: true });
-    ["touchend", "touchcancel"].forEach(function (n) { bub.addEventListener(n, function () { clearTimeout(tm); tm = null; }, { passive: true }); });
+    bub.addEventListener("touchmove", function (e) {
+      var p = e.touches[0], mx = p.clientX - sx, my = p.clientY - sy;
+      if (Math.abs(mx) > 8 || Math.abs(my) > 8) { clearTimeout(tm); tm = null; }
+      if (!swiping && !m.pending && mx < -12 && Math.abs(mx) > Math.abs(my) * 1.5) swiping = true; // السحب لليسار للرد كتلغرام
+      if (swiping) { dx = Math.max(mx, -90); box.classList.add("is-swiping"); box.style.setProperty("--sw", dx + "px"); box.style.setProperty("--swp", Math.min(1, Math.abs(dx) / 60)); }
+    }, { passive: true });
+    ["touchend", "touchcancel"].forEach(function (n) { bub.addEventListener(n, function () {
+      clearTimeout(tm); tm = null;
+      if (swiping) { if (dx <= -60) { startReply(m); if (navigator.vibrate) try { navigator.vibrate(10); } catch (x) { /* لا اهتزاز */ } } box.classList.remove("is-swiping"); box.style.removeProperty("--sw"); box.style.removeProperty("--swp"); swiping = false; }
+    }, { passive: true }); });
     bub.addEventListener("click", function () { if (m.failed && Date.now() - ctxAt > 400) { var r = bub.getBoundingClientRect(); openCtx(m, mine, r.left + 16, r.bottom); } });
   }
   document.addEventListener("click", function (e) { if (!$("dmCtx").hidden && Date.now() - ctxAt > 150 && !e.target.closest("#dmCtx")) closeCtx(); if (!e.target.closest("#dmMenu, #dmMenuBtn")) closeMenu(); });
   $("log").addEventListener("scroll", function () { if (!$("dmCtx").hidden) closeCtx(); }, { passive: true });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeCtx(); closeMenu(); if (!$("sheet").hidden) closeSheet(); } });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeCtx(); closeMenu(); $("dmEmoji").hidden = true; if (replyTo || editing) cancelBar(); if (!$("sheet").hidden) closeSheet(); } });
 
   /* ---------- قائمة الرأس: حظر / رفع الحظر ---------- */
   function closeMenu() { $("dmMenu").hidden = true; $("dmMenuBtn").setAttribute("aria-expanded", "false"); }

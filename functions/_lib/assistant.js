@@ -1,12 +1,17 @@
 // functions/_lib/assistant.js — المساعد الذكي (يتطلب تسجيل دخول).
 //   GET  /api/assistant/me   → الحصة اليومية
-//   POST /api/assistant/ask  → { question, mode: ask|quiz|cards|anatomy, courseName, lectureTitle, pages:[{p,t}], context, structure, region, lang, history }
+//   POST /api/assistant/ask  → { question, mode: ask|quiz|cards|anatomy, courseName, lectureTitle, pages:[{p,t}], context, structure, region, lang, history, stream }
+//        stream: true (للسؤال والتشريح) → بث SSE: {sources} ثم {d:"نص"}… ثم {done, via, quota} (أو {reset} عند الانتقال لمزوّد آخر، أو {error}).
+//   GET  /api/assistant/kb, POST /api/assistant/kb/sync → حالة «ذاكرة» المساعد وتسريع الفهرسة (للمشرف).
 // النماذج (كلها مجانية): مفتاح Gemini أو Groq أو OpenRouter إن ضبطه المشرف سرّاً في Cloudflare، ثم Workers AI (ربط AI) احتياطاً.
+// قبل الجواب يبحث في فهرس نصوص كل المحاضرات المرفوعة ودليل الموقع (kb.js) ويذكر المحاضرة والصفحة.
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
+import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, GUIDE_HREF, SITE_COURSE } from "./kb.js";
+import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -45,6 +50,16 @@ export function systemPrompt(mode, o) {
       "إن لم يكن الجواب في النص فابدأ بـ «لا أعرف — لم أجد هذا في ملف المحاضرة.» ثم يمكنك إضافة سطر واحد يبدأ بـ «معلومة عامة:» إن كنت متأكداً منها.");
   } else if (o.hasContext) {
     base.push("لديك «سياق المحاضرة». اعتمد عليه أولاً. إن لم يكن الجواب فيه فقل «لا أعرف — هذا ليس في ملخص المحاضرة.» ثم معلومة عامة موسومة بـ «معلومة عامة:» إن كنت متأكداً.");
+  } else if (mode === "ask" && o.agent) {
+    base.push("أنت وكيل يعمل على منصة Medixa: لديك أدوات تبحث في نصوص كل المحاضرات المرفوعة (search_lectures) وتقرأ صفحات محاضرة (read_lecture) وتعرض محاضرات الكورس (list_lectures) وتصنع اختباراً تفاعلياً أو بطاقات يراها الطالب مباشرة (make_quiz).",
+      "طريقة العمل: إن كفت «المقتطفات» أدناه فأجب مباشرة بلا أدوات (أسرع). وإلا ابحث بكلمات إنجليزية، واقرأ المحاضرة قبل الشرح المفصّل أو التلخيص، واستعمل make_quiz إن طلب اختباراً أو بطاقات أو مراجعة. لا تتجاوز " + MAX_STEPS + " خطوات، ولا تكرر بحثاً لم يفد.",
+      "اذكر المصدر بعد كل معلومة من الملفات هكذا: (م2، ص 5)، فقط بأرقام [مN] التي ظهرت لك. لا تخترع محاضرة أو صفحة. ما ليس في الملفات اكتب قبله «معلومة عامة (ليست من ملفاتك):».",
+      "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
+  } else if (mode === "ask" && o.hasSources) {
+    base.push("لديك «مقتطفات من محاضرات المنصة» مرقّمة [م1] [م2]… وجدها البحث في ملفات المحاضرات المرفوعة لهذا السؤال (قد لا يكون كلها مناسباً).",
+      "إن كان الجواب فيها فأجب منها أولاً واذكر المصدر بعد كل معلومة هكذا: (م2، ص 5). لا تنسب إلى مقتطف ما ليس فيه.",
+      "إن لم تكفِ المقتطفات فأكمل من معرفتك العامة واكتب قبلها «معلومة عامة (ليست من ملفاتك):». أسئلة استعمال الموقع أجب عنها من مقتطفات «دليل Medixa».",
+      "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
   } else if (mode === "ask") {
     base.push("لم يُرفق ملف محاضرة. في الأسئلة الطبية أجب من معرفتك العامة واكتب في أول الجواب «معلومة عامة (ليست من ملفاتك):»، واقترح عليه اختيار المحاضرة ليجيب من ملفه مع أرقام الصفحات.",
       "إن سأل «ماذا أراجع اليوم؟» أو ما يشبهه فاقترح خطة قصيرة (3 إلى 5 نقاط) مبنية على الامتحانات القادمة ومحاضرات الغد وما لم يقرأه وما علّمه للمراجعة، من بيانات المنصة فقط.");
@@ -96,14 +111,21 @@ export function providerChain(env) {
   return out;
 }
 
-async function callOpenAI(p, messages, maxTokens, fetchImpl) {
+// تفكير أقصر = جواب أسرع: لنماذج gpt-oss على Groq ونماذج Gemini فقط (يمكن إيقافه بـ AI_REASONING=default).
+export function extraParams(p, env) {
+  if (String(env.AI_REASONING || "") === "default") return {};
+  if ((p.name === "groq" && /gpt-oss/.test(p.model)) || (p.name === "gemini" && /gemini/.test(p.model))) return { reasoning_effort: "low" };
+  return {};
+}
+
+async function callOpenAI(p, messages, maxTokens, fetchImpl, env = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 28000);
   try {
     const r = await fetchImpl(p.url, {
       method: "POST", signal: ctl.signal,
       headers: { "content-type": "application/json", authorization: "Bearer " + p.key },
-      body: JSON.stringify({ model: p.model, messages, max_tokens: maxTokens, temperature: 0.3 })
+      body: JSON.stringify({ model: p.model, messages, max_tokens: maxTokens, temperature: 0.3, ...extraParams(p, env) })
     });
     if (!r.ok) throw new Error(p.name + " " + r.status);
     return aiText(await r.json());
@@ -128,12 +150,122 @@ export async function runChain(env, messages, maxTokens, fetchImpl = fetch) {
   let last = new Error("no_provider");
   for (const p of providerChain(env)) {
     try {
-      const text = p.name === "workers" ? await runWorkers(env, messages, maxTokens) : await callOpenAI(p, messages, maxTokens, fetchImpl);
+      const text = p.name === "workers" ? await runWorkers(env, messages, maxTokens) : await callOpenAI(p, messages, maxTokens, fetchImpl, env);
       if (text) return { text, via: p.name };
       last = new Error(p.name + " empty");
     } catch (e) { last = e; console.error("assistant provider", String(e && e.message).slice(0, 120)); }
   }
   throw last;
+}
+
+/* ---------- البث (الكلمات تظهر فور وصولها) ---------- */
+async function readSse(body, onData) {
+  const reader = body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n")) !== -1) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") return;
+      try { onData(JSON.parse(data)); } catch { /* سطر ناقص */ }
+    }
+  }
+}
+export function deltaOf(o) {
+  if (!o || typeof o !== "object") return "";
+  if (typeof o.response === "string") return o.response;
+  if (o.type === "response.output_text.delta" && typeof o.delta === "string") return o.delta; // صيغة Responses (gpt-oss على Workers AI)
+  const c = o.choices && o.choices[0];
+  if (c && c.delta && typeof c.delta.content === "string") return c.delta.content;
+  if (c && typeof c.text === "string") return c.text;
+  return "";
+}
+
+// مزوّد واحد بالبث. مهلة 12 ثانية بلا أي بيانات = ننتقل للتالي.
+async function streamOne(p, env, messages, maxTokens, fetchImpl, emit) {
+  let text = "";
+  const push = (d) => { if (d) { text += d; emit(d); } };
+  if (p.name === "workers") {
+    const models = [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fp8"].filter((m, i, a) => a.indexOf(m) === i);
+    let last = new Error("empty_response");
+    for (const model of models) {
+      try {
+        let out;
+        try { out = await env.AI.run(model, { messages, max_tokens: maxTokens, stream: true }); }
+        catch { out = await env.AI.run(model, { messages, max_tokens: maxTokens }); } // نموذج لا يدعم البث: جواب كامل دفعة واحدة
+        if (out && typeof out.getReader === "function") await readSse(out, (o) => push(deltaOf(o)));
+        else push(aiText(out));
+        if (text) return text;
+      } catch (e) { last = e; if (text) throw e; }
+    }
+    throw last;
+  }
+  const ctl = new AbortController();
+  let idle = setTimeout(() => ctl.abort(), 12000);
+  const total = setTimeout(() => ctl.abort(), 90000);
+  try {
+    const r = await fetchImpl(p.url, {
+      method: "POST", signal: ctl.signal,
+      headers: { "content-type": "application/json", authorization: "Bearer " + p.key },
+      body: JSON.stringify({ model: p.model, messages, max_tokens: maxTokens, temperature: 0.3, stream: true, ...extraParams(p, env) })
+    });
+    if (!r.ok) throw new Error(p.name + " " + r.status);
+    if (/event-stream/.test(r.headers.get("content-type") || "") && r.body) {
+      await readSse(r.body, (o) => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 20000); push(deltaOf(o)); });
+    } else push(aiText(await r.json()));
+    return text;
+  } finally { clearTimeout(idle); clearTimeout(total); }
+}
+
+// يجرّب المزوّدين بالترتيب. إن انقطع مزوّد بعد أن بدأ يكتب نرسل reset ونبدأ من جديد مع التالي.
+export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset) {
+  let last = new Error("no_provider");
+  for (const p of providerChain(env)) {
+    let started = false;
+    try {
+      const text = await streamOne(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); });
+      if (text && text.trim()) return { text, via: p.name };
+      last = new Error(p.name + " empty");
+    } catch (e) { last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
+    if (started) reset();
+  }
+  throw last;
+}
+
+/* ---------- البحث في محاضرات المنصة قبل الجواب ---------- */
+const withTimeout = (pr, ms) => Promise.race([pr, new Promise((ok) => setTimeout(() => ok(null), ms))]);
+
+// سؤال عربي بلا مصطلحات إنجليزية: نموذج صغير سريع على Workers AI يحوّله إلى كلمات بحث إنجليزية (أقل من ثانية عادةً).
+export async function englishTerms(env, question) {
+  if (!env.AI) return [];
+  try {
+    const out = await withTimeout(env.AI.run(env.CF_AI_FAST_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast", {
+      messages: [
+        { role: "system", content: "Convert the medical student's question into 3 to 8 English search keywords (medical terms as used in English lecture slides). Output only the keywords separated by spaces." },
+        { role: "user", content: question }
+      ], max_tokens: 48
+    }), 2500);
+    return keywords(aiText(out)).filter((w) => /^[a-z]/.test(w)).slice(0, 8);
+  } catch { return []; }
+}
+
+export const courseIdsOf = (sem) => Object.keys(COURSE_SEMESTERS).filter((id) => COURSE_SEMESTERS[id].semester === sem);
+
+export async function findSources(env, question, history, sem, isAdmin) {
+  if (!(await hasIndexed(env))) return [];
+  const prev = (history || []).filter((m) => m.role === "user").slice(-1).map((m) => m.content).join(" ");
+  let words = keywords(question);
+  if (words.length < 2 && prev) words = [...words, ...keywords(prev)];
+  if (latinCount(words) < 2) words = [...(await englishTerms(env, question + (prev ? " (" + prev + ")" : ""))), ...words];
+  if (!words.length) return [];
+  let found = sem && !isAdmin ? await searchKb(env, words, { courses: courseIdsOf(sem), limit: 14 }) : [];
+  if (!found.length) found = await searchKb(env, words, { limit: 14 });
+  return rerank(env, words.filter((w) => /^[a-z]/.test(w)).join(" ") || question, found, 6);
 }
 
 /* ---------- سياق المنصة ---------- */
@@ -146,16 +278,21 @@ async function userKeys(env, uid) {
 const cname = (id) => (COURSE_SEMESTERS[id] && COURSE_SEMESTERS[id].name) || id;
 const nums = (a) => (Array.isArray(a) ? a.filter((x) => Number.isFinite(x)).sort((x, y) => x - y).join("، ") : "");
 
-export async function platformContext(env, user, now, fetchImpl) {
+export async function studentKeys(env, user) {
+  try { return await userKeys(env, user.id); } catch { return {}; } // user_data غير موجود
+}
+export const semOf = (k) => ([1, 2, 3].includes(k["ms.sem"]) ? k["ms.sem"] : null);
+
+// k: مفاتيح الطالب (studentKeys). الاستعلامات الثلاثة (الجدول، الامتحانات، التبليغات) تجري معاً لا واحداً بعد الآخر.
+export async function platformContext(env, user, now, k) {
   const lines = [];
   const today = dayKeyOf(now);
   const days = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
   const dayName = (d) => days[new Date(d + "T00:00:00Z").getUTCDay()];
   lines.push("اليوم: " + dayName(today) + " " + today + " (توقيت بغداد).");
-  await loadCustomSubjects(env);
-  let k = {};
-  try { k = await userKeys(env, user.id); } catch { /* user_data غير موجود */ }
-  const sem = [1, 2, 3].includes(k["ms.sem"]) ? k["ms.sem"] : null;
+  if (!k) [k] = await Promise.all([studentKeys(env, user), loadCustomSubjects(env)]);
+  else await loadCustomSubjects(env);
+  const sem = semOf(k);
   const isAdmin = user.role === "admin";
   lines.push(sem ? "كورس الطالب: الكورس " + sem + "." : "الطالب لم يختر كورسه بعد.");
   if (sem) {
@@ -185,29 +322,24 @@ export async function platformContext(env, user, now, fetchImpl) {
 
   // الجدول والامتحانات: جدول كورس الطالب نفسه (المشرف: الكورس الثالث)
   const SEM = TIMETABLE_SEMESTERS.includes(sem) ? sem : isAdmin ? 3 : null;
-  const allowed = SEM !== null;
-  if (allowed) {
-    try {
-      const { lectures, exceptions } = await loadAll(env, SEM, true);
+  const kinds = { theory: "نظري", practical: "عملي", quiz: "كويز", other: "" };
+  const [tt, exs, ann] = await Promise.all([
+    SEM === null ? "الجدول الجامعي والامتحانات: لم يختر هذا الطالب كورسه بعد؛ لا تعرفها له." : loadAll(env, SEM, true).then(({ lectures, exceptions }) => {
       const items = expand(lectures, exceptions, today, addDays(today, 6)).filter((x) => x.state !== "moved").slice(0, 30);
-      lines.push(items.length ? "الجدول الجامعي (7 أيام):\n" + items.map((x) => "- " + dayName(x.date) + " " + x.date + " " + x.start + "-" + x.end + " " + clip(x.subject, 60) + (x.topic ? " — " + clip(x.topic, 60) : "") + (x.room ? " — قاعة " + clip(x.room, 30) : "") + (x.state === "cancelled" ? " (ملغاة)" : x.state === "rescheduled" ? " (موعد معدّل)" : "")).join("\n") : "الجدول الجامعي: لا محاضرات منشورة في الأيام السبعة القادمة.");
-    } catch { lines.push("الجدول الجامعي: غير متاح الآن."); }
-    try {
-      const ex = (await env.DB.prepare("SELECT subject, kind, date, start_time, room FROM exams WHERE semester = ? AND date >= ? ORDER BY date, start_time LIMIT 8").bind(SEM, today).all()).results || [];
-      const kinds = { theory: "نظري", practical: "عملي", quiz: "كويز", other: "" };
-      lines.push(ex.length ? "الامتحانات القادمة:\n" + ex.map((x) => "- " + x.date + (x.start_time ? " " + x.start_time : "") + " " + clip(x.subject, 60) + " " + (kinds[x.kind] || "") + (x.room ? " — " + clip(x.room, 30) : "")).join("\n") : "الامتحانات القادمة: لا يوجد امتحان مسجّل.");
-    } catch { lines.push("الامتحانات: غير متاحة الآن."); }
-  } else {
-    lines.push("الجدول الجامعي والامتحانات: لم يختر هذا الطالب كورسه بعد؛ لا تعرفها له.");
-  }
-  try {
+      return items.length ? "الجدول الجامعي (7 أيام):\n" + items.map((x) => "- " + dayName(x.date) + " " + x.date + " " + x.start + "-" + x.end + " " + clip(x.subject, 60) + (x.topic ? " — " + clip(x.topic, 60) : "") + (x.room ? " — قاعة " + clip(x.room, 30) : "") + (x.state === "cancelled" ? " (ملغاة)" : x.state === "rescheduled" ? " (موعد معدّل)" : "")).join("\n") : "الجدول الجامعي: لا محاضرات منشورة في الأيام السبعة القادمة.";
+    }).catch(() => "الجدول الجامعي: غير متاح الآن."),
+    SEM === null ? "" : env.DB.prepare("SELECT subject, kind, date, start_time, room FROM exams WHERE semester = ? AND date >= ? ORDER BY date, start_time LIMIT 8").bind(SEM, today).all().then((r) => {
+      const ex = r.results || [];
+      return ex.length ? "الامتحانات القادمة:\n" + ex.map((x) => "- " + x.date + (x.start_time ? " " + x.start_time : "") + " " + clip(x.subject, 60) + " " + (kinds[x.kind] || "") + (x.room ? " — " + clip(x.room, 30) : "")).join("\n") : "الامتحانات القادمة: لا يوجد امتحان مسجّل.";
+    }).catch(() => "الامتحانات: غير متاحة الآن."),
     // التبليغات العامة وتبليغات كورس الطالب فقط (announcement_scope)
-    let an;
-    try { an = (await env.DB.prepare("SELECT a.title, a.body, a.created_at FROM announcements a LEFT JOIN announcement_scope s ON s.announcement_id = a.id WHERE s.semester IS NULL OR s.semester = ? OR ? = 1 ORDER BY a.created_at DESC LIMIT 3").bind(sem || 0, isAdmin ? 1 : 0).all()).results || []; }
-    catch { an = (await env.DB.prepare("SELECT title, body, created_at FROM announcements ORDER BY created_at DESC LIMIT 3").all()).results || []; }
-    if (an.length) lines.push("آخر التبليغات:\n" + an.map((x) => "- " + dayKeyOf(x.created_at) + ": " + clip(x.title, 100) + (x.body ? " — " + clip(x.body, 200) : "")).join("\n"));
-  } catch { /* بلا تبليغات */ }
-  lines.push("صفحات الموقع: الرئيسية، صفحة كل مادة (ملفات المحاضرات وعارض PDF)، قارئ الكتابة والتظليل، وضع الدراسة، بنك الأسئلة، مخطط الدراسة، الجدول، التقويم والامتحانات، درجاتي، الدردشة، مختبر التشريح.");
+    env.DB.prepare("SELECT a.title, a.body, a.created_at FROM announcements a LEFT JOIN announcement_scope s ON s.announcement_id = a.id WHERE s.semester IS NULL OR s.semester = ? OR ? = 1 ORDER BY a.created_at DESC LIMIT 3").bind(sem || 0, isAdmin ? 1 : 0).all()
+      .catch(() => env.DB.prepare("SELECT title, body, created_at FROM announcements ORDER BY created_at DESC LIMIT 3").all())
+      .then((r) => { const an = r.results || []; return an.length ? "آخر التبليغات:\n" + an.map((x) => "- " + dayKeyOf(x.created_at) + ": " + clip(x.title, 100) + (x.body ? " — " + clip(x.body, 200) : "")).join("\n") : ""; })
+      .catch(() => "")
+  ]);
+  for (const x of [tt, exs, ann]) if (x) lines.push(x);
+  lines.push("صفحات الموقع: الرئيسية، صفحة كل مادة (ملفات المحاضرات وعارض PDF)، قارئ الكتابة والتظليل، وضع الدراسة، بنك الأسئلة، مخطط الدراسة، الجدول، التقويم والامتحانات، درجاتي، الدردشة، الرسائل الخاصة، مختبر التشريح، دفتري.");
   return lines.join("\n");
 }
 
@@ -249,6 +381,57 @@ export function parseItems(text, mode) {
   return out;
 }
 
+/* ---------- ذاكرة المحادثات (لكل طالب محادثاته فقط، 50 محادثة على الأكثر) ---------- */
+const CONV_RE = /^[A-Za-z0-9-]{8,40}$/;
+async function convHistory(env, user, id) {
+  if (!CONV_RE.test(String(id || ""))) return null;
+  try {
+    const c = await env.DB.prepare("SELECT id FROM ai_conversations WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+    if (!c) return null;
+    const rows = (await env.DB.prepare("SELECT role, content FROM ai_messages WHERE conv_id = ? ORDER BY id DESC LIMIT 10").bind(id).all()).results || [];
+    return rows.reverse().map((r) => ({ role: r.role, content: clip(r.content, 1500) }));
+  } catch { return null; }
+}
+async function saveTurn(env, user, conv, isNew, question, answer, meta, now) {
+  const stmts = [];
+  if (isNew) stmts.push(env.DB.prepare("INSERT INTO ai_conversations(id, user_id, title, created_at, updated_at) VALUES(?,?,?,?,?)").bind(conv, user.id, clip(question.replace(/\s+/g, " "), 70), now, now));
+  else stmts.push(env.DB.prepare("UPDATE ai_conversations SET updated_at = ? WHERE id = ? AND user_id = ?").bind(now, conv, user.id));
+  stmts.push(env.DB.prepare("INSERT INTO ai_messages(conv_id, user_id, role, content, meta, created_at) VALUES(?,?,?,?,?,?)").bind(conv, user.id, "user", clip(question, 2000), null, now));
+  stmts.push(env.DB.prepare("INSERT INTO ai_messages(conv_id, user_id, role, content, meta, created_at) VALUES(?,?,?,?,?,?)").bind(conv, user.id, "assistant", clip(answer, 12000), meta ? JSON.stringify(meta).slice(0, 20000) : null, now + 1));
+  await env.DB.batch(stmts);
+  if (isNew) {
+    const old = (await env.DB.prepare("SELECT id FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT -1 OFFSET 50").bind(user.id).all()).results || [];
+    for (const o of old) await env.DB.batch([env.DB.prepare("DELETE FROM ai_messages WHERE conv_id = ?").bind(o.id), env.DB.prepare("DELETE FROM ai_conversations WHERE id = ?").bind(o.id)]);
+  }
+  return conv;
+}
+async function handleConversations(p, req, env, user) {
+  const m = /^\/api\/assistant\/conversations(?:\/([A-Za-z0-9-]{8,40}))?$/.exec(p);
+  if (!m) return null;
+  try {
+    if (!m[1] && req.method === "GET") {
+      const rows = (await env.DB.prepare("SELECT id, title, updated_at FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 30").bind(user.id).all()).results || [];
+      return json({ ok: true, items: rows });
+    }
+    if (!m[1]) return fail("not_found", 404);
+    const own = await env.DB.prepare("SELECT id, title FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id).first();
+    if (!own) return fail("not_found", 404);
+    if (req.method === "GET") {
+      const rows = (await env.DB.prepare("SELECT role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || [];
+      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { role: r.role, content: r.content, sources: meta && meta.sources || [] }; }) });
+    }
+    if (req.method === "DELETE") {
+      const origin = req.headers.get("origin");
+      if (origin && origin !== new URL(req.url).origin) return fail("forbidden", 403);
+      await env.DB.batch([env.DB.prepare("DELETE FROM ai_messages WHERE conv_id = ? AND user_id = ?").bind(m[1], user.id), env.DB.prepare("DELETE FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id)]);
+      return json({ ok: true });
+    }
+    return fail("not_found", 404);
+  } catch { return fail("not_ready", 503, "ذاكرة المحادثات غير جاهزة بعد."); }
+}
+
+const sse = (o) => "data: " + JSON.stringify(o) + "\n\n";
+
 export async function handleAssistant(req, env, opts = {}) {
   const url = new URL(req.url);
   const p = url.pathname.replace(/\/+$/, "");
@@ -259,6 +442,24 @@ export async function handleAssistant(req, env, opts = {}) {
   const now = (opts.now || Date.now)();
   const user = await (opts.currentUser || currentUser)(req, env, now);
   if (!user) return fail("unauthorized", 401, "سجّل الدخول لاستخدام المساعد.");
+
+  // «ذاكرة» المساعد: حالة الفهرس وتسريعه (المشرف فقط)
+  if (p === "/api/assistant/kb" || p === "/api/assistant/kb/sync") {
+    if (user.role !== "admin") return fail("forbidden", 403);
+    if (p === "/api/assistant/kb/sync") {
+      if (req.method !== "POST") return fail("not_found", 404);
+      const origin = req.headers.get("origin");
+      if (origin && origin !== url.origin) return fail("forbidden", 403);
+      const r = await syncKb(env, { now, force: true, maxDocs: 3, deps: opts.kbDeps });
+      return json({ ok: !r.error, sync: r, status: r.error ? null : await kbStatus(env) });
+    }
+    try { return json({ ok: true, status: await kbStatus(env), ai: !!env.AI }); } catch { return fail("not_ready", 503, "الفهرس لم يُنشأ بعد."); }
+  }
+  const cvRes = await handleConversations(p, req, env, user);
+  if (cvRes) return cvRes;
+  // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
+  if (opts.waitUntil) opts.waitUntil(syncKb(env, { now, deps: opts.kbDeps }).catch(() => null));
+
   const limit = Number(env.DAILY_QUOTA_UNITS) > 0 ? Number(env.DAILY_QUOTA_UNITS) : 30;
   const day = dayKeyOf(now);
   const quotaNow = async () => {
@@ -267,7 +468,7 @@ export async function handleAssistant(req, env, opts = {}) {
     return { limit, used, remaining: Math.max(0, limit - used) };
   };
 
-  if (p === "/api/assistant/me" && req.method === "GET") return json({ ok: true, quota: await quotaNow(), smart: providerChain(env).some((x) => x.name !== "workers") });
+  if (p === "/api/assistant/me" && req.method === "GET") return json({ ok: true, quota: await quotaNow(), smart: providerChain(env).some((x) => x.name !== "workers"), knows: await hasIndexed(env) });
   if (p !== "/api/assistant/ask" || req.method !== "POST") return fail("not_found", 404);
 
   const origin = req.headers.get("origin");
@@ -295,31 +496,91 @@ export async function handleAssistant(req, env, opts = {}) {
   await env.DB.prepare("INSERT OR IGNORE INTO ai_quota(user_id, day_key, used) VALUES(?,?,0)").bind(user.id, day).run();
   const got = await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=? AND used < ?").bind(user.id, day, limit).run();
   if (got && got.meta && got.meta.changes === 0) return fail("quota", 429, "انتهت حصتك اليومية من الأسئلة. عد غداً.");
+  const refund = () => env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
-  const history = mode === "ask" || mode === "anatomy" ? (Array.isArray(b.history) ? b.history : []).slice(-6)
+  const json_ = mode === "quiz" || mode === "cards";
+  const fetchImpl = opts.fetch || fetch;
+  // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
+  const remembered = mode === "ask" && b.conversation ? await convHistory(env, user, b.conversation) : null;
+  const history = remembered || (mode === "ask" || mode === "anatomy" ? (Array.isArray(b.history) ? b.history : []).slice(-6)
     .filter((m) => m && (m.role === "user" || m.role === "assistant"))
-    .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : [];
-  const parts = [systemPrompt(mode, { lang: b.lang, hasPages: pages.length > 0, hasContext: !!context.trim() })];
-  try {
-    if (mode === "ask") parts.push("بيانات المنصة:\n" + await platformContext(env, user, now));
+    .map((m) => ({ role: m.role, content: clip(m.content, 1200) })) : []);
+  // الوكيل (أدوات على المنصة) للسؤال العام مع البث؛ سؤال عن ملف مختار يبقى مباشراً وسريعاً
+  const agentOn = b.stream === true && mode === "ask" && !pages.length && !context.trim() && String(env.AGENT || "1") !== "0";
+  const reg = makeRegistry();
+  let courses = null;
+
+  // يبني الرسائل: سياق المنصة والبحث في المحاضرات يجريان معاً
+  const prepare = async () => {
+    let platform = "", found = [];
+    if (mode === "ask") {
+      const k = await studentKeys(env, user);
+      const sem = semOf(k);
+      courses = sem && user.role !== "admin" ? courseIdsOf(sem) : null;
+      const searchIt = !pages.length && !context.trim();
+      [platform, found] = await Promise.all([
+        platformContext(env, user, now, k),
+        searchIt ? findSources(env, question, history, sem, user.role === "admin").catch(() => []) : []
+      ]);
+    }
+    const parts = [systemPrompt(mode, { lang: b.lang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn })];
+    if (mode === "ask") parts.push("بيانات المنصة:\n" + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("المادة: " + course);
     if (lecture) parts.push("المحاضرة: " + lecture);
     if (pages.length) parts.push("نص ملف المحاضرة:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n"));
     else if (context) parts.push("سياق المحاضرة:\n" + context);
-    const json_ = mode === "quiz" || mode === "cards";
-    const r = await runChain(env, [{ role: "system", content: parts.join("\n\n") }, ...history, { role: "user", content: question }], json_ ? 3000 : 1800, opts.fetch || fetch);
+    else if (found.length) parts.push("مقتطفات من محاضرات المنصة:\n" + formatResults(reg, found, 1100));
+    else if (agentOn) parts.push("مقتطفات من محاضرات المنصة: لم يجد البحث التلقائي شيئاً؛ استعمل الأدوات إن كان السؤال عن محتوى المحاضرات.");
+    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, { role: "user", content: question }], cards: reg.cards() };
+  };
+
+  // البث: الكلمات تصل للطالب فور كتابتها بدل انتظار الجواب كاملاً
+  if (b.stream === true && !json_) {
+    const ts = new TransformStream();
+    const w = ts.writable.getWriter(), enc = new TextEncoder();
+    const send = (o) => w.write(enc.encode(sse(o))).catch(() => null);
+    const run = (async () => {
+      try {
+        const { messages } = await prepare();
+        if (reg.size) send({ sources: reg.cards() });
+        let r = null;
+        if (agentOn) {
+          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, parseItems, aiText, extraParams, providerChain }); }
+          catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
+        }
+        if (!r) r = await streamChain(env, messages, 1800, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }));
+        let conversation = null;
+        if (mode === "ask") {
+          const isNew = !remembered;
+          const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
+          conversation = await saveTurn(env, user, id, isNew, question, r.text, reg.size ? { sources: reg.cards() } : null, now).catch(() => null);
+        }
+        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, quota: await quotaNow() });
+      } catch (e) {
+        console.error("assistant", String(e && e.message).slice(0, 200));
+        await refund().catch(() => null);
+        send({ error: "ai_failed", message: "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
+      } finally { await w.close().catch(() => null); }
+    })();
+    if (opts.waitUntil) opts.waitUntil(run);
+    return new Response(ts.readable, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+  }
+
+  try {
+    const { messages, cards } = await prepare();
+    const r = await runChain(env, messages, json_ ? 3000 : 1800, fetchImpl);
     const quota = await quotaNow();
     if (json_) {
       const items = parseItems(r.text, mode);
       if (!items.length) throw new Error("bad_json");
       return json({ ok: true, mode, items, via: r.via, quota });
     }
-    return json({ ok: true, mode, answer: r.text, via: r.via, quota });
+    return json({ ok: true, mode, answer: r.text, sources: cards, via: r.via, quota });
   } catch (e) {
     console.error("assistant", String(e && e.message).slice(0, 200));
-    await env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
+    await refund();
     return fail("ai_failed", 502, "تعذّر الحصول على جواب الآن. حاول بعد قليل.");
   }
 }

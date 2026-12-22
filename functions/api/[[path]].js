@@ -12,6 +12,7 @@ import { handleGrades } from "../_lib/grades.js";
 import { handlePdfNotes } from "../_lib/pdfnotes.js";
 import { handleAi } from "../_lib/ai.js";
 import { handleAssistant } from "../_lib/assistant.js";
+import { syncKb } from "../_lib/kb.js";
 import { handleChat } from "../_lib/chat.js";
 import { handleAvatar } from "../_lib/avatar.js";
 import { handleDm } from "../_lib/dm.js";
@@ -43,7 +44,7 @@ export async function onRequest({ request, env, waitUntil }) {
   if (pnRes) return pnRes;
   const aiRes = await handleAi(request, env, { currentUser }); // ترجمة/شرح النص المحدد في قارئ PDF (Workers AI، للمسجّل دخوله فقط)
   if (aiRes) return aiRes;
-  const asRes = await handleAssistant(request, env); // المساعد الذكي (سؤال وجواب عن المحاضرة، حصة يومية)
+  const asRes = await handleAssistant(request, env, { waitUntil }); // المساعد الذكي: يبحث في كل المحاضرات، بث الجواب، حصة يومية
   if (asRes) return asRes;
   const avRes = await handleAvatar(request, env, { currentUser }); // صورة الطالب واسمه الظاهر
   if (avRes) return avRes;
@@ -80,6 +81,8 @@ export async function onRequest({ request, env, waitUntil }) {
   });
   // محاضرة أو أسئلة جديدة رُفعت: إشعار لطلاب كورسها فقط، بلا تكرار، ومجمّع لنفس المادة (لا يؤخّر الرد)
   const path = new URL(request.url).pathname;
+  // ذاكرة المساعد تتعلّم الملف الجديد (أو تنسى المحذوف) فوراً بعد الرد
+  if (request.method === "POST" && /\/api\/(finish|edit|delete)$/.test(path) && res.status === 200 && env.DB) waitUntil(syncKb(env, { force: true }).catch(() => null));
   if (request.method === "POST" && /\/api\/(finish|link)$/.test(path) && res.status === 200) {
     await loadCustomSubjects(env);
     const entry = ((await res.clone().json().catch(() => ({}))) || {}).entry;

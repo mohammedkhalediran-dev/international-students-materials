@@ -6,8 +6,8 @@
   },
   "functions/api/[[path]].js": {
     "step": "msg26",
-    "sha256": "4aaa3ad53bfca328f706f3c7d8afe11ddf75964ccf2cb76f361c8e87690c40e3",
-    "reason": "الإبلاغ عن مشكلة (functions/_lib/reports.js) + هيكل المراسلة (msg.js وmsgx.js)"
+    "sha256": "88efdcd32e794ef31fc589b436830490088c9d3b1509803c8b3712b1b1292bfd",
+    "reason": "المساعد الأذكى: ذاكرة المحاضرات (kb.js)، وهيكل المراسلة (msg.js وmsgx.js)"
   },
   "site/data/courses.js": {
     "step": 68,

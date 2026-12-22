@@ -1,0 +1,291 @@
+// functions/_lib/kb.js — «ذاكرة» المساعد الذكي: فهرس بحث (D1 FTS5) لنص كل محاضرة مرفوعة ولدليل الموقع.
+// كيف «يتعلّم» وحده (ليس تدريباً للنموذج): كل محاضرة تُرفع أو تُعدَّل أو تُحذف تنعكس على الفهرس تلقائياً،
+//   - بعد الرفع/التعديل/الحذف مباشرة (functions/api/[[path]].js)،
+//   - ومع كل سؤال للمساعد (مرة كل دقيقتين على الأكثر) يُفهرس ملفاً واحداً ينتظر،
+//   - والمشرف يرى الحالة ويسرّع الفهرسة: GET /api/assistant/kb وPOST /api/assistant/kb/sync.
+// النص يُستخرج على الخادم من ملف PDF نفسه (Workers AI toMarkdown، مجاني للـPDF) فلا يستطيع طالب حقن نص مزيّف.
+// لا مفاتيح ولا خدمات جديدة: يكفي ربط AI (Workers AI) وD1 الموجودان.
+import { readManifest, handle } from "../../netlify/lib/core.mjs";
+import { kvStore } from "./kvstore.js";
+
+export const SITE_COURSE = "_site";
+const GUIDE_ID = "guide:site";
+const THROTTLE_MS = 2 * 60 * 1000;
+const CHUNK = 1100;            // حجم المقطع المفهرس (حرف)
+const MAX_DOC_CHARS = 400000;  // سقف نص الملف الواحد
+const MAX_TRIES = 3;
+
+/* ---------- دليل الموقع: ما يعرفه المساعد عن ميزات المنصة ---------- */
+export const SITE_GUIDE = [
+  ["الرئيسية والمواد", "الرئيسية (index.html): بطاقة لكل كورس، والمواد الدراسية مع بحث وتصفية، وأحدث المحاضرات، وأدوات الطالب. اضغط بطاقة الكورس لتفتح صفحته (semester.html) ثم المادة.", "index.html"],
+  ["صفحة المادة وعارض الملف", "صفحة المادة (course.html): قائمة المحاضرات بأرقامها، وكل محاضرة ملفاتها. اضغط الملف ليفتح في العارض داخل الصفحة. زر «✦ اسأل المساعد عن الملف» يجيب من الملف المفتوح مع رقم الصفحة. علامة «قرأتها» و«للمراجعة» تحفظ تقدّمك.", "index.html#semesters"],
+  ["قارئ PDF والكتابة", "قارئ PDF: الكتابة بالقلم والتظليل والملاحظات تُحفظ في حسابك وتتزامن بين الأجهزة. حدّد نصاً ثم «ترجمة» (إنجليزي↔عربي) أو «اشرح» (مختصر أو مفصّل). أدوات الدراسة: بطاقات مراجعة وأسئلة وإخفاء أجزاء للحفظ.", "index.html#semesters"],
+  ["وضع الدراسة", "وضع الدراسة (study.html): يشرح المحاضرة موضوعاً موضوعاً: المصطلح الإنجليزي ونطقه بالعربية والشرح وحيلة حفظ وأسئلة اختيار من متعدد. يظهر زر «ذاكرها خطوة بخطوة» للمحاضرات التي لها محتوى دراسة. عند 70% تُعلَّم المحاضرة مقروءة.", "index.html#semesters"],
+  ["أحدث المحاضرات والمفضلة والأساتذة", "أحدث المحاضرات: workspace.html?view=lectures. المفضلة: نجمة على المادة ثم workspace.html?view=favorites. الأساتذة: workspace.html?view=professors.", "workspace.html?view=lectures"],
+  ["مخطط الدراسة وبنك الأسئلة", "مخطط الدراسة (workspace.html?view=planner): جلسات ومهام بتاريخ ووقت. بنك الأسئلة (workspace.html?view=questions) ونتائج التدريب (workspace.html?view=results).", "workspace.html?view=planner"],
+  ["الجدول والامتحانات", "الجدول الجامعي الأسبوعي (timetable.html) والتقويم والامتحانات (exams.html) لكورس الطالب: المواعيد والقاعات والتعديلات والإلغاء. يظهر في الرئيسية أيضاً.", "exams.html"],
+  ["درجاتي", "درجاتي الجامعية (grades.html): كل طالب يرى درجاته فقط بعد ربط حسابه في الملف الشخصي. المساعد لا يرى الدرجات.", "grades.html"],
+  ["الدردشة والرسائل الخاصة", "الدردشة (chat.html): غرفة لكل كورس وغرفة عامة، بشكل تلغرام: ✓ أُرسلت و✓✓ شوهدت. الرسائل الخاصة (dm.html): «محادثة جديدة» لمراسلة أي طالب.", "chat.html"],
+  ["مختبر التشريح والتدريب", "مختبر التشريح (anatomy/): نماذج ثلاثية الأبعاد للعظام والعضلات والمفاصل والأعصاب والأوعية والدماغ، وزر «✦ اسأل المساعد» يشرح البنية الظاهرة ويختبرك عليها. يعمل بلا إنترنت بعد التحميل الأول.", "index.html#tools"],
+  ["دفتري", "دفتري (dafter.html): دفاتر ملاحظات لكل مادة مع معاينة صفحات المحاضرات.", "dafter.html"],
+  ["الحساب والملف الشخصي", "الدخول بحساب Google أو بالبريد/اسم المستخدم وكلمة المرور (login.html). الملف الشخصي (profile.html): الاسم كما في الجامعة والصورة واختيار الكورس، وحذف الحساب نهائياً. نسيت كلمة المرور؟ المشرف يعطيك كلمة مؤقتة.", "profile.html"],
+  ["الإعدادات واللغة والعمل بلا إنترنت", "اللغة (عربي، فارسی، English) والوضع الليلي من الرأس أو workspace.html?view=settings. الموقع يحفظ الصفحات والملفات المفتوحة ليعمل مع إنترنت ضعيف.", "workspace.html?view=settings"],
+  ["الإبلاغ عن مشكلة والمساعدة", "«الإبلاغ عن مشكلة» في أسفل القائمة الجانبية يرسل بلاغك للمشرف وترى رده في «بلاغاتي». المساعدة: workspace.html?view=help.", "workspace.html?view=help"],
+  ["رفع المحاضرات", "رفع المحاضرات (upload.html) للمشرف وممثل الكورس والرافعين فقط: ملفات PDF حتى 20 ميغا أو روابط، ورقم المحاضرة وعنوانها. ما يُرفع يتعلمه المساعد تلقائياً خلال دقائق.", "upload.html"],
+  ["المساعد الذكي", "المساعد الذكي يعرف مواد كورسك وجدولك وامتحاناتك وتقدّمك، ويبحث في نصوص كل المحاضرات المرفوعة ويذكر المحاضرة والصفحة. اختر محاضرة ليجيب من ملفها فقط، أو اطلب «اختبرني» و«بطاقات مراجعة». له حصة يومية من الأسئلة.", "index.html"]
+];
+export const GUIDE_HREF = Object.fromEntries(SITE_GUIDE.map((g, i) => [i + 1, g[2]]));
+
+const hashStr = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+const GUIDE_SIG = "g-" + hashStr(JSON.stringify(SITE_GUIDE));
+
+/* ---------- الاعتماديات (قابلة للاستبدال في الفحوص) ---------- */
+export function defaultDeps(env) {
+  const deps = {};
+  if (env.LECTURES) {
+    const store = kvStore(env.LECTURES);
+    deps.manifest = () => readManifest({ store });
+    deps.file = async (id) => {
+      const res = await handle(new Request("https://kb.local/api/file/" + id), { store, env: (k) => env[k], ip: "", now: () => Date.now() });
+      if (!res.ok) throw new Error("file " + res.status);
+      return res.arrayBuffer();
+    };
+  }
+  if (env.AI && typeof env.AI.toMarkdown === "function") {
+    deps.toText = async (name, buf) => {
+      const doc = { name, blob: new Blob([buf], { type: "application/pdf" }) };
+      let out;
+      try { out = await env.AI.toMarkdown(doc, { conversionOptions: { pdf: { metadata: false } } }); }
+      catch { out = await env.AI.toMarkdown(doc); }
+      const r = Array.isArray(out) ? out[0] : out;
+      if (!r || r.format === "error") throw new Error("convert " + String((r && r.error) || "failed").slice(0, 80));
+      return String(r.data || "");
+    };
+  }
+  return deps;
+}
+
+/* ---------- تقسيم النص ---------- */
+export function splitPages(md) {
+  const text = String(md || "").replace(/\r/g, "");
+  const re = /^#{1,6}\s*Page\s+(\d+)\s*$/gim;
+  const marks = [];
+  let m;
+  while ((m = re.exec(text))) marks.push({ p: Number(m[1]), at: m.index, end: m.index + m[0].length });
+  const clean = (s) => s.replace(/^#{1,6}\s*(Metadata|Contents)\s*$/gim, " ").replace(/^- [A-Za-z]+=.*$/gm, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  if (!marks.length) { const t = clean(text); return t ? [{ p: null, t }] : []; }
+  const out = [];
+  marks.forEach((k, i) => { const t = clean(text.slice(k.end, i + 1 < marks.length ? marks[i + 1].at : text.length)); if (t) out.push({ p: k.p, t }); });
+  return out;
+}
+
+export function chunkPages(pages) {
+  const out = []; let used = 0;
+  for (const pg of pages) {
+    let t = pg.t;
+    while (t && used < MAX_DOC_CHARS) {
+      let cut = t.length <= CHUNK ? t.length : t.lastIndexOf(". ", CHUNK);
+      if (cut < CHUNK * 0.5) cut = Math.min(CHUNK, t.length); else if (cut < t.length) cut += 1;
+      const piece = t.slice(0, cut).trim();
+      if (piece.length > 20) { out.push({ p: pg.p, t: piece }); used += piece.length; }
+      t = t.slice(cut).trim();
+    }
+  }
+  return out;
+}
+
+/* ---------- كتابة الفهرس ---------- */
+async function writeChunks(env, doc, chunks) {
+  const stmts = [env.DB.prepare("DELETE FROM kb_fts WHERE doc_id = ?").bind(doc.doc_id)];
+  for (const c of chunks) stmts.push(env.DB.prepare("INSERT INTO kb_fts(body, title, doc_id, course_id, page) VALUES(?,?,?,?,?)").bind(c.t, doc.title || "", doc.doc_id, doc.course_id, c.p));
+  for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+}
+
+async function indexGuide(env, now) {
+  const cur = await env.DB.prepare("SELECT sig FROM kb_docs WHERE doc_id = ?").bind(GUIDE_ID).first();
+  if (cur && cur.sig === GUIDE_SIG) return false;
+  const doc = { doc_id: GUIDE_ID, course_id: SITE_COURSE, title: "دليل Medixa" };
+  await writeChunks(env, doc, SITE_GUIDE.map((g, i) => ({ p: i + 1, t: g[0] + ": " + g[1] })));
+  await env.DB.prepare("INSERT INTO kb_docs(doc_id, course_id, number, title, kind, sig, status, pages, indexed_at) VALUES(?,?,NULL,?,'guide',?,'indexed',?,?) ON CONFLICT(doc_id) DO UPDATE SET sig=excluded.sig, status='indexed', pages=excluded.pages, indexed_at=excluded.indexed_at")
+    .bind(GUIDE_ID, SITE_COURSE, doc.title, GUIDE_SIG, SITE_GUIDE.length, now).run();
+  return true;
+}
+
+const entryTitle = (e) => String(e.title || e.label || "").slice(0, 200);
+
+// يطابق الفهرس مع قائمة المرفوعات: جديد ← ينتظر، عنوان/رقم تغيّر ← يُحدَّث بلا إعادة قراءة، محذوف ← يُزال.
+async function reconcile(env, deps) {
+  if (!deps.manifest) return { added: 0, removed: 0, updated: 0 };
+  const list = (await deps.manifest()).filter((e) => e && e.id && e.kind !== "link" && e.courseId);
+  const have = new Map(((await env.DB.prepare("SELECT doc_id, course_id, number, title, sig FROM kb_docs WHERE kind = 'lecture'").all()).results || []).map((r) => [r.doc_id, r]));
+  const stmts = []; let added = 0, removed = 0, updated = 0;
+  const seen = new Set();
+  for (const e of list) {
+    const id = "u:" + e.id; seen.add(id);
+    const sig = e.id + ":" + (e.size || 0), title = entryTitle(e), num = Number.isInteger(e.number) ? e.number : null;
+    const old = have.get(id);
+    if (!old || old.sig !== sig) {
+      stmts.push(env.DB.prepare("INSERT INTO kb_docs(doc_id, course_id, number, title, kind, sig, status, tries, next_try_at) VALUES(?,?,?,?,'lecture',?,'pending',0,0) ON CONFLICT(doc_id) DO UPDATE SET course_id=excluded.course_id, number=excluded.number, title=excluded.title, sig=excluded.sig, status='pending', tries=0, next_try_at=0, error=NULL").bind(id, e.courseId, num, title, sig));
+      added++;
+    } else if (old.course_id !== e.courseId || old.number !== num || old.title !== title) {
+      stmts.push(env.DB.prepare("UPDATE kb_docs SET course_id=?, number=?, title=? WHERE doc_id=?").bind(e.courseId, num, title, id));
+      stmts.push(env.DB.prepare("UPDATE kb_fts SET course_id=?, title=? WHERE doc_id=?").bind(e.courseId, title, id));
+      updated++;
+    }
+  }
+  for (const id of have.keys()) if (!seen.has(id)) {
+    stmts.push(env.DB.prepare("DELETE FROM kb_fts WHERE doc_id=?").bind(id));
+    stmts.push(env.DB.prepare("DELETE FROM kb_docs WHERE doc_id=?").bind(id));
+    removed++;
+  }
+  for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
+  return { added, removed, updated };
+}
+
+async function indexOne(env, deps, doc, now) {
+  // نحجز الملف أولاً حتى لا تقرأه نسختان من الخادم معاً
+  const got = await env.DB.prepare("UPDATE kb_docs SET status='working', next_try_at=? WHERE doc_id=? AND status IN ('pending','retry')").bind(now + 10 * 60 * 1000, doc.doc_id).run();
+  if (got && got.meta && got.meta.changes === 0) return "busy";
+  try {
+    const buf = await deps.file(doc.doc_id.slice(2));
+    const chunks = chunkPages(splitPages(await deps.toText("lecture.pdf", buf)));
+    await writeChunks(env, doc, chunks);
+    const pages = new Set(chunks.map((c) => c.p)).size;
+    await env.DB.prepare("UPDATE kb_docs SET status=?, pages=?, error=?, indexed_at=? WHERE doc_id=?")
+      .bind(chunks.length ? "indexed" : "empty", pages, chunks.length ? null : "no_text", now, doc.doc_id).run();
+    return chunks.length ? "indexed" : "empty";
+  } catch (e) {
+    const tries = (doc.tries || 0) + 1;
+    await env.DB.prepare("UPDATE kb_docs SET status=?, tries=?, error=?, next_try_at=? WHERE doc_id=?")
+      .bind(tries >= MAX_TRIES ? "failed" : "retry", tries, String((e && e.message) || e).slice(0, 120), now + tries * 10 * 60 * 1000, doc.doc_id).run();
+    return "failed";
+  }
+}
+
+// syncKb: يطابق ثم يفهرس حتى maxDocs ملفات. force يتجاوز المهلة (بعد الرفع أو بطلب المشرف).
+export async function syncKb(env, { now = Date.now(), deps, force = false, maxDocs = 1 } = {}) {
+  if (!env.DB) return { skipped: "no_db" };
+  deps = deps || defaultDeps(env);
+  try {
+    const lock = await env.DB.prepare("UPDATE kb_state SET v=? WHERE k='sync_at' AND v < ?").bind(now, force ? now + 1 : now - THROTTLE_MS).run();
+    if (lock && lock.meta && lock.meta.changes === 0) return { skipped: "throttled" };
+    await indexGuide(env, now);
+    const rec = await reconcile(env, deps);
+    const done = [];
+    if (deps.file && deps.toText) {
+      const due = (await env.DB.prepare("SELECT doc_id, course_id, number, title, tries FROM kb_docs WHERE status IN ('pending','retry') AND next_try_at <= ? ORDER BY tries, doc_id LIMIT ?").bind(now, maxDocs).all()).results || [];
+      for (const d of due) done.push(await indexOne(env, deps, d, now));
+    }
+    // ملف علق في «working» (انقطع الخادم) يعود للانتظار بعد مهلته
+    await env.DB.prepare("UPDATE kb_docs SET status='retry' WHERE status='working' AND next_try_at <= ?").bind(now).run();
+    return { ...rec, indexed: done };
+  } catch (e) {
+    console.error("kb sync", String(e && e.message).slice(0, 160));
+    return { error: "sync_failed" };
+  }
+}
+
+export async function kbStatus(env) {
+  const rows = (await env.DB.prepare("SELECT status, COUNT(*) AS n FROM kb_docs WHERE kind='lecture' GROUP BY status").all()).results || [];
+  const counts = Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
+  const failed = ((await env.DB.prepare("SELECT doc_id, course_id, number, title, error FROM kb_docs WHERE status IN ('failed','empty') ORDER BY course_id, number LIMIT 50").all()).results || [])
+    .map((r) => ({ id: r.doc_id.slice(2), courseId: r.course_id, number: r.number, title: r.title, error: r.error }));
+  const chunks = await env.DB.prepare("SELECT COUNT(*) AS n FROM kb_fts").first();
+  return { counts, chunks: Number((chunks && chunks.n) || 0), failed };
+}
+
+export async function hasIndexed(env) {
+  try { return !!(await env.DB.prepare("SELECT 1 AS x FROM kb_docs WHERE status='indexed' AND kind='lecture' LIMIT 1").first()); }
+  catch { return false; }
+}
+
+/* ---------- البحث ---------- */
+const STOP_EN = new Set("the and for with that this what which how why when where who are was were does did can could should would about from into your you have has had not but all any its his her their them they then than also more most less very much many some such only just like explain tell give list define describe difference between lecture page please".split(" "));
+const STOP_AR = new Set("ما هو هي هل في من على عن إلى الى مع أو او ثم لا لم لن كيف لماذا متى أين اين ماذا الذي التي هذا هذه ذلك تلك كان كانت يكون عند بين كل بعض أي اي اشرح اشرحي لي عن ممكن أريد اريد شو ايش وش المحاضرة محاضرة الصفحة".split(" "));
+
+export function keywords(text) {
+  const out = [];
+  for (const raw of String(text || "").toLowerCase().normalize("NFKC").match(/[a-z][a-z0-9-]{1,}|[\u0621-\u064a]{3,}/g) || []) {
+    const w = raw.replace(/^-+|-+$/g, "");
+    if (w.length < 3 || STOP_EN.has(w) || STOP_AR.has(w)) continue;
+    if (!out.includes(w)) out.push(w);
+  }
+  return out.slice(0, 14);
+}
+export const latinCount = (words) => words.filter((w) => /^[a-z]/.test(w)).length;
+
+// يعيد أفضل المقاطع من كورس الطالب (ودليل الموقع)، مقطعين على الأكثر من الملف نفسه.
+export async function searchKb(env, terms, { courses = null, limit = 6 } = {}) {
+  const words = (terms || []).filter(Boolean).slice(0, 14);
+  if (!env.DB || !words.length) return [];
+  const match = words.map((w) => '"' + w.replace(/"/g, "") + '"' + (w.length >= 4 ? "*" : "")).join(" OR ");
+  let where = "kb_fts MATCH ?"; const args = [match];
+  if (Array.isArray(courses)) {
+    const list = [...courses, SITE_COURSE];
+    where += " AND course_id IN (" + list.map(() => "?").join(",") + ")"; args.push(...list);
+  }
+  let rows;
+  try { rows = (await env.DB.prepare("SELECT doc_id, course_id, page, title, body, bm25(kb_fts, 1.0, 2.5) AS s FROM kb_fts WHERE " + where + " ORDER BY s LIMIT 24").bind(...args).all()).results || []; }
+  catch { return []; }
+  const per = {}; const out = [];
+  for (const r of rows) {
+    per[r.doc_id] = (per[r.doc_id] || 0) + 1;
+    if (per[r.doc_id] > 2) continue;
+    out.push({ docId: r.doc_id, courseId: r.course_id, page: r.page == null ? null : Number(r.page), title: r.title, text: r.body });
+    if (out.length >= limit) break;
+  }
+  if (!out.length) return out;
+  const ids = [...new Set(out.map((x) => x.docId))];
+  const meta = new Map((((await env.DB.prepare("SELECT doc_id, number FROM kb_docs WHERE doc_id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all()).results) || []).map((r) => [r.doc_id, r.number]));
+  for (const x of out) x.number = meta.has(x.docId) ? meta.get(x.docId) : null;
+  return out;
+}
+
+/* ---------- ترتيب أدق، وقراءة محاضرة كاملة، وقائمة المحاضرات (أدوات الوكيل) ---------- */
+// نموذج ترتيب صغير على Workers AI يعيد ترتيب نتائج البحث حسب المعنى لا الكلمات فقط (أقل من ثانية ونصف وإلا الترتيب الأصلي).
+export async function rerank(env, query, items, topK = 6) {
+  if (!env.AI || items.length <= 1 || !String(query || "").trim()) return items.slice(0, topK);
+  try {
+    const run = env.AI.run(env.CF_AI_RERANK_MODEL || "@cf/baai/bge-reranker-base", {
+      query: String(query).slice(0, 500),
+      contexts: items.map((x) => ({ text: ((x.title ? x.title + ". " : "") + x.text).slice(0, 900) })),
+      top_k: Math.min(topK, items.length)
+    });
+    const out = await Promise.race([run, new Promise((ok) => setTimeout(() => ok(null), 1500))]);
+    const list = Array.isArray(out) ? out : out && Array.isArray(out.response) ? out.response : null;
+    if (!list || !list.length) return items.slice(0, topK);
+    const seen = new Set(), res = [];
+    for (const r of list.slice().sort((a, b) => b.score - a.score)) {
+      const i = Number(r.id);
+      if (Number.isInteger(i) && items[i] && !seen.has(i)) { seen.add(i); res.push(items[i]); }
+    }
+    for (let i = 0; i < items.length && res.length < topK; i++) if (!seen.has(i)) res.push(items[i]);
+    return res.slice(0, topK);
+  } catch { return items.slice(0, topK); }
+}
+
+export async function docInfo(env, docId) {
+  return env.DB.prepare("SELECT doc_id, course_id, number, title, status, pages FROM kb_docs WHERE doc_id = ?").bind(docId).first();
+}
+
+// نص محاضرة مفهرسة بالترتيب مع أرقام صفحاتها، بين صفحتين اختياريتين.
+export async function readDoc(env, docId, from = null, to = null, maxChars = 9000) {
+  const rows = (await env.DB.prepare("SELECT page, body FROM kb_fts WHERE doc_id = ? ORDER BY rowid").bind(docId).all()).results || [];
+  const out = []; let used = 0, last = null;
+  for (const r of rows) {
+    const p = r.page == null ? null : Number(r.page);
+    if (p != null && ((from && p < from) || (to && p > to))) continue;
+    const piece = String(r.body).slice(0, Math.max(0, maxChars - used));
+    if (!piece) break;
+    out.push((p !== last && p != null ? "[p." + p + "] " : "") + piece);
+    used += piece.length; last = p;
+    if (used >= maxChars) break;
+  }
+  return { text: out.join("\n"), truncated: used >= maxChars, chunks: rows.length };
+}
+
+export async function listDocs(env, courses = null, limit = 80) {
+  let sql = "SELECT doc_id, course_id, number, title, status FROM kb_docs WHERE kind = 'lecture'", args = [];
+  if (Array.isArray(courses) && courses.length) { sql += " AND course_id IN (" + courses.map(() => "?").join(",") + ")"; args = courses; }
+  return (await env.DB.prepare(sql + " ORDER BY course_id, number LIMIT ?").bind(...args, limit).all()).results || [];
+}
