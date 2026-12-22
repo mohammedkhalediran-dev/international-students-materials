@@ -201,6 +201,7 @@
 .dm-sheet-row:hover, .dm-sheet-row:active { background: var(--color-surface-alt); }
 .dm-sheet-txt { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .dm-sheet-txt strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-sheet-txt .dm-un { justify-self: start; direction: ltr; unicode-bidi: isolate; }
 .dm-sheet-txt small { color: var(--color-muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-sheet-empty { margin: var(--space-5); text-align: center; color: var(--color-muted); }
 .dm-sheet-search { margin: var(--space-1) var(--space-2) var(--space-2); width: calc(100% - var(--space-4)); min-height: 44px; border: 1px solid var(--color-border); border-radius: var(--radius-pill); padding: 0 var(--space-4); background: var(--color-surface-alt); color: var(--color-text); font: inherit; }

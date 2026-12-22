@@ -7,6 +7,7 @@
 //   POST /api/dm/send {peer, body, reply_to?} · edit {message_id, body} (صاحبها خلال 48 ساعة) · read {peer, upto?} (للأمام فقط) · delete {message_id} · block/unblock {peer} · report {message_id, reason}
 // الرد (2026-12-21): سطر أول [[re]]{"id","n","t"} في body كالدردشة، والمردود عليها من المحادثة نفسها وغير محذوفة. messages تعيد edited (المعدَّلة منذ since).
 // الخصوصية: لا يقرأ أحد محادثة غير محادثته. المشرف يرى نص الرسالة فقط إن أبلغ عنها أحد طرفيها.
+import { usernameIds, usernamesOf } from "./username.js";
 import { currentUser } from "./auth.js";
 import { notifyUser } from "./push.js";
 import { bump, stopTyping, dmScope, userScope, pairRef, claimPhoto, purgeMessage, reactionsFor, pinFor, IMG } from "./msgcore.js";
@@ -109,7 +110,11 @@ export async function handleDm(req, env, opts = {}) {
         const where = ["u.active=1", "u.id!=?1",
           "NOT EXISTS (SELECT 1 FROM dm_blocks k WHERE (k.blocker_id=?1 AND k.blocked_id=u.id) OR (k.blocker_id=u.id AND k.blocked_id=?1))"];
         const args = [me.id];
-        if (search) { args.push("%" + raw + "%"); where.push(`(u.name LIKE ?${args.length} OR av.display_name LIKE ?${args.length})`); }
+        if (search) {
+          args.push("%" + raw + "%");
+          const ids = (await usernameIds(env, url.searchParams.get("q"))).filter(Number.isSafeInteger); // والبحث باسم المستخدم @
+          where.push(`(u.name LIKE ?${args.length} OR av.display_name LIKE ?${args.length}${ids.length ? ` OR u.id IN (${ids.join(",")})` : ""})`);
+        }
         if (sem) { args.push(sem); where.push(`${SEM} = ?${args.length}`); }
         args.push(limit + 1, offset);
         const rows = (await db.prepare(
@@ -117,8 +122,9 @@ export async function handleDm(req, env, opts = {}) {
            WHERE ${where.join(" AND ")} ORDER BY ${NAME} COLLATE NOCASE, u.id LIMIT ?${args.length - 1} OFFSET ?${args.length}`
         ).bind(...args).all()).results || [];
         const more = rows.length > limit;
+        const handles = await usernamesOf(env, rows.slice(0, limit).map((r) => r.id));
         const mine = await db.prepare(`SELECT ${SEM} AS sem FROM users u WHERE u.id=?`).bind(me.id).first();
-        return json({ ok: true, items: rows.slice(0, limit).map(entry), more, next: offset + Math.min(rows.length, limit), me: { sem: (mine && mine.sem) || null } });
+        return json({ ok: true, items: rows.slice(0, limit).map((r) => ({ ...entry(r), username: handles[r.id] || "" })), more, next: offset + Math.min(rows.length, limit), me: { sem: (mine && mine.sem) || null } });
       }
       if (op === "reports") {
         if (me.role !== "admin") return fail("forbidden", 403);
