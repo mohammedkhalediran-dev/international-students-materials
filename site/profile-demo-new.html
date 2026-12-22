@@ -24,6 +24,7 @@
   "api/grades/me":empty?{ok:true,linked:false,profile:{fullName:"",code:"M248",passportLinked:false,complete:false}}:{ok:true,linked:true,name:"Ali Hassan Kadhim",profile:{fullName:"علي حسن كاظم",code:"M248",passportLinked:true,complete:true},batches:[{id:2,title:"نتائج الكورس الثاني",at:2,rows:[]},{id:1,title:"نتائج الكورس الأول",at:1,rows:[]}],terms:[{title:"نتائج الكورس الثاني",subjects:13,complete:true,average:16.4,top:[]},{title:"نتائج الكورس الأول",subjects:10,complete:true,average:15.85,top:[]}]},
   "api/exams":{ok:true,items:[{id:1,subject:"Medical immunology",kind:"theory",date:new Date(now+9*D).toISOString().slice(0,10),start:"09:00",room:"",note:""}]}
  };
+ document.addEventListener("DOMContentLoaded",function(){document.body.setAttribute("aria-hidden","true");});
  var real=window.fetch;
  window.fetch=function(u,o){u=String(u);var r=R[u];if(r)return Promise.resolve(new Response(JSON.stringify(r),{status:200,headers:{"content-type":"application/json"}}));if(/^api\//.test(u))return Promise.resolve(new Response("{}",{status:404}));return real.apply(this,arguments);};
  window.addEventListener("load",function(){setTimeout(function(){window.scrollTo(0,Number(q.get("y"))||0);if(q.get("edit"))[].forEach.call(document.querySelectorAll("#pfInfo .pf-small"),function(b){b.click();});document.activeElement&&document.activeElement.blur&&document.activeElement.blur();},900);});
@@ -49,7 +50,7 @@
     try { if (JSON.parse(localStorage.getItem("ms.nav")) === "min") document.documentElement.classList.add("nav-min"); } catch (e) {}
     try { if (!localStorage.getItem("ms.authed") && !localStorage.getItem("ms.guest")) location.replace("login.html?gate=1&next=" + encodeURIComponent((location.pathname.split("/").pop() || "index.html") + location.search + location.hash)); } catch (e) {}
   </script>
-  <link rel="stylesheet" href="css/profile.css?v=pf1">
+  <link rel="stylesheet" href="css/profile.css?v=d3">
 </head>
 <body class="tt-body"><a class="skip" href="#main">تخطَّ إلى المحتوى</a>  <aside class="sidebar" id="sidebar" aria-label="القائمة الجانبية"></aside>
   <div class="scrim" id="scrim"></div>
@@ -78,5 +79,5 @@
 <div class="pf" id="pfRoot" data-i18n-skip hidden></div>
 </main>
 <footer class="footer"><div class="container footer-inner"><a class="brand" href="index.html">Medixa</a><nav class="footer-links" aria-label="روابط التذييل"><a href="workspace.html?view=help">المساعدة</a><a href="workspace.html?view=settings">الإعدادات</a></nav></div></footer>
-<script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script><script src="api/uploads.js"></script><script>(function(){var r={},f=[1,.6,.5,0,.5,1,.4,0],i=0,by={};COURSES.forEach(function(c){if(c.semester===3)by[c.id]={};});COURSES.forEach(function(c){if(by[c.id])(c.lectures||[]).forEach(function(l){if(!l.draft)by[c.id][l.number]=1;});});(window.UPLOADS||[]).forEach(function(u){if(by[u.courseId]&&u.number)by[u.courseId][u.number]=1;});Object.keys(by).forEach(function(id){var n=Object.keys(by[id]).map(Number);if(n.length){r[id]=n.slice(0,Math.round(n.length*(f[i++%8])));}});localStorage.setItem("ms.read",JSON.stringify(r));})();</script><script src="js/i18n.js?v=my137"></script><script src="js/app.js?v=my136"></script><script src="js/auth.js?v=my136"></script><script src="js/nav.js?v=rep23"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/profile-form.js?v=step63"></script><script src="js/profile.js?v=pf1"></script>
+<script src="data/courses.js?v=step67"></script><script src="api/subjects.js"></script><script src="api/uploads.js"></script><script>(function(){var r={},f=[1,.6,.5,0,.5,1,.4,0],i=0,by={};COURSES.forEach(function(c){if(c.semester===3)by[c.id]={};});COURSES.forEach(function(c){if(by[c.id])(c.lectures||[]).forEach(function(l){if(!l.draft)by[c.id][l.number]=1;});});(window.UPLOADS||[]).forEach(function(u){if(by[u.courseId]&&u.number)by[u.courseId][u.number]=1;});Object.keys(by).forEach(function(id){var n=Object.keys(by[id]).map(Number);if(n.length){r[id]=n.slice(0,Math.round(n.length*(f[i++%8])));}});localStorage.setItem("ms.read",JSON.stringify(r));})();</script><script src="js/i18n.js?v=my137"></script><script src="js/app.js?v=my136"></script><script src="js/auth.js?v=my136"></script><script src="js/nav.js?v=rep23"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=mv82"></script><script src="js/profile-form.js?v=step63"></script><script src="js/profile.js?v=d3"></script>
 <script src="js/delete-account.js?v=my136"></script></body></html>

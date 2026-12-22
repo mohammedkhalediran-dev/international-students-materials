@@ -120,6 +120,9 @@
   .pf-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pf-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (min-width: 640px) and (max-width: 899px) { /* الآيباد العمودي: سطور المعلومات في عمودين */
+  .pf-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-5); }
+}
 @media (min-width: 900px) {
   .pf-grid { grid-template-columns: minmax(300px, 5fr) minmax(0, 8fr); }
 }

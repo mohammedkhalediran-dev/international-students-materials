@@ -24,6 +24,7 @@
   "api/grades/me":empty?{ok:true,linked:false,profile:{fullName:"",code:"M248",passportLinked:false,complete:false}}:{ok:true,linked:true,name:"Ali Hassan Kadhim",profile:{fullName:"علي حسن كاظم",code:"M248",passportLinked:true,complete:true},batches:[{id:2,title:"نتائج الكورس الثاني",at:2,rows:[]},{id:1,title:"نتائج الكورس الأول",at:1,rows:[]}],terms:[{title:"نتائج الكورس الثاني",subjects:13,complete:true,average:16.4,top:[]},{title:"نتائج الكورس الأول",subjects:10,complete:true,average:15.85,top:[]}]},
   "api/exams":{ok:true,items:[{id:1,subject:"Medical immunology",kind:"theory",date:new Date(now+9*D).toISOString().slice(0,10),start:"09:00",room:"",note:""}]}
  };
+ document.addEventListener("DOMContentLoaded",function(){document.body.setAttribute("aria-hidden","true");});
  var real=window.fetch;
  window.fetch=function(u,o){u=String(u);var r=R[u];if(r)return Promise.resolve(new Response(JSON.stringify(r),{status:200,headers:{"content-type":"application/json"}}));if(/^api\//.test(u))return Promise.resolve(new Response("{}",{status:404}));return real.apply(this,arguments);};
  window.addEventListener("load",function(){setTimeout(function(){window.scrollTo(0,Number(q.get("y"))||0);if(q.get("edit"))[].forEach.call(document.querySelectorAll("#pfInfo .pf-small"),function(b){b.click();});document.activeElement&&document.activeElement.blur&&document.activeElement.blur();},900);});
