@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { runEval, runCompare, runProbe, runCheckCase, CHECK } from "./assistant-eval.js";
+import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -885,6 +885,8 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "cases") return json({ ok: true, cases: CHECK.map((c) => ({ id: c.id, turns: c.turns })) });
     if (set === "probe") return json(await runProbe(env, user, eo));
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
+    if (set === "medtargets") return json({ ok: true, targets: MED_TARGETS.map((x) => ({ id: x.id, provider: x.provider, model: x.model })), questions: MED_SET.length });
+    if (set === "med") return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0 }, url.searchParams.get("target")));
     return json(set === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)

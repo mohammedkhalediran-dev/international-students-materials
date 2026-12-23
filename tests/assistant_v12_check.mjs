@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14, neuronsFor, overCap, quotaGone, dailyCap } from "../functions/_lib/assistant.js";
-import { runProbe, CHECK } from "../functions/_lib/assistant-eval.js";
+import { runProbe, CHECK, MED_SET, MED_TARGETS, gradeMcq, runMedTarget } from "../functions/_lib/assistant-eval.js";
 import { toolsFor } from "../functions/_lib/agent.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -210,6 +210,19 @@ ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.fil
   ok(nj.ok && nj.nodes.some((n) => n.provider === "gemini") && nj.usage.some((x) => x.provider === "gemini" && x.avg_ms != null), "المشرف يرى كل عقدة: الطلبات والأخطاء ومتوسط الزمن والحد");
   const rs = await handleAssistant(new Request("https://m.test/api/assistant/nodes"), env, { currentUser: async () => ({ id: 2, role: "student" }), now: () => t });
   ok(rs.status === 403, "والطالب لا يراها");
+  DB._db.exec("DELETE FROM ai_usage");
+}
+
+// مقارنة النماذج على أسئلة طبية بإجابات معروفة
+{
+  ok(MED_SET.length === 8 && MED_SET.every((m) => /^[A-E]$/.test(m.key)) && MED_TARGETS.some((x) => x.model === "@cf/openai/gpt-oss-120b"), "8 أسئلة بإجابات معروفة ومرشحون من Workers AI وGemini");
+  ok(gradeMcq("**B) Right coronary artery**", "B") && gradeMcq("The answer is C.", "C") && !gradeMcq("A) wrong", "B") && !gradeMcq("", "A"), "التصحيح الآلي يقرأ الحرف الأول");
+  const sk = await runMedTarget(env, { id: 1 }, { now: t, fetch: fetchMock, origin: "https://m.test" }, "groq-gpt-oss-120b");
+  ok(sk.ok && /no GROQ_API_KEY/.test(sk.skipped), "مزوّد بلا مفتاح يُتخطّى ولا يُدّعى");
+  clearCool(); DB._db.exec("DELETE FROM ai_usage");
+  plan = [{ sse: ["**B) Right coronary artery** — inferior leads."] }, { sse: ["C) Metformin"] }]; sent = [];
+  const mr = await runMedTarget(env, { id: 1, role: "admin" }, { now: t, fetch: fetchMock, origin: "https://m.test", n: 2 }, "gemini-lite");
+  ok(mr.ok && mr.total === 2 && mr.correct === 2 && sent.every((x) => x.body.model === "gemini-flash-lite-latest") && /Knowledge mode: general medical knowledge/.test(sent[0].body.messages[0].content), "كل نموذج وحده، بوضع «المعرفة الطبية»، والنتيجة تُحسب");
   DB._db.exec("DELETE FROM ai_usage");
 }
 
