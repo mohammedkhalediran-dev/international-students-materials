@@ -664,6 +664,7 @@
       if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
       if (isAdmin()) menuItem("gauge", "افحص المساعد على النماذج الحقيقية", "للمشرف: كل نموذج، ثم 7 محادثات مثل محادثات الطلاب", runRealCheck);
       if (isAdmin()) menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: أسئلة سهلة وصعبة وعربية ومن محاضراتك، على كل نموذج مجاني", runMedCompare);
+      if (isAdmin()) menuItem("book", "اقرأ الملفات المصوّرة", "للمشرف: ملف ملف، تراجع النص ثم تحفظه أو تستبعده", runOcr);
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
       menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
       menuHead("من المحاضرة");
@@ -787,6 +788,77 @@
         return nextTarget();
       }).catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
         .then(function () { setBusy(false); toEnd(); });
+    }
+    /* قراءة الملفات المصوّرة (المشرف): كل قراءة طلب واحد ينتظره المشرف. النص لا يصل للطلاب إلا بعد «احفظ».
+       «استبعد» يخرج الملف من الفهرس، و«أوقف الكل» يخرج كل ما قُرئ بالصور. */
+    function ocrCall(u, method) {
+      return fetch(u, { method: method || "GET", credentials: "same-origin" }).then(function (r) {
+        return r.text().then(function (t) { try { return JSON.parse(t); } catch (e) { return { ok: false, error: "HTTP " + r.status + " · " + String(t).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) }; } });
+      });
+    }
+    function ocrChip(text, fn) { var c = el("button", "ai-chip", T(text)); c.type = "button"; c.addEventListener("click", fn); return c; }
+    function ocrState(d) {
+      if (d.staged) return T("قُرئ وينتظر مراجعتك");
+      if (d.error === "ocr") return T("محفوظ في الفهرس") + " · " + d.pages + " " + T("صفحة");
+      if (d.error === "ocr_excluded") return T("مستبعد");
+      if (d.error === "no_text_ocr") return T("قُرئ بلا نص");
+      return T("بلا نص");
+    }
+    function ocrReportText(r) {
+      var rp = r.report || r;
+      return [T("صفحات الملف") + " " + (rp.filePages != null ? rp.filePages : "—"), T("قُرئ") + " " + rp.pagesRead, rp.missing && rp.missing.length ? T("ناقصة") + ": " + rp.missing.join("، ") : "", rp.thin && rp.thin.length ? T("شبه فارغة") + ": " + rp.thin.join("، ") : "", rp.chars + " " + T("حرفاً"), rp.truncated ? T("انقطع قبل النهاية") : "", r.ms != null ? sec(r.ms) : ""].filter(Boolean).join(" · ");
+    }
+    function runOcr() {
+      if (busy) return;
+      showHero(false);
+      var b = add("ai-bot", T("أجلب الملفات المصوّرة…"));
+      function draw() {
+        return ocrCall("api/assistant/kb/ocr").then(function (j) {
+          b.textContent = "";
+          if (!j || !j.ok) { fail(b, (j && (j.message || j.error)) || T("حدث خطأ، حاول مرة أخرى.")); return; }
+          b.appendChild(el("p", "ai-sheet-h", T("الملفات المصوّرة") + " · " + T("قراءات اليوم") + " " + j.readsToday + "/" + j.cap + (j.ready ? "" : " · " + T("مفتاح Gemini غير مضبوط"))));
+          var ul = el("ul", "ai-eval"); b.appendChild(ul);
+          j.docs.forEach(function (d) {
+            var li = el("li", d.error === "ocr" ? "is-pass" : d.error === "ocr_excluded" ? "is-fail" : "");
+            var h = el("p", "ai-eval-q", d.courseId + " · " + d.number + " · " + d.title); h.dir = "auto"; li.appendChild(h);
+            var st = el("small", "", ocrState(d)); li.appendChild(st);
+            var out = el("div", ""); li.appendChild(out);
+            var row = el("div", "ai-acts"); row.style.flexWrap = "wrap"; row.style.gap = "6px"; row.style.marginInlineStart = "0"; li.appendChild(row);
+            function act(what, label) {
+              return ocrChip(label, function () {
+                if (busy) return;
+                setBusy(true); st.textContent = T("انتظر…") + (what === "read" ? " " + T("القراءة قد تأخذ دقيقة أو دقيقتين") : "");
+                ocrCall("api/assistant/kb/ocr?id=" + encodeURIComponent(d.id) + "&do=" + what, "POST").then(function (r) {
+                  setBusy(false);
+                  if (!r || !r.ok) { st.textContent = T("تعذر") + ": " + ((r && (r.message || r.error)) || "error"); return; }
+                  if (what === "read") {
+                    d.staged = { at: Date.now() };
+                    st.textContent = ocrReportText(r);
+                    var det = el("details", ""); det.appendChild(el("summary", "", T("عينة من كل صفحة")));
+                    (r.report.samples || []).forEach(function (x) { var pp = el("p", "", (x.p != null ? T("ص") + " " + x.p + " (" + x.n + "): " : "") + x.head); pp.dir = "auto"; det.appendChild(pp); });
+                    out.textContent = ""; out.appendChild(det); buttons();
+                    return;
+                  }
+                  draw();
+                }, function () { setBusy(false); st.textContent = T("تعذر الاتصال"); });
+              });
+            }
+            function buttons() {
+              row.textContent = "";
+              if (d.staged) { row.appendChild(act("save", "احفظ في الفهرس")); row.appendChild(act("exclude", "استبعد")); row.appendChild(act("read", "اقرأ من جديد")); }
+              else if (d.error === "ocr") row.appendChild(act("exclude", "استبعد"));
+              else row.appendChild(act("read", "اقرأ"));
+            }
+            buttons(); ul.appendChild(li);
+          });
+          var off = ocrChip("أوقف الكل: أخرج كل ما قُرئ بالصور من الفهرس", function () {
+            if (off.dataset.sure !== "1") { off.dataset.sure = "1"; off.textContent = T("اضغط مرة أخرى للتأكيد"); return; }
+            ocrCall("api/assistant/kb/ocr?do=off", "POST").then(function () { draw(); });
+          });
+          var p = el("p", ""); p.appendChild(off); b.appendChild(p); toEnd();
+        }, function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); });
+      }
+      draw();
     }
     function runRealCheck() {
       if (busy) return;
