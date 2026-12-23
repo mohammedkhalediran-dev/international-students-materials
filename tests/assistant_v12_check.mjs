@@ -123,6 +123,9 @@ ok(!/Arabic medical names/.test(sys()), "سؤال وشرح بالإنجليزي�
   ok(kb.rerankQuery("What does my lecture say about surfactant and type II cells?", ["surfactant", "type"]) === "What does my lecture say about surfactant and type II cells?" && kb.rerankQuery("ماذا تقول محاضرتي عن الـ surfactant؟", ["surfactant", "محاضرتي"]) === "surfactant", "الترتيب: السؤال الإنجليزي كاملاً، والعربي بكلماته الإنجليزية فقط");
   const fx = ev.RETRIEVAL_SET.find((c) => c.id === "ret-surfactant");
   ok(ev.RETRIEVAL_SET.length === 9 && ev.retrievalHit(fx, [{ courseId: "x", page: 1 }, { courseId: "physiology-respiratory", page: 17 }]) && !ev.retrievalHit(fx, [{ courseId: "x" }, { courseId: "y" }, { courseId: "z" }, { courseId: "physiology-respiratory", page: 16 }]), "فحص البحث: الصفحة الصحيحة بين أول 3 نتائج فقط");
+  ok(ev.DIR_SET.filter((x) => !x.open).every((x) => /^[A-D]$/.test(x.key) && new RegExp(x.key + "\\) ").test(x.q)) && (await ev.medRunList({}, "dir")).length === 9, "أسئلة الاتجاه: لكل سؤال اختيار جواب من بين خياراته، والقائمة تُطلب بـ level=dir");
+  ok(ev.adhDirectionSlip("يُحفّز إفراز الـ ADH عندما يرتفع ضغط الدم") && ev.adhDirectionSlip("increase in blood pressure stimulates ADH") && !ev.adhDirectionSlip("يزداد إفراز الـ ADH عند ارتفاع أسمولية البلازما أو انخفاض ضغط الدم، ويقل عند ارتفاع ضغط الدم"), "يرصد خطأ اتجاه ADH الذي رأيناه ولا يعترض على الجملة الصحيحة");
+  ok(g.enTermsFromArabic("ما هي خلايا سيرتولي وأين توجد؟").join() === "sertoli cells" && g.enTermsFromArabic("ما وظيفة الخلايا الرئويّة من النوع الثاني؟").join() === "type II pneumocytes alveolar cells" && !g.enTermsFromArabic("ما أهمية التعاطف في المهنة الطبية؟").length, "سؤال عربي ← المصطلح الإنجليزي للبحث من القائمة والصيغ الشائعة (حتى مع التشكيل)");
   ok(g.AR_TERMS.every(([en, ar]) => /^[a-z0-9' -]+$/.test(en) && /[\u0600-\u06FF]/.test(ar)) && new Set(g.AR_TERMS.map(([en]) => en)).size === g.AR_TERMS.length, "القائمة: كل مصطلح مرة واحدة ومعه اسم عربي");
 }
 

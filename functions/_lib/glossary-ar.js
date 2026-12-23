@@ -85,6 +85,37 @@ export const AR_TERMS = [
   ["rickets", "الكُساح"],
   ["osteomalacia", "تلين العظام"]
 ];
+// صيغ عربية يكتبها الطلاب في أسئلتهم لمصطلحات القائمة (للبحث فقط: تتحول إلى المصطلح الإنجليزي الذي تكتبه المحاضرات)
+export const AR_ALIASES = {
+  "sertoli cells": ["سرتولي", "سيرتولي"],
+  "leydig cells": ["لايديغ", "لايدج", "ليديغ", "الخلايا الخلالية"],
+  "type ii pneumocyte": ["رئويه من النوع الثاني", "رئويه من النمط الثاني", "سنخيه من النوع الثاني", "الحويصليه من النوع الثاني", "النوع الثاني في الرئه"],
+  "type i pneumocyte": ["رئويه من النوع الاول", "رئويه من النمط الاول", "سنخيه من النوع الاول"],
+  "surfactant": ["سورفاكتانت", "سرفاكتانت", "الفاعل بالسطح", "الفاعله بالسطح"],
+  "macula densa": ["ماكيولا دنسا", "ماكولا دنسا", "البقعه الكثيفه"],
+  "hypothalamus": ["الوطاء", "تحت المهاد", "هايبوثلامس", "الهيبوثالاموس"],
+  "clara cells": ["كلارا"],
+  "glomerulus": ["الكبيبه"],
+  "nephron": ["النفرون", "الكليون"],
+  "broad ligament": ["الرباط العريض"]
+};
+// توحيد الكتابة العربية للمطابقة: بلا تشكيل، والهمزات ألف، والتاء المربوطة هاء، والألف المقصورة ياء
+export const arNorm = (t) => String(t || "").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+// المصطلحات الإنجليزية لما ذكره سؤال عربي بالاسم العربي أو بصيغة شائعة
+export function enTermsFromArabic(text) {
+  const t = arNorm(text), out = [];
+  for (const [en, ar] of AR_TERMS) {
+    const forms = [ar.split(" (")[0], ...((ar.match(/\(([^)]+)\)/) || [])[1] ? [ar.match(/\(([^)]+)\)/)[1]] : []), ...(AR_ALIASES[en] || [])].map(arNorm).filter((f) => f.length >= 4);
+    if (forms.some((f) => t.includes(f)) && !out.includes(en)) out.push(en);
+  }
+  return out.slice(0, 6).map((en) => SEARCH_EN[en] || en);
+}
+// كيف تكتب المحاضرات بعض المصطلحات (جمع، أو اسم آخر)، حتى يطابقها البحث بالكلمات
+const SEARCH_EN = {
+  "type ii pneumocyte": "type II pneumocytes alveolar cells",
+  "type i pneumocyte": "type I pneumocytes alveolar cells",
+  "pituitary": "pituitary gland"
+};
 // أخطاء معروفة رأيناها في أجوبة حقيقية: [المصطلح، ترجمة خاطئة]. يستعملها الفحص ويذكرها التنبيه للنموذج.
 export const AR_WRONG = [
   ["hypothalamus", /(?<!تحت\s)(?<![\u0600-\u06FF])المهاد(?![\u0600-\u06FF])/],

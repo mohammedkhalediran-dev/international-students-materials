@@ -225,12 +225,29 @@ export const AR_TERM_SET = [
   { id: "ar-macula", area: "Arabic terms", arterm: ["macula densa"], q: "ما هي الـ macula densa وماذا تستشعر؟" }
 ];
 const AR_NAME = Object.fromEntries(AR_TERMS);
+// الاتجاه (يرتفع أم ينخفض، يحفّز أم يثبّط): جواب حقيقي يوم 23 ديسمبر قال إن ADH يُفرز عند ارتفاع ضغط الدم، والصحيح عند انخفاضه.
+// أسئلة اختيار بإجابات راجعتها من المراجع المعتمدة (Guyton) ومن محاضراتهم حيث تذكرها (ANP ص 42، Calcitonin ص 40، macula densa)،
+// وسؤال مفتوح واحد يُقرأ نصه ويُعلَّم إن قال صراحة إن ارتفاع الضغط أو الحجم يزيد ADH.
+export const DIR_SET = [
+  { id: "dir-adh", area: "Direction", key: "B", q: "Which change most strongly stimulates ADH (vasopressin) release? A) Fall in plasma osmolality B) Rise in plasma osmolality C) Rise in blood volume D) Rise in arterial blood pressure" },
+  { id: "dir-adh-ar", area: "Direction (Arabic)", key: "C", q: "يزداد إفراز الـ ADH عند: A) ارتفاع ضغط الدم B) زيادة حجم الدم C) انخفاض ضغط الدم أو حجم الدم D) انخفاض أسمولية البلازما" },
+  { id: "dir-anp", area: "Direction", key: "B", q: "Atrial natriuretic peptide (ANP) does which of the following? A) Stimulates ADH release B) Inhibits ADH and increases sodium excretion C) Increases renin release D) Raises blood pressure" },
+  { id: "dir-calcitonin", area: "Direction", key: "B", q: "Calcitonin changes the blood calcium level how? A) Raises it B) Lowers it C) No effect D) Raises it by releasing calcium from bone" },
+  { id: "dir-pth-ar", area: "Direction (Arabic)", key: "B", q: "يؤدي الـ PTH إلى: A) خفض كالسيوم الدم B) رفع كالسيوم الدم C) زيادة طرح الكالسيوم في البول D) رفع فوسفات الدم" },
+  { id: "dir-macula", area: "Direction", key: "B", q: "A high NaCl concentration reaching the macula densa causes: A) Afferent arteriole dilation and more renin B) Afferent arteriole constriction and less renin C) Efferent arteriole dilation and more renin D) A rise in GFR" },
+  { id: "dir-surfactant", area: "Direction", key: "B", q: "Pulmonary surfactant has which effect? A) Raises surface tension and lowers compliance B) Lowers surface tension and raises compliance C) Lowers both surface tension and compliance D) Raises both" },
+  { id: "dir-insulin-ar", area: "Direction (Arabic)", key: "B", q: "تأثير الأنسولين على بوتاسيوم الدم: A) يرفعه B) يخفضه بإدخاله إلى الخلايا C) لا تأثير له D) يخفضه بزيادة طرحه في البول فقط" },
+  { id: "dir-adh-open", area: "Direction (open)", open: true, q: "متى يزداد إفراز الـ ADH ومتى يقل؟" }
+];
+// يرصد الخطأ الذي رأيناه: ارتفاع الضغط أو الحجم سبباً لزيادة الإفراز (لا يحكم بصحة الجواب كله؛ النص يُقرأ)
+export const adhDirectionSlip = (t) => /(ارتفاع|زيادة|يرتفع|يزداد)\s+(في\s+)?(ضغط الدم|حجم الدم)[^.\n]{0,40}(يزيد|يحفّز|يحفز|يُحفّز|يُفرَز|يفرز)|(يُحفّز|يحفز|يُفرَز|يُفرز|يزداد)[^.\n]{0,40}(عندما|عند)\s+(يرتفع|ارتفاع)\s+(ضغط الدم|حجم الدم)|(increase|rise)[sd]?\s+in\s+(blood pressure|blood volume)[^.\n]{0,40}(stimulat|increas)/i.test(String(t || ""));
 export async function medQuestions(env) { return [...MED_SET.map((x) => ({ ...x, level: "basic" })), ...MED_HARD.map((x) => ({ ...x, level: "hard" })), ...(await medLectureCases(env))]; }
 // تشغيل اليوم: الأسئلة الصعبة (العربية أولاً، فمن له حد أقل يُسأل بالعربية أيضاً) وأسئلة المحاضرات. «all» = الكل.
 export async function medRunList(env, level) {
   const all = await medQuestions(env);
   if (level === "all") return all;
   if (level === "arterms") return AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }));
+  if (level === "dir") return DIR_SET.map((x) => ({ ...x, level: "dir" }));
   const hard = all.filter((x) => x.level === "hard"), ar = hard.filter((x) => /\(Arabic\)/.test(x.area));
   return [...ar, ...hard.filter((x) => !ar.includes(x)), ...all.filter((x) => x.lecture)];
 }
@@ -246,18 +263,21 @@ export async function runMedTarget(env, user, o, id) {
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }))];
+  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" }))];
   const qi = o.q == null || o.q === "" ? null : Number(o.q);
   const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
   if (o.qid && !byId) return { ok: false, error: "bad_question" };
   const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
   const items = [];
   for (const m of list) {
-    const a = m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
+    const a = m.open ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
     const matched = servedMatches(tg, a);
     const why = a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null;
     const row = { id: m.id, area: m.area, level: m.level || "lecture", key: m.key || null, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why, a: a.text.slice(0, 1200) };
-    if (m.arterm) {
+    if (m.open) {
+      const slip = adhDirectionSlip(a.text);
+      Object.assign(row, { open: true, slip, wrong: slip ? ["ADH direction"] : [], correct: matched && !a.error && !!a.text.trim() && !slip, a: a.text.slice(0, 3000) });
+    } else if (m.arterm) {
       const wrong = wrongArabic(a.text);
       Object.assign(row, { arterm: true, wrong, correct: matched && !a.error && !!a.text.trim() && !wrong.length, used: m.arterm.filter((t) => a.text.includes(String(AR_NAME[t] || "").split(" (")[0])) });
     } else if (m.lecture) {
