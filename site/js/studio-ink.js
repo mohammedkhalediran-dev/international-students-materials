@@ -33,12 +33,12 @@
   ];
   const DEF_STYLES = {
     pen: { color: '#e43d56', width: 3, pen: 'ballpoint', smooth: 0.45, wr: [0.25, 2.2], op: 1, dash: 'solid', presets: DEF_PEN_PRESETS },
-    highlight: { color: '#f2c230', width: 3, op: 0.3, straight: true, hsnap: true, alwaysStraight: false, tip: 'round', blend: 'multiply', shapeSnap: true, presets: DEF_HL_PRESETS },
+    highlight: { color: '#f2c230', width: 3, op: 0.3, straight: true, hsnap: true, alwaysStraight: false, tip: 'round', blend: 'multiply', textSnap: true, presets: DEF_HL_PRESETS },
     shape: { color: '#2f6fed', width: 3, head: 'end', dash: 'solid' },
     text: { color: '#18334b', width: 3, size: 18, bold: false, italic: false },
     eraser: { mode: 'stroke', size: 12, target: 'all', keepShapes: false, autoSize: true, autoBack: false }
   };
-  const DEF_INPUT = { fingerDraw: true, stylusOnly: false, palm: true, palmSens: 'medium', twoFinger: true, autoStylus: true, shapeSnap: true, fingerMode: 'auto' };
+  const DEF_INPUT = { fingerDraw: true, stylusOnly: false, palm: true, palmSens: 'medium', twoFinger: true, autoStylus: true, shapeSnap: true, scribble: false, fingerMode: 'auto' };
   const num = (v, a, b, d) => (typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b ? v : d);
   function cleanStyle(g, v) {
     const d = DEF_STYLES[g], o = Object.assign({}, d);
@@ -70,7 +70,7 @@
       o.alwaysStraight = !!v.alwaysStraight;
       o.tip = v.tip === 'flat' ? 'flat' : 'round';
       o.blend = v.blend === 'normal' ? 'normal' : 'multiply';
-      o.shapeSnap = v.shapeSnap !== false;
+      o.textSnap = v.textSnap !== false;
       if (Array.isArray(v.presets) && v.presets.length) {
         o.presets = v.presets.slice(0, 6).filter(p => p && typeof p === 'object' && HEX6.test(p.color || '')).map(p => ({
           color: p.color,
@@ -695,7 +695,7 @@
   function beginTool(pg, e, rec) {
     if (pg.active) return false;                                    /* one gesture per page at a time */
     const p = posOf(pg, e), tool = rec && rec.eraserTip ? 'eraser' : S.tool, a = { id: e.pointerId, type: e.pointerType, tool, ops: [], last: p, px: e.clientX, py: e.clientY, t0: now(), lt: now(), anchor: [e.clientX, e.clientY] };
-    pg.active = a; if (rec) { rec.pg = pg; rec.len = 0; rec.lx = e.clientX; rec.ly = e.clientY; }
+    pg.active = a; a.start = p; if (rec) { rec.pg = pg; rec.len = 0; rec.lx = e.clientX; rec.ly = e.clientY; }
     setG(stateFor(tool));
     if (TOOLS[tool]) { a.custom = TOOLS[tool]; if (!TOOLS[tool].passive) setState('editing'); if (TOOLS[tool].down(pg, e, p) === false) { pg.active = null; if (S.state === 'editing') setState(S.dirty ? 'pending' : 'saved'); return false; } return true; }
     if (tool === 'eraser') {
@@ -758,6 +758,7 @@
       }
       const L = pg.live;
       if (!L) continue;
+      if (a.tool === 'highlight' && a.onText !== false && textBand(pg, a, p)) { a.last = p; continue; }
       if (C.SHAPES.includes(L.tool)) { L.points = [L.points[0], snapEnd(L.points[0], p, L.tool, pg)]; continue; }
       if (a.straight) { const s2 = C.straighten([L.points[0], p], { horizontal: a.hsnap, k: aspect(pg.n) }); L.points = s2; continue; }
       const q = a.filter ? a.filter.push(p, ev.timeStamp || now()) : p;
@@ -771,8 +772,24 @@
     }
     paint(pg);
   }
+  /* The highlighter started along a line of the PDF's text (2026-12-23): it marks the words themselves, line by line, instead
+     of a loose band over them. Decided once, after 8px: a stroke that starts downwards or off the text stays freehand. */
+  function textBand(pg, a, p) {
+    const X = M_text(), st = S.styles.highlight; if (!X || !st.textSnap) return a.onText = false;
+    if (!a.onText) {
+      const dx = Math.abs(p[0] - a.start[0]) * pg.cssW, dy = Math.abs(p[1] - a.start[1]) * pg.cssH; if (Math.hypot(dx, dy) < 8) return false;
+      if (dx < dy * 1.2) return a.onText = false;
+    }
+    const b = X.band(pg.n, a.start, p); if (!b) { if (!a.onText) a.onText = false; return !!a.onText; }
+    a.onText = true; pg.live = textHl(pg, a, b); return true;
+  }
+  const M_text = () => api.textsel && api.textsel.band ? api.textsel : null;
+  function textHl(pg, a, b) {
+    const st = S.styles.highlight, xs = b.rects.flatMap(r => [r[0], r[2]]), ys = b.rects.flatMap(r => [r[1], r[3]]);
+    return { id: a.hlId || (a.hlId = C.newId()), v: 2, rev: 1, page: pg.n, tool: 'texthl', color: st.color, width: 3, op: st.op, points: [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], rects: b.rects, quote: b.quote };
+  }
   function onHold(pg, a) {
-    const L = pg.live; if (!L || pg.active !== a) return;
+    const L = pg.live; if (!L || pg.active !== a || a.onText) return;
     const k = aspect(pg.n);
     if (a.tool === 'highlight') {
       /* a highlighter never turns into a circle or a box (holding still used to draw them): it is a band or nothing */
@@ -800,18 +817,26 @@
       if (!cancelled && S.styles.eraser.autoBack && !(rec && rec.eraserTip) && S.lastDrawTool && S.lastDrawTool !== 'eraser') setTool(S.lastDrawTool);
       return;
     }
-    const L = pg.live; pg.live = null;
+    let L = pg.live; pg.live = null;
     if (!L) return;
+    if (!cancelled && a.tool === 'highlight' && !a.onText && rec.len < 6 && M_text() && S.styles.highlight.textSnap) {      /* a tap: a saved highlight opens its colours, a word gets marked */
+      const X = M_text(); if (X.openAt(rec.lx, rec.ly)) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }
+      const b = X.band(pg.n, a.start, a.start); if (b) { a.onText = true; L = textHl(pg, a, b); }
+    }
     if (cancelled) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }      /* an accidental / rejected contact leaves nothing */
-    if (a.raw && !C.SHAPES.includes(L.tool) && !a.straight) {                         /* the filter trails slightly: end exactly where the pen lifted */
+    if (a.raw && !C.SHAPES.includes(L.tool) && !a.straight && !a.onText) {                         /* the filter trails slightly: end exactly where the pen lifted */
       const last = L.points[L.points.length - 1];
       if (Math.hypot((a.raw[0] - last[0]) * pg.cssW, (a.raw[1] - last[1]) * pg.cssH) > 0.3) { L.points.push(a.raw); if (L.pr) L.pr.push(L.pr[L.pr.length - 1]); }
     }
     if (C.SHAPES.includes(L.tool) && L.points.length < 2) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }
-    if (C.SHAPES.includes(L.tool) || a.straight) {
+    if (C.SHAPES.includes(L.tool) || (a.straight && !a.onText)) {
       const [a0, b0] = [L.points[0], L.points[L.points.length - 1]]; if (Math.hypot((b0[0] - a0[0]) * pg.cssW, (b0[1] - a0[1]) * pg.cssH) < 3) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }
     }
     if (!C.validStroke(L)) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }
+    if (L.tool === 'pen' && S.input.scribble) {                      /* scratched out: what is under the scribble goes, and so does the scribble */
+      const ids = C.scribbleHits(L.points, S.items.filter(s => s && s.page === pg.n && (s.tool === 'pen' || s.tool === 'highlight' || C.SHAPES.includes(s.tool)) && C.validStroke(s)), aspect(pg.n));
+      if (ids.length) { paint(pg); api.commit(removeItems(ids)); emit('scribble', ids.length); return; }
+    }
     S.items.push(L); idx(pg.n).insert(L);
     S.hist.push([{ k: 'add', s: L }]);
     if (isHl(L)) pg.dirty = true;                                   /* highlights repaint as a group (no darker overlaps) */
@@ -836,6 +861,10 @@
     let changed = false;
     for (const s of hits) {
       const reach = r + halfInk(s, pg);
+      if (S.styles.eraser.mode === 'precise' && s.tool === 'texthl') {      /* cut the band where the eraser passes; the rest of the words stay marked */
+        const cut = cutBands(s, p, r / pg.cssW, r / pg.cssH); if (!cut) continue;
+        if (cut.length) replaceWithPieces(pg, s, [{ points: s.points, rects: cut }], a); else removeOne(pg, s, a); changed = true; continue;
+      }
       if (S.styles.eraser.mode === 'precise' && C.splitStroke && (s.tool === 'pen' || s.tool === 'highlight')) {
         const res = C.splitStroke(s, p[0], p[1], reach / pg.cssW, k);
         if (res === null || res === 'whole') { if (res === 'whole' && C.distToStroke(s, p[0], p[1], pg.cssW, pg.cssH) <= reach) { removeOne(pg, s, a); changed = true; } continue; }
@@ -844,6 +873,14 @@
       if (C.distToStroke(s, p[0], p[1], pg.cssW, pg.cssH) <= reach) { removeOne(pg, s, a); changed = true; }
     }
     if (changed) { pg.dirty = true; paint(pg); }
+  }
+  function cutBands(s, p, ru, rv) {
+    const out = []; let hit = false;
+    for (const b of s.rects) {
+      const my = (b[3] - b[1]) * 0.2; if (p[1] + rv < b[1] + my || p[1] - rv > b[3] - my || p[0] + ru <= b[0] || p[0] - ru >= b[2]) { out.push(b); continue; }
+      hit = true; for (const [x0, x1] of [[b[0], p[0] - ru], [p[0] + ru, b[2]]]) if (x1 - x0 > 0.006) out.push([+x0.toFixed(5), b[1], +x1.toFixed(5), b[3]]);
+    }
+    return hit ? out : null;
   }
   function eraseLasso(pg, poly, a) {
     const bb = poly.reduce((acc, q) => [Math.min(acc[0], q[0]), Math.min(acc[1], q[1]), Math.max(acc[2], q[0]), Math.max(acc[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]);
@@ -871,6 +908,7 @@
     S.items.splice(i, 1); idx(pg.n).remove(s); S.deleted.add(s.id); a.ops.push({ k: 'del', s, i });
     pieces.forEach((q, j) => {
       const n = Object.assign({}, s, { id: C.newId(), rev: 1, points: q.points }); if (q.pr && q.pr.length === q.points.length) n.pr = q.pr; else delete n.pr;
+      if (q.rects) { n.rects = q.rects; const xs = q.rects.flatMap(b => [b[0], b[2]]), ys = q.rects.flatMap(b => [b[1], b[3]]); n.points = [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]]; const t = M_text() && M_text().quoteIn(pg.n, q.rects); if (t != null) n.quote = t; }
       if (!C.validStroke(n)) return;
       S.items.splice(i + j, 0, n); idx(pg.n).insert(n); a.ops.push({ k: 'add', s: n, i: i + j });
     });
@@ -1140,7 +1178,7 @@
   function banner(text, actions) {
     let el = $('studio-banner');
     if (!el) { el = document.createElement('div'); el.id = 'studio-banner'; el.setAttribute('role', 'alert'); document.body.append(el); }
-    el.replaceChildren(); const sp = document.createElement('span'); sp.textContent = text; el.append(sp);
+    delete el.dataset.hint; el.replaceChildren(); const sp = document.createElement('span'); sp.textContent = text; el.append(sp);
     for (const [label, fn] of actions) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { el.classList.remove('open'); fn(); }; el.append(b); }
     el.classList.add('open');
   }

@@ -26,8 +26,9 @@
 #studio-selbar .sel-range{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding-inline:6px;font-size:12px;color:#4b6578}
 #studio-selbar .sel-range input{width:84px;height:44px;margin:0;accent-color:var(--sel-teal);cursor:pointer}
 #studio-selbar .sel-hint{padding-inline:6px;font-size:12px;color:#4b6578}
-#studio-selbar .st-types{margin-inline-start:0;padding-inline-start:4px;border:0}
-#studio-selbar .st-types input{width:18px;height:18px;accent-color:var(--sel-teal)}
+#studio-selbar .sel-what{border:0;margin:0;padding:0}
+#studio-selbar #sel-types.is-part{color:#b45309}
+body.medixa-dark #studio-selbar #sel-types.is-part{color:#f5b942}
 /* phones: one row above the drawing bar, scrolled sideways, never wider than the screen */
 @media(max-width:720px){
   #studio-selbar{top:auto;bottom:calc(var(--st-tb-h,64px) + 8px);inset-inline:8px;width:auto;max-width:none;margin:0;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:4px 6px}

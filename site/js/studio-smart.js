@@ -93,9 +93,12 @@
   M.on('tool', t => {
     if (t !== 'select' && t !== 'hand') { hlClose(true); tsClear(); }
     if (cur && cur.kind === 'region' && t !== 'region') hide();
+    if (t !== 'select') hintOff();
     if (t === 'select') { selectHint(); checkNoText(); if (M.reader) M.reader.pages.forEach(p => { if (p.near && p.hasText) loadModel(p.id); }); }
   });
-  function selectHint() { try { if (localStorage.getItem('medixa.studio.selhint')) return; localStorage.setItem('medixa.studio.selhint', '1'); } catch { return; } M.banner('اضغط على كلمة لتحديدها، ثم اسحب الدائرتين الزرقاوين لتوسيع التحديد. بالقلم: اضغط واسحب فوق النص. بالإصبع: اضغط مطولاً ثم اسحب.', [['حسناً', () => {}]]); }
+let hintT = 0;
+  const hintOff = () => { const el = $('studio-banner'); if (el && el.dataset.hint) { el.classList.remove('open'); delete el.dataset.hint; } };
+  function selectHint() { try { if (localStorage.getItem('medixa.studio.selhint')) return; localStorage.setItem('medixa.studio.selhint', '1'); } catch { return; } M.banner('اضغط على كلمة لتحديدها، ثم اسحب الدائرتين الزرقاوين لتوسيع التحديد. بالقلم: اضغط واسحب فوق النص. بالإصبع: اضغط مطولاً ثم اسحب.', [['حسناً', () => {}]]);  const el = $('studio-banner'); if (el) el.dataset.hint = '1'; clearTimeout(hintT); hintT = setTimeout(hintOff, 9000); }
   function checkNoText() {
     const R = M.reader; if (!R) return; const vis = R.pages.filter(p => p.kind === 'src' && p.near);
     if (R.raster && !window.pdfjsLib) { M.banner('النص غير متاح الآن لأن مكتبة عرض PDF لم تُحمَّل. استعمل أداة «منطقة من الصفحة» لإنشاء بطاقة أو قناع.', [['حسناً', () => {}]]); return; }
@@ -982,7 +985,25 @@
   /* our text selection, for other modules and tests: get() -> {pageId, a, b, rects, text, quote, kind:'text', firstLine,
      lastLine} | null; set(pageId, a, b) by character index; selectWordAt(pageId, u, v) in page fractions; on('change' |
      'clear' | 'drag-start' | 'drag-end', fn) */
+  /* whole words from p to q (page fractions) as line bands; null when p is not on a line of text (the highlighter, studio-ink.js) */
+  function band(pageId, p, q) {
+    const m = models.get(pageId); if (!m) { loadModel(pageId); return null; }
+    const i = lineAt(m, p[0], p[1], false); if (i < 0) return null;
+    const L = m.lines[i], h = L.v1 - L.v0, j = q[1] > L.v0 - 0.6 * h && q[1] < L.v1 + 0.6 * h ? i : lineAt(m, q[0], q[1], true);   /* a wavering hand stays on its line */
+    const near = (n, u) => { const N = m.lines[n]; let best = -1, bd = Infinity; for (let k = N.c0; k < N.c1; k++) { if (SPACE.test(m.ch[k])) continue; const d = u < m.u0[k] ? m.u0[k] - u : u > m.u1[k] ? u - m.u1[k] : 0; if (d < bd) { bd = d; best = k; } } return best; };
+    const a = near(i, p[0]), b = near(j, q[0]); if (a < 0 || b < 0) return null;
+    const A = wordAt(m, a), B = wordAt(m, b), s = Math.min(A[0], B[0]), e = Math.max(A[1], B[1]);
+    const rects = rectsOf(m, s, e).map(r => r.map(n => +C.clamp01(n).toFixed(5))).filter(r => r[2] > r[0] && r[3] > r[1]).slice(0, 60);
+    return rects.length ? { rects, quote: textIn(m, s, e).slice(0, 600) } : null;
+  }
+  /* the words whose middle is under these bands (a highlight trimmed with the precise eraser keeps a true quote) */
+  function quoteIn(pageId, rects) {
+    const m = models.get(pageId); if (!m) return null; let t = '', last = -1;
+    for (let k = 0; k < m.N; k++) { const L = m.lines[m.lineOf[k]], u = (m.u0[k] + m.u1[k]) / 2, v = (L.v0 + L.v1) / 2; if (!rects.some(r => u >= r[0] && u <= r[2] && v >= r[1] && v <= r[3])) continue; if (last >= 0 && k > last + 1 && !t.endsWith(' ')) t += ' '; t += m.ch[k]; last = k; }
+    return t.trim().slice(0, 600);
+  }
   M.textsel = {
+    band, quoteIn, openAt: (x, y) => { const s = hlAt(x, y); if (s) hlOpen(s); return !!s; },
     get: tsGet, clear: tsClear, set: (pageId, a, b) => { const ok = tsSet(pageId, a, b); if (ok) showSel(); return ok; },
     selectWordAt: wordSelect, load: loadModel, model: id => models.get(id) || null,
     hit: (pageId, u, v, loose) => { const m = models.get(pageId); return m ? caretAt(m, u, v, !!loose) : -1; },

@@ -546,12 +546,8 @@
     };
     B.widthL = range('sel-width', 'السُمك', 1, 20, 0.5, v => ({ width: v })); B.width = B.widthL.querySelector('input');
     B.opL = range('sel-op', 'الشفافية', 10, 100, 5, v => ({ op: v / 100 })); B.op = B.opL.querySelector('input');
-    const t = B.types = group('st-types', 'أنواع قابلة للتحديد');
-    for (const [k, label] of [['ink', 'رسم'], ['shape', 'أشكال'], ['text', 'نصوص'], ['img', 'صور'], ['hl', 'تظليل النص']]) {
-      const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = types[k]; c.dataset.type = k;
-      c.onchange = () => { types[k] = c.checked; try { localStorage.setItem('medixa.studio.lasso.v1', JSON.stringify(types)); } catch {} };
-      l.append(c, ' ' + label); t.append(l);
-    }
+    const gt = B.types = group('sel-what', 'ما يُحدَّد');              /* the five kinds are in the lasso's settings sheet */
+    B.what = mk(gt, 'sel-types', 'ما يحدده التحديد الحر، وبقية إعداداته', '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>', () => M.toolSettings && M.toolSettings(), 'الكل');
     B.clear = mk(bar, 'sel-clear', 'إلغاء التحديد', IC.clear, () => clearSel(), '');
     document.body.append(bar); return bar;
   }
@@ -559,7 +555,7 @@
     const b = ensureBar(), items = selItems(), has = items.length > 0;
     b.classList.toggle('open', S.tool === 'lasso' || has); b.classList.toggle('has-sel', has); b.classList.toggle('cropping', !!crop);
     for (const [m, el] of [['free', B.free], ['rect', B.rect]]) el.setAttribute('aria-pressed', String(selMode === m));
-    for (const c of B.types.querySelectorAll('input')) c.checked = !!types[c.dataset.type];
+    const on = Object.keys(types).filter(k => types[k]).length; B.what.lastChild.textContent = on === 5 ? 'يحدد الكل' : on ? 'يحدد ' + on + ' من 5' : 'لا شيء محدد'; B.what.classList.toggle('is-part', on !== 5);
     const img = oneImage(), mov = items.some(movable);
     B.mode.hidden = has || !!crop; B.style.hidden = !has || !!crop; B.acts.hidden = !!crop || !(has || (clip && clip.items.length));
     B.colors.hidden = !items.some(canColor); B.widthL.hidden = !items.some(canWidth); B.opL.hidden = !items.some(canOp);

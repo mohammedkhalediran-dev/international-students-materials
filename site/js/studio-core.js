@@ -254,6 +254,26 @@
     const p = isNum(pressure) ? clamp01(pressure) : 0.5;   /* pressure 0 is valid and gives the thinnest line */
     return base * (0.35 + 1.3 * p);
   }
+  /* «اشطب لتمسح»: a dense back-and-forth over existing ink. At least 4 turns along its long axis, each spanning a good part of
+     it, and only strokes that lie mostly under it are returned (their ids). k = page height / width. */
+  function scribbleHits(pts, items, k) {
+    if (!Array.isArray(pts) || pts.length < 12) return [];
+    const P = pts.map(p => [p[0], p[1] * k]), n = P.length, mx = P.reduce((s, p) => s + p[0], 0) / n, my = P.reduce((s, p) => s + p[1], 0) / n;
+    let xx = 0, yy = 0, xy = 0; for (const p of P) { const x = p[0] - mx, y = p[1] - my; xx += x * x; yy += y * y; xy += x * y; }
+    const an = Math.atan2(2 * xy, xx - yy) / 2, c = Math.cos(an), s = Math.sin(an), t = P.map(p => (p[0] - mx) * c + (p[1] - my) * s);
+    const ext = Math.max(...t) - Math.min(...t); if (ext < 0.015) return [];
+    let turns = 0, from = t[0], far = t[0], dir = 0;
+    for (const v of t) {
+      if (!dir) { if (Math.abs(v - from) > ext * 0.3) { dir = Math.sign(v - from); far = v; } continue; }
+      if ((v - far) * dir > 0) far = v; else if ((far - v) * dir > ext * 0.4) { turns++; dir = -dir; far = v; }
+    }
+    if (turns < 4) return [];
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), m = 0.004, x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m / k, y1 = Math.max(...ys) + m / k;
+    return items.filter(it => {
+      const q = it.tool === 'pen' || it.tool === 'highlight' ? it.points : (b => [[b[0], b[1]], [b[2], b[3]], [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]])(bounds(it));
+      return q.filter(p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1).length >= q.length * 0.65;
+    }).map(it => it.id);
+  }
   /* Mouse / touch without real pressure get a documented constant 0.5. */
   const MOUSE_PRESSURE = 0.5;
 
@@ -684,6 +704,6 @@
     return order.map(([m, k]) => m.get(k));
   }
 
-  return { LIMITS, TOOLS, SHAPES, PENS, DASHES, TIPS, OPS, MOUSE_PRESSURE, clamp, clamp01, validStroke, validList, migrate, newId, bounds, distToStroke, segDist, shapeSegments, SpatialIndex, thin, widthAt, History, transformStroke, TEMPLATES, BLANK_ID0, templateGeometry, validBlank, displayOrder, pointInPolygon, lassoHit, viewToPdf, displaySize, mergeById,
+  return { scribbleHits, LIMITS, TOOLS, SHAPES, PENS, DASHES, TIPS, OPS, MOUSE_PRESSURE, clamp, clamp01, validStroke, validList, migrate, newId, bounds, distToStroke, segDist, shapeSegments, SpatialIndex, thin, widthAt, History, transformStroke, TEMPLATES, BLANK_ID0, templateGeometry, validBlank, displayOrder, pointInPolygon, lassoHit, viewToPdf, displaySize, mergeById,
     toIso, fromIso, rotateIso, boxCorners, arrowHead, arrowHeadSize, penStyle, penWidths, smoothPoints, strokeOutline, InkFilter, splitStroke, straighten, recognizeShape };
 });

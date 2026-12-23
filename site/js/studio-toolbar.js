@@ -78,6 +78,8 @@
   const INKS = [['#18334b', 'كحلي'], ['#e43d56', 'أحمر'], ['#2f6fed', 'أزرق'], ['#168c8c', 'تركوازي'], ['#1f9d6a', 'أخضر'], ['#7c4dff', 'بنفسجي']];
   const SIZES = [[2, 'خط رفيع'], [3, 'خط متوسط'], [6, 'خط عريض']];
   const QUICK_COLORS = [['#18334b', 'كحلي'], ['#e43d56', 'أحمر'], ['#2f6fed', 'أزرق'], ['#e67e22', 'برتقالي'], ['#7c4dff', 'بنفسجي']];
+  const NOCOLOR = ['eraser', 'lasso', 'select', 'region', 'hand'];
+  const ERASERS = [['stroke', 'كاملة', 'تمسح الخط كله بلمسة'], ['precise', 'دقيقة', 'تمسح الجزء الذي تمر عليه فقط'], ['lasso', 'إحاطة', 'ارسم حول ما تريد مسحه']];
   const PENS = [['ballpoint', 'حبر جاف'], ['fountain', 'قلم حبر'], ['brush', 'فرشاة'], ['pencil', 'رصاص'], ['technical', 'تقني']];
   /* «حساسية الضغط» 0–5: the pen's width range under pressure / speed (engine field wr); 4 is the engine default */
   const WR_LEVELS = [[1, 1], [0.8, 1.25], [0.6, 1.5], [0.4, 1.85], [0.25, 2.2], [0.1, 3]];
@@ -156,7 +158,7 @@
   function selStyle(props) { if (!selOn()) return false; M.selection.applyStyle(props); return true; }
   const check = (id, label, on, fn) => { const l = document.createElement('label'); l.className = 'st-check'; const i = document.createElement('input'); i.type = 'checkbox'; i.id = id; i.checked = !!on; i.onchange = () => fn(i.checked); l.append(i, ' ' + label); return l; };
   /* the quick bar (sizes · colours · custom · settings) is for tools that draw with a colour, on screens wider than a phone */
-  const quickFor = () => tablet() && !!SETG[S.tool] && SETG[S.tool] !== 'eraser';
+  const quickFor = () => tablet() && !!!!SETG[S.tool];
   const quickOn = () => quickFor() && cfg.quick !== false;   /* the chevron at the end of the bar hides / shows it (Notewise) */
   /* the quick bar's first button shows what is drawing: the line for the pen, the brush, or the tool itself */
   const kindKey = () => S.tool === 'pen' ? (isBrush() ? 'brush' : 'pen') : S.tool;
@@ -195,11 +197,18 @@
       pp.append(custom); const pw = div('st-stylewrap'); pw.append(plus, pp);
       const gear = btn('st-qbtn st-qset', 'كل إعدادات الأداة', svg(I.sliders));
       gear.onclick = () => toggleSet(false);
-      q.append(kind, div('st-qsep'), sizes, div('st-qsep'), qc, pw, div('st-qsep'), gear);
+      if (S.tool === 'eraser') {                                       /* what it removes, and how wide */
+        const em = div('st-qseg'), es = div('st-sizes'); em.setAttribute('role', 'group'); em.setAttribute('aria-label', 'نوع الممحاة'); es.setAttribute('role', 'group'); es.setAttribute('aria-label', 'حجم الممحاة');
+        for (const [v, t, h] of ERASERS) { const b = btn('st-qmode', h, ''); b.textContent = t; b.dataset.emode = v; b.onclick = () => M.setStyle('eraser', { mode: v }); em.append(b); }
+        for (const [z, d, n] of [[8, 10, 'ممحاة صغيرة'], [16, 16, 'ممحاة متوسطة'], [30, 23, 'ممحاة كبيرة']]) { const b = btn('st-size st-esz', n, '<span></span>'); b.dataset.esz = z; b.style.setProperty('--e', d + 'px'); b.onclick = () => M.setStyle('eraser', { size: z }); es.append(b); }
+        q.append(em, div('st-qsep'), es, div('st-qsep'), gear);
+      } else q.append(kind, div('st-qsep'), sizes, div('st-qsep'), qc, pw, div('st-qsep'), gear);
       if (SETG[S.tool] === 'text') q.querySelectorAll('.st-qsep')[0].hidden = true;
       style.append(q); document.body.classList.add('st-has-quick');
     } else if (quickFor()) {
       /* quick bar hidden with the chevron: colour and size from a second tap / long press on the tool (its settings) */
+    } else if (NOCOLOR.includes(S.tool)) {
+      /* nothing to colour: no colour dot (it also kept the phone bar from fitting one row) */
     } else if (COMPACT || mqStyle.matches) {                                  /* tablets in portrait and phones: one colour dot opens everything */
       const sb = btn('st-btn st-stylebtn', 'اللون والسُمك', '<span class="st-dot"></span>'), p = popFor(sb, 'st-stylepop', 'اللون والسُمك');
       p.append(colors, sizes, custom); wrap.append(sb, p); style.append(wrap);
@@ -291,7 +300,7 @@
   addEventListener('click', e => { if (lp.pid == null && lpFresh() && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) < 32) { lp = LP0; e.stopPropagation(); e.preventDefault(); } }, true);
   addEventListener('click', e => {
     const t = e.target; if (!t.closest || t.closest('.st-pop')) return;
-    if (t.closest('#studio-toolbar [data-tool], #st-quickbar .st-qkind, #st-quickbar .st-qset')) return;   /* tool buttons (and the quick bar's settings) open / close their own sheet */
+    if (t.closest('#studio-toolbar [data-tool], #st-quickbar .st-qkind, #st-quickbar .st-qset, #sel-types')) return;   /* tool buttons (and the quick bar's settings) open / close their own sheet */
     const own = t.closest('[aria-haspopup="true"]'); if (own && own.nextElementSibling && own.nextElementSibling.classList.contains('st-pop')) return; closePops();
   });
   /* Escape closes the open popover and gives focus back to the button that opened it */
@@ -315,6 +324,8 @@
     root.style.setProperty('--st-cur', HEX6.test(S.color) ? S.color : '#168c8c');
     const ci = $('color'); if (ci && ci.value !== S.color && HEX6.test(S.color)) ci.value = S.color;
     const wi = $('width'); if (wi && +wi.value !== S.width) wi.value = S.width;
+    const es = S.tool === 'eraser' && M.style && M.style('eraser');
+    if (es) { root.querySelectorAll('.st-qmode').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.emode === (es.mode || 'stroke')))); root.querySelectorAll('.st-esz').forEach(b => { b.setAttribute('aria-pressed', String(Math.abs(+b.dataset.esz - (es.size || 12)) <= 4)); b.disabled = es.mode === 'lasso'; }); }
     const k = root.querySelector('#st-quickbar .st-qkind'); if (k && k.dataset.k !== kindKey()) { k.dataset.k = kindKey(); k.innerHTML = kindSvg(k.dataset.k); }   /* pen ⇄ brush from the sheet */
   }
   function hs() { if (!S.hist) return; const u = $('undo'), r = $('redo'); if (u) u.disabled = !S.hist.canUndo; if (r) r.disabled = !S.hist.canRedo; }
@@ -329,7 +340,8 @@
   M.on('tool', render); M.on('history', hs); M.on('style', () => { sync(); refreshSet(); }); M.on('input', () => { syncInput(); refreshSet(); });
   mqStyle.addEventListener && mqStyle.addEventListener('change', render);
   if (COMPACT && mqPhone.addEventListener) mqPhone.addEventListener('change', render);
-  M.closePops = closePops;
+  M.closePops = closePops; M.toolSettings = () => toggleSet(false);
+  M.on('scribble', () => toast('مُسح بالشطب. «تراجع» يعيده'));
 
   /* =============================== tool settings sheet (#st-toolset) =============================== */
   const sty = () => (M.style && M.style(S.tool)) || {};
@@ -558,23 +570,27 @@
       const pr = div('ts-presets'); pr.setAttribute('role', 'group'); pr.setAttribute('aria-label', 'نوع القلم');
       for (const [pid, nm] of PENS) { const b = btn('ts-preset', nm, '<canvas class="ts-chip" aria-hidden="true"></canvas><span>' + nm + '</span>'); b.dataset.pen = pid; b.onclick = () => put({ pen: pid }); pr.append(b); }
       upd.push(() => pr.querySelectorAll('.ts-preset').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pen === sty().pen))));
-      ts.append(pr,
+      ts.append(pr, colorArea(PEN_COLORS, 'pen'),
         slider('ts-width', 'السُمك', 1, 20, 0.5, () => sty().width || 3, v => put({ width: v }), fmtW, { steppers: true }),
         hr(),
         crow('نمط الخط', iconSeg('نمط الخط', 'dash', [['solid', I.solid, 'متصل'], ['dashed', I.dashed, 'متقطع'], ['dotted', I.dotted, 'منقط']], () => sty().dash || 'solid', v => put({ dash: v })), { sub: () => DASH_N[sty().dash || 'solid'] || 'متصل' }),
         sw('ts-shapesnap', 'ثبّت القلم لرسم شكل', () => (M.input ? M.input() : {}).shapeSnap, v => M.setInput && M.setInput({ shapeSnap: v }),
           'ارسم ثم أبقِ القلم ثابتاً لحظة ليتحوّل الرسم إلى خط أو دائرة أو مستطيل مرتّب.'),
+        sw('ts-scribble', 'اشطب لتمسح', () => (M.input ? M.input() : {}).scribble, v => M.setInput && M.setInput({ scribble: v }),
+          'اشطب فوق ما كتبته ذهاباً وإياباً عدة مرات فيُمسح دون تبديل الأداة. لا يمسح النصوص والصور.'),
         crow('حساسية الضغط', pillSelect('ts-pressure', 'حساسية الضغط', WR_LEVELS.map((_, n) => [n, String(n)]), () => wrLevel(sty().wr || [0.25, 2.2]), v => put({ wr: WR_LEVELS[+v].slice() }),
           () => sty().pen === 'technical' ? 'القلم التقني بسُمك ثابت' : ''), { forId: 'ts-pressure' }),
         crow('ثبات الخط', pillSelect('ts-smooth', 'ثبات الخط', Array.from({ length: 11 }, (_, n) => [n, String(n)]), () => Math.round((sty().smooth || 0) * 10), v => put({ smooth: +v / 10 })),
           { forId: 'ts-smooth', info: 'رقم أعلى = خط أنعم وأقل اهتزازاً، مع تأخر بسيط خلف القلم.' }),
-        crow('الشفافية', pillSelect('ts-op', 'الشفافية', [100, 90, 80, 70, 60, 50, 40, 30, 20].map(n => [n, n + '%']), () => Math.min(100, Math.max(20, Math.round((sty().op == null ? 1 : sty().op) * 10) * 10)), v => put({ op: +v / 100 })), { forId: 'ts-op' }),
-        hr(),
-        colorArea(PEN_COLORS, 'pen'));
+        crow('الشفافية', pillSelect('ts-op', 'الشفافية', [100, 90, 80, 70, 60, 50, 40, 30, 20].map(n => [n, n + '%']), () => Math.min(100, Math.max(20, Math.round((sty().op == null ? 1 : sty().op) * 10) * 10)), v => put({ op: +v / 100 })), { forId: 'ts-op' }));
     } else if (g === 'highlight') {
       const hsRow = sw('ts-hsnap', 'محاذاة أفقية للسطور', () => sty().hsnap, v => put({ hsnap: v }));
       upd.push(() => { hsRow.hidden = hlMode() === 'free'; });
       ts.append(
+        colorArea(MARKERS, 'highlight'),
+        sw('ts-textsnap', 'يلتصق بالنص', () => sty().textSnap !== false, v => put({ textSnap: v }),
+          'مرّر القلم على السطر فتُظلَّل الكلمات نفسها بدقة، ولو على عدة أسطر. لمسة على كلمة تظللها، ولمسة على تظليل موجود تغيّر لونه أو تحذفه.'),
+        hr(),
         slider('ts-width', 'السُمك', 1, 10, 0.5, () => sty().width || 3, v => put({ width: v }), fmtW, { steppers: true }),
         slider('ts-op', 'الشفافية', 10, 80, 5, () => Math.round((sty().op || 0.3) * 100), v => put({ op: v / 100 }), v => v + '%', { alpha: true }),
         hr(),
@@ -582,41 +598,17 @@
         crow('رسم خط مستقيم', iconSeg('رسم خط مستقيم', 'hlmode', [['hold', I.hold, 'ثبّت للاستقامة'], ['line', I.line, 'مستقيم دائماً'], ['free', I.free, 'حر']], hlMode,
           v => put(v === 'line' ? { alwaysStraight: true, straight: true } : v === 'hold' ? { straight: true, alwaysStraight: false } : { straight: false, alwaysStraight: false })), { sub: () => HL_N[hlMode()] }),
         hsRow,
-        sw('ts-hl-shapesnap', 'ثبّت لرسم مستطيل أو دائرة', () => sty().shapeSnap !== false, v => put({ shapeSnap: v })),
         sw('ts-hl-blend', 'دمج خلف النص', () => sty().blend !== 'normal', v => { put({ blend: v ? 'multiply' : 'normal' }); M.redraw && M.redraw(); },
-          'يبقى النص والكتابة تحت التظليل واضحين، كقلم التظليل على الورق.'),
-        hr(),
-        colorArea(MARKERS, 'highlight'));
+          'يبقى النص والكتابة تحت التظليل واضحين، كقلم التظليل على الورق.'));
     } else if (g === 'eraser') {
-      sec('نوع الممحاة').append(seg('نوع الممحاة', 'mode', [
-        ['stroke', 'ممحاة كاملة', 'تمسح الخط بلمسة'],
-        ['precise', 'ممحاة دقيقة', 'تمسح جزءاً من الخط'],
-        ['lasso', 'ممحاة إحاطة', 'تمسح ما تحيط به']
-      ], () => sty().mode || 'stroke', v => put({ mode: v })));
-      sec('نطاق المسح').append(seg('نطاق المسح', 'target', [
-        ['all', 'الكل', 'حبر وتظليل'],
-        ['highlight', 'التظليل فقط', 'يحافظ على الكتابة'],
-        ['ink', 'الحبر فقط', 'يحافظ على التظليل']
-      ], () => sty().target || 'all', v => put({ target: v })));
-      const pv = div('ts-eprev'), dot = document.createElement('span'); dot.id = 'ts-edot'; pv.setAttribute('aria-hidden', 'true'); pv.append(dot);
-      const qRow = div('ts-qsizes'); qRow.setAttribute('role', 'group'); qRow.setAttribute('aria-label', 'أحجام الممحاة');
-      for (const [sz, lb] of [[8, 'صغير'], [16, 'متوسط'], [28, 'كبير'], [44, 'عريض']]) {
-        const b = btn('ts-qsize', lb, '<small>' + lb + '</small>'); b.dataset.esz = sz;
-        b.onclick = () => put({ size: sz }); qRow.append(b);
-      }
-      const sizeSec = sec('حجم الممحاة', 'ts-tight');
-      sizeSec.append(qRow, range('ts-esize', 'الحجم', 4, 60, 1, () => sty().size || 12, v => put({ size: v }), v => String(Math.round(v))), pv);
-      upd.push(() => {
-        const d = Math.round((sty().size || 12) * 2), isLasso = sty().mode === 'lasso';
-        dot.style.width = dot.style.height = d + 'px';
-        sizeSec.hidden = isLasso;
-        qRow.querySelectorAll('.ts-qsize').forEach(b => b.setAttribute('aria-pressed', String(Math.abs(+b.dataset.esz - (sty().size || 12)) <= 2)));
-      });
-      sec('خيارات متقدمة').append(
-        toggle('ts-e-keepshapes', 'حماية الأشكال والصور والنصوص من المسح', () => !!sty().keepShapes, v => put({ keepShapes: v })),
-        toggle('ts-e-autosize', 'تكبير تلقائي مع سرعة حركة اليد', () => sty().autoSize !== false, v => put({ autoSize: v })),
-        toggle('ts-e-autoback', 'العودة التلقائية للقلم بعد المسح', () => !!sty().autoBack, v => put({ autoBack: v }))
-      );
+      sec('').append(seg('نوع الممحاة', 'mode', ERASERS, () => sty().mode || 'stroke', v => put({ mode: v })));
+      const size = slider('ts-esize', 'الحجم', 4, 60, 1, () => sty().size || 12, v => put({ size: v }), v => String(Math.round(v)), { steppers: true });
+      upd.push(() => { size.hidden = sty().mode === 'lasso'; });
+      ts.append(size, hr(),
+        crow('تمسح', pillSelect('ts-e-target', 'ما تمسحه الممحاة', [['all', 'الكل'], ['highlight', 'التظليل فقط'], ['ink', 'الكتابة فقط']], () => sty().target || 'all', v => put({ target: v })), { forId: 'ts-e-target' }),
+        sw('ts-e-keepshapes', 'لا تمسح الأشكال والصور والنصوص', () => !!sty().keepShapes, v => put({ keepShapes: v })),
+        sw('ts-e-autosize', 'تكبر مع سرعة اليد', () => sty().autoSize !== false, v => put({ autoSize: v })),
+        sw('ts-e-autoback', 'العودة إلى القلم بعد المسح', () => !!sty().autoBack, v => put({ autoBack: v })));
       const clrSec = sec('');
       const clrBtn = btn('st-row-btn ts-danger-btn', 'مسح تعليقات هذه الصفحة', 'مسح تعليقات هذه الصفحة', 'ts-clear-page');
       clrBtn.onclick = () => {

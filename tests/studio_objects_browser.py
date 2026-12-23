@@ -80,7 +80,7 @@ try:
         chk(pg.evaluate("MedixaStudio.selection.mode()") == 'rect' and pg.evaluate("localStorage.getItem('medixa.studio.lassomode.v1')") == 'rect' and pg.get_attribute('#sel-mode-rect', 'aria-pressed') == 'true', 'rectangle mode chosen and remembered')
         mdrag(pg, cl(pg, 0.25, 0.25), cl(pg, 0.5, 0.46))
         chk(sorted(sel(pg)) == sorted([A, B]), f'rectangle selection selects only the items inside ({len(sel(pg))})')
-        types = pg.eval_on_selector_all('#studio-selbar .st-types input', 'els => els.map(e => e.dataset.type)')
+        types = pg.evaluate('Object.keys(MedixaStudio.selection.types)')
         chk(types == ['ink', 'shape', 'text', 'img', 'hl'], f'selectable types include pictures and text highlights {types}')
         pg.evaluate("MedixaStudio.selection.setMode('free')"); pg.evaluate("MedixaStudio.selection.clear()")
         loop = [cl(pg, u, v) for u, v in [(0.65, 0.62), (0.85, 0.62), (0.85, 0.72), (0.65, 0.72)]]

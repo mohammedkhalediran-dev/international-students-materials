@@ -104,8 +104,6 @@ dialog .st-btn:hover{background:#eef6f7;color:var(--st-ink)}
 #studio-selbar.open{display:flex}
 #studio-selbar button{min-height:44px;padding:6px 12px;border:1px solid #bacbd1;border-radius:8px;background:#fff;cursor:pointer}
 #studio-selbar:not(.has-sel) #sel-dup,#studio-selbar:not(.has-sel) #sel-del,#studio-selbar:not(.has-sel) #sel-clear{display:none}
-.st-types{display:flex;gap:10px;font-size:13px;margin-inline-start:auto}
-.st-types label{display:flex;gap:4px;align-items:center;min-height:44px}
 
 
 /* ---- Zoom Writing strip ---- */
