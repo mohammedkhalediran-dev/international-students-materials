@@ -13,7 +13,8 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS } from "./assistant-eval.js";
+import { glossaryBlock } from "./glossary-ar.js";
+import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS, runRetrievalCheck } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -636,7 +637,7 @@ export async function findSources(env, question, history, sem, isAdmin) {
   if (latinCount(words) < 2) words = [...(await englishTerms(env, question + (prev ? " (" + prev + ")" : ""))), ...words];
   // بحث هجين (كلمات + معنى) يصحّح نفسه؛ weak يعني أن المحاضرات لا تجيب السؤال على الأرجح
   const r = await retrieve(env, { query: question, words, courses: sem && !isAdmin ? courseIdsOf(sem) : null, expand: englishTerms });
-  const out = r.items; out.weak = r.weak; out.corrected = r.corrected;
+  const out = r.items; out.weak = r.weak; out.corrected = r.corrected; out.reranked = r.reranked; out.words = words;
   return out;
 }
 
@@ -933,7 +934,8 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
     // only=: نماذج بعينها (للمشرف حين يعيد فحص نموذج تعطل)، ويُقبل حتى إن لم يكن في تشغيل اليوم
     const only = String(url.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter(Boolean);
-    if (set === "medtargets") { const all = url.searchParams.get("level") === "all", qs = await medRunList(env, all ? "all" : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "retrieval") return json(await runRetrievalCheck(env, { only: only.length ? only : null }));
     // خطأ غير متوقع أثناء فحص نموذج: رسالته نصاً (JSON) بدل صفحة خطأ، حتى يُعرف السبب الحقيقي
     if (set === "med") {
       try { return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0, q: url.searchParams.get("q"), qid: url.searchParams.get("qid") }, url.searchParams.get("target"))); }
@@ -1067,6 +1069,8 @@ export async function handleAssistant(req, env, opts = {}) {
     else if (found.length) parts.push("Lecture excerpts:\n" + formatResults(reg, found, 1100));
     if (image) parts.push(VISION_NOTE);
     if (follow) parts.push(FOLLOW_NOTE);
+    // أسماء عربية معتمدة فقط للمصطلحات الظاهرة هنا، وإلا يبقى المصطلح الإنجليزي (النماذج تخترع ترجمات خاطئة)
+    if (rulesLast && (explain === "ar" || replyLang !== "en")) parts.push(glossaryBlock([question, parts.slice(1).join("\n")].join("\n")));
     if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain) : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
     const asked = v12 ? question + v12Tail(question, history, explain, smallTalk) : question + langTail(replyLang); // v12: ذيل الإنجليزية فقط حين لم يطلب الطالب العربية
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };

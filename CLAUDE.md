@@ -549,3 +549,8 @@
 - دفتري: زر «إضافة» ← «للطلاب» ← «نشر محاضرة للطلاب» (js/publish.js) للمشرف والرافع، وللممثل في مواد كورسه فقط (api/check يحدد النطاق، والخادم يتحقق). منفصل عن «رفع PDF لي» الخاص.
 - الإصدار ?v=cv174 وV = "medixa-cv181". فحوص: tests/convert_browser.py وtests/publish_browser.py (tests/make_pdf.cjs ينشئ ملفات الفحص).
 - (2026-12-23، cv182) التحويل: رسالة واضحة لحد Google (10 ميغا) ولامتلاء Drive، ومقارنة النص تقبل الحروف العربية المدمجة المقلوبة في PDF (كانت ترفض العربي ظلماً). جُرّب بملف PowerPoint حقيقي حوّله LibreOffice مكان Google.
+
+## المساعد: ثبات الصفحة عند فتح لوحة المفاتيح (2026-12-23، بطلب محمد بتسجيل شاشة: «حل مشكلة هذا البطئ»)
+- السبب: assistant-page.js كان ينادي window.scrollTo(0,0) مع كل حدث تمرير، وstyle.css يضع scroll-behavior: smooth على html، فتبدأ الحركة من جديد كل إطار وتزحف الصفحة نحو 10 ثوانٍ على iPhone.
+- الآن: body.ai-page مثبتة (fixed) وتتبع visualViewport عبر --app-h و--app-top مثل الدردشة، بلا أي scrollTo. وعلى iPhone وiPad لمس مربع السؤال الفارغ يركّز بـ preventScroll (خيار pinned في ai-chat.js) فلا تُزاح الصفحة أصلاً.
+- الإصدار ai-chat.js وai-modal.css وassistant-page.js ?v=ai183 وV = "medixa-ai183". فحص: tests/assistant_keyboard_check.cjs (ضمن npm test). لوحة مفاتيح iOS الحقيقية لا تُختبر من هنا.

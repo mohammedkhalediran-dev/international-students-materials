@@ -3,8 +3,9 @@
 // (البحث، الوكيل، البث)، ثم يتحقق: هل أجاب؟ هل ذكر مصدراً؟ هل المصدر هو المحاضرة والصفحة التي جاء منها المصطلح؟
 // ويضيف سؤالين خارج المحاضرات: المطلوب أن يقول «لم أجد هذا في محاضراتك المرفوعة» لا أن يخترع مصدراً.
 // لا يُحفظ شيء في محادثات المشرف ولا يُخصم من حصته. الأسئلة من نص المحاضرات لا من بيانات الطلاب.
-import { handleAssistant, providerChain, bodyFor, streamModel, aiText, aiRun } from "./assistant.js";
+import { handleAssistant, providerChain, bodyFor, streamModel, aiText, aiRun, findSources, englishTerms } from "./assistant.js";
 import { keywords, SITE_COURSE } from "./kb.js";
+import { AR_TERMS, wrongArabic } from "./glossary-ar.js";
 
 const OOS = [
   { lang: "en", q: "What is the recommended deworming schedule for racehorses?" },
@@ -14,6 +15,15 @@ export const REFUSE_RE = /لم أجد هذا في محاضراتك|معلومة 
 
 // مصطلح مميز من المقطع: كلمة إنجليزية طويلة تتكرر فيه، وإلا من العنوان
 const STOP = new Set(["lecture", "chapter", "figure", "patients", "patient", "however", "because", "therefore", "between", "including", "example", "important", "following", "usually", "different", "several", "without", "through", "although", "another", "include", "includes", "associated", "called", "within", "during", "should", "number", "result", "results", "caused", "causes", "common", "normal", "levels", "increased", "decreased"]);
+// أكثر من مصطلح مميز (للأسئلة التي تشبه سؤال الطالب): الأكثر تكراراً أولاً
+export function pickTerms(body, title, k = 2) {
+  const counts = new Map();
+  for (const w of String(body || "").toLowerCase().match(/[a-z][a-z-]{5,}[a-z]/g) || []) if (!STOP.has(w) && !VAGUE.has(w)) counts.set(w, (counts.get(w) || 0) + 1);
+  const out = [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length).map((x) => x[0]).slice(0, k);
+  return out.length ? out : keywords(title).filter((w) => /^[a-z]{5,}$/.test(w)).slice(0, k);
+}
+// كلمات عامة لا تصنع سؤالاً (كانت «components» وحدها سؤالاً غامضاً فرفضه البحث بحق)
+const VAGUE = new Set(["components", "component", "function", "functions", "structure", "structures", "process", "factors", "effects", "system", "systems", "important", "mainly", "called", "special", "general", "several"]);
 export function pickTerm(body, title) {
   const text = String(body || "").toLowerCase();
   const counts = new Map();
@@ -198,20 +208,29 @@ export async function medLectureCases(env, n = 2) {
   const out = [], seen = new Set();
   for (const r of rows) {
     if (out.length >= n || seen.has(r.doc_id)) continue;
-    const term = pickTerm(r.body, r.title);
-    if (!term) continue;
+    const terms = pickTerms(r.body, r.title, 2);
+    if (!terms.length) continue;
     seen.add(r.doc_id);
-    const i = out.length;
-    out.push({ id: "lec-" + (i + 1), area: "Your lectures" + (i % 2 ? " (Arabic)" : ""), lecture: true, term, expect: { course: r.course_id, number: r.number, page: r.page },
-      q: i % 2 ? "اشرح لي " + term + " كما في محاضرتي." : "Explain " + term + " as described in my lecture." });
+    const i = out.length, term = terms.join(" and ");
+    out.push({ id: "lec-" + (i + 1), area: "Your lectures" + (i % 2 ? " (Arabic)" : ""), lecture: true, term: terms[0], expect: { course: r.course_id, number: r.number, page: r.page },
+      q: i % 2 ? "ماذا تقول محاضرتي عن " + term + "؟" : "What does my lecture say about " + term + "?" });
   }
   return out;
 }
+// المصطلحات بالعربية (وضع «العربية مع المصطلحات»): أسئلة من محاضراته، والجواب يُرفض إن استعمل ترجمة خاطئة معروفة
+export const AR_TERM_SET = [
+  { id: "ar-hypothal", area: "Arabic terms", arterm: ["hypothalamus", "posterior pituitary", "paraventricular nucleus"], q: "أي نوى في الـ hypothalamus تنتج الـ ADH والـ oxytocin، وأين يُخزّنان؟" },
+  { id: "ar-pituitary", area: "Arabic terms", arterm: ["hypothalamus", "posterior pituitary"], q: "اشرح العلاقة بين الـ hypothalamus والـ posterior pituitary." },
+  { id: "ar-surfactant", area: "Arabic terms", arterm: ["surfactant"], q: "ما وظيفة الـ surfactant ومن يفرزه في الرئة؟" },
+  { id: "ar-macula", area: "Arabic terms", arterm: ["macula densa"], q: "ما هي الـ macula densa وماذا تستشعر؟" }
+];
+const AR_NAME = Object.fromEntries(AR_TERMS);
 export async function medQuestions(env) { return [...MED_SET.map((x) => ({ ...x, level: "basic" })), ...MED_HARD.map((x) => ({ ...x, level: "hard" })), ...(await medLectureCases(env))]; }
 // تشغيل اليوم: الأسئلة الصعبة (العربية أولاً، فمن له حد أقل يُسأل بالعربية أيضاً) وأسئلة المحاضرات. «all» = الكل.
 export async function medRunList(env, level) {
   const all = await medQuestions(env);
   if (level === "all") return all;
+  if (level === "arterms") return AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }));
   const hard = all.filter((x) => x.level === "hard"), ar = hard.filter((x) => /\(Arabic\)/.test(x.area));
   return [...ar, ...hard.filter((x) => !ar.includes(x)), ...all.filter((x) => x.lecture)];
 }
@@ -227,18 +246,21 @@ export async function runMedTarget(env, user, o, id) {
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const all = await medQuestions(env);
+  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }))];
   const qi = o.q == null || o.q === "" ? null : Number(o.q);
   const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
   if (o.qid && !byId) return { ok: false, error: "bad_question" };
   const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
   const items = [];
   for (const m of list) {
-    const a = m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
+    const a = m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
     const matched = servedMatches(tg, a);
     const why = a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null;
     const row = { id: m.id, area: m.area, level: m.level || "lecture", key: m.key || null, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why, a: a.text.slice(0, 1200) };
-    if (m.lecture) {
+    if (m.arterm) {
+      const wrong = wrongArabic(a.text);
+      Object.assign(row, { arterm: true, wrong, correct: matched && !a.error && !!a.text.trim() && !wrong.length, used: m.arterm.filter((t) => a.text.includes(String(AR_NAME[t] || "").split(" (")[0])) });
+    } else if (m.lecture) {
       const cited = a.sources.some((s) => s.courseId === m.expect.course && (m.expect.number == null || s.number === m.expect.number));
       const samePage = a.sources.some((s) => s.courseId === m.expect.course && s.number === m.expect.number && (m.expect.page == null || s.page == null || Math.abs(s.page - m.expect.page) <= 1));
       Object.assign(row, { lecture: true, term: m.term, cited, samePage, correct: matched && cited && a.text.toLowerCase().includes(m.term) });
@@ -300,4 +322,33 @@ export async function runCheckCase(env, user, o, id) {
   const result = { ok: true, at: o.now, id: c.id, turns };
   await save(env, user, "check:" + c.id, result, o.now);
   return result;
+}
+
+/* ---------- فحص البحث وحده (المشرف): أسئلة حقيقية من محاضراته المفهرسة، والصفحة الصحيحة معروفة ----------
+   لا نموذج كلام: البحث نفسه الذي يسلكه سؤال الطالب (كلمات، معنى، ترتيب، تصحيح ذاتي). الكلفة: بصمات معنى وترتيب، وكلمات إنجليزية للسؤال العربي.
+   ينجح السؤال حين تكون المحاضرة والصفحة المتوقعة في أول 3 نتائج، ولا يُعدّ البحث «ضعيفاً». */
+export const RETRIEVAL_SET = [
+  { id: "ret-surfactant", q: "What are the main components of surfactant?", expect: [["physiology-respiratory", [16, 17]]] },
+  { id: "ret-clara", q: "What do Clara cells look like and where are they found?", expect: [["anatomy-respiratory", [50, 53]]] },
+  { id: "ret-macula", q: "What is the macula densa and what does it sense?", expect: [["physiology-kidney", [14]]] },
+  { id: "ret-broad", q: "What are the parts of the broad ligament?", expect: [["anatomy-urogenital", [62]]] },
+  { id: "ret-listening", q: "What are active listening skills?", expect: [["medical-manners-1", [21]]] },
+  { id: "ret-epo", q: "How do the kidneys affect red blood cell formation?", expect: [["anatomy-urogenital", [6]]] },
+  { id: "ret-ar-type2", q: "ما وظيفة الخلايا الرئوية من النوع الثاني؟", expect: [["physiology-respiratory", [16]], ["anatomy-respiratory", [59, 60, 65]]] },
+  { id: "ret-ar-sertoli", q: "ما هي خلايا سيرتولي وأين توجد؟", expect: [["anatomy-urogenital", [10]]] },
+  { id: "ret-ar-empathy", q: "ما أهمية التعاطف في المهنة الطبية؟", expect: [["medical-manners-1", [23]]] }
+];
+export const retrievalHit = (c, items, k = 3) => items.slice(0, k).some((x) => c.expect.some(([course, pages]) => x.courseId === course && pages.includes(Number(x.page))));
+export async function runRetrievalCheck(env, { only = null } = {}) {
+  const list = RETRIEVAL_SET.filter((c) => !only || only.includes(c.id)), rows = [];
+  for (const c of list) {
+    const t0 = Date.now();
+    try {
+      const items = await findSources(env, c.q, [], null, true);
+      rows.push({ id: c.id, q: c.q, ok: retrievalHit(c, items) && !items.weak, hit: retrievalHit(c, items), weak: !!items.weak, corrected: !!items.corrected, reranked: items.reranked !== false,
+        words: (items.words || []).slice(0, 10), ms: Date.now() - t0,
+        top: items.slice(0, 3).map((x) => ({ course: x.courseId, number: x.number, page: x.page, score: x.score == null ? null : Math.round(x.score * 100) / 100 })) });
+    } catch (e) { rows.push({ id: c.id, q: c.q, ok: false, error: String((e && e.message) || e).slice(0, 160), ms: Date.now() - t0 }); }
+  }
+  return { ok: true, passed: rows.filter((r) => r.ok).length, total: rows.length, rows };
 }

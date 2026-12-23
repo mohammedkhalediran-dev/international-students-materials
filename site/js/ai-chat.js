@@ -352,7 +352,7 @@
         queuedBox.appendChild(el("span", "ai-queued-h", T("يُرسل بعد الجواب:")));
         var qt = el("span", "ai-queued-t", queued); qt.dir = "auto"; queuedBox.appendChild(qt);
         var qx = el("button", "ai-queued-x"); qx.type = "button"; qx.setAttribute("aria-label", T("إلغاء السؤال المنتظر")); qx.title = T("إلغاء"); qx.appendChild(ico("close"));
-        qx.addEventListener("click", function () { var back = queued; setQueued(null); if (!input.value.trim()) { input.value = back; grow(); } input.focus(); });
+        qx.addEventListener("click", function () { var back = queued; setQueued(null); if (!input.value.trim()) { input.value = back; grow(); } focusInput(); });
         queuedBox.appendChild(qx);
       }
       queuedBox.hidden = !queued; busyRow.hidden = stop.hidden && queuedBox.hidden;
@@ -605,7 +605,7 @@
       dropCurrent();
       conv = null; history = []; log.textContent = ""; titleEl.textContent = "";
       showHero(true); markOn(); setUrl(); openSide(false);
-      input.focus();
+      focusInput();
     }
     newBtn.addEventListener("click", newChat); newTop.addEventListener("click", newChat);
     function openConv(id, title) {
@@ -663,6 +663,7 @@
       // المشرف: الفحص أول القائمة حتى يظهر بلا تمرير
       if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
       if (isAdmin()) menuItem("gauge", "افحص المساعد على النماذج الحقيقية", "للمشرف: كل نموذج، ثم 7 محادثات مثل محادثات الطلاب", runRealCheck);
+      if (isAdmin()) menuItem("search", "افحص البحث في المحاضرات", "للمشرف: 9 أسئلة من محاضراتك، هل تأتي الصفحة الصحيحة بين أول 3 نتائج؟ (لا يستهلك حصة الطلاب)", runRetrieval);
       if (isAdmin()) menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: أسئلة سهلة وصعبة وعربية ومن محاضراتك، على كل نموذج مجاني", runMedCompare);
       if (isAdmin()) menuItem("book", "اقرأ الملفات المصوّرة", "للمشرف: ملف ملف، تراجع النص ثم تحفظه أو تستبعده", runOcr);
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
@@ -752,13 +753,32 @@
     }
     /* مقارنة النماذج (المشرف): كل نموذج وحده، سؤال واحد لكل طلب. النموذج الأبطأ من الحد يُوقف ولا يُكمل.
        الصحيح يُحسب فقط حين أجاب النموذج المطلوب نفسه (لا نموذج احتياطي). */
+    /* فحص البحث (المشرف): البحث وحده بلا نموذج محادثة، فلا يستهلك حصة Gemini أو Groq */
+    function runRetrieval() {
+      if (busy) return;
+      showHero(false); setBusy(true);
+      var b = add("ai-bot", T("أفحص البحث في المحاضرات…"));
+      post("api/assistant/eval?set=retrieval").then(function (j) {
+        b.textContent = "";
+        if (!j || !j.ok) { b.textContent = T("تعذّر الفحص") + ": " + ((j && j.error) || ""); return; }
+        b.appendChild(el("b", "", T("البحث") + ": " + j.passed + " / " + j.total));
+        var ul = el("ul", "ai-cmp");
+        (j.rows || []).forEach(function (x) {
+          var li = el("li", "", (x.ok ? "✓ " : "✗ ") + x.id + (x.weak ? " · " + T("ضعيف") : "") + (x.reranked ? "" : " · " + T("بلا ترتيب")));
+          var d = el("small", "", x.error ? x.error : (x.top || []).map(function (r) { return r.course + " " + T("ص") + " " + r.page; }).join("، ")); d.dir = "auto"; li.appendChild(d);
+          ul.appendChild(li);
+        });
+        b.appendChild(ul);
+      }).catch(function (e) { b.textContent = T("تعذّر الفحص") + ": " + String(e && e.message || e); }).then(function () { setBusy(false); });
+    }
     function runMedCompare() {
       if (busy) return;
       showHero(false); setBusy(true);
       var b = add("ai-bot", T("أقارن النماذج على أسئلة طبية…"));
       // ?cmp=نموذج1,نموذج2 في رابط الصفحة: يفحص هذه النماذج وحدها، و&cmpn=1 سؤالاً واحداً لكل منها
-      var qs = new URLSearchParams(location.search), only = qs.get("cmp") || "", cmpn = Number(qs.get("cmpn")) || 0;
-      post("api/assistant/eval?set=medtargets" + (only ? "&only=" + encodeURIComponent(only) : "")).then(function (j) {
+      // &lvl=arterms: أسئلة المصطلحات بالعربية (هل يستعمل ترجمة خاطئة؟)
+      var qs = new URLSearchParams(location.search), only = qs.get("cmp") || "", cmpn = Number(qs.get("cmpn")) || 0, lvl = qs.get("lvl") || "";
+      post("api/assistant/eval?set=medtargets" + (only ? "&only=" + encodeURIComponent(only) : "") + (lvl ? "&level=" + encodeURIComponent(lvl) : "")).then(function (j) {
         if (!j || !j.ok) { fail(b, (j && j.message) || T("حدث خطأ، حاول مرة أخرى.")); return; }
         b.textContent = "";
         b.appendChild(el("p", "ai-sheet-h", T("مقارنة النماذج") + " · " + j.questions + " " + T("أسئلة")));
@@ -777,7 +797,7 @@
             var h = el("p", "ai-eval-q", tg.id + " · " + ok + "/" + items.length + (done ? "" : " …") + " · " + (avg != null ? sec(avg) : "—") + (mis ? " · " + T("أجاب نموذج آخر") + " " + mis : "")); h.dir = "ltr"; li.appendChild(h);
             if (stop) li.appendChild(el("small", "", T("أُوقف") + ": " + stop));
             var wrong = items.filter(function (x) { return !x.correct; });
-            if (done && wrong.length) { var d = el("small", "", T("أخطأ أو لم يُجب") + ": " + wrong.map(function (x) { return x.id + (x.error ? " (" + (x.why || x.error) + ")" : x.letter ? " (" + x.letter + ")" : ""); }).join("، ")); d.dir = "auto"; li.appendChild(d); }
+            if (done && wrong.length) { var d = el("small", "", T("أخطأ أو لم يُجب") + ": " + wrong.map(function (x) { return x.id + (x.error ? " (" + (x.why || x.error) + ")" : x.arterm ? " (" + (x.wrong || []).join(", ") + ")" : x.letter ? " (" + x.letter + ")" : ""); }).join("، ")); d.dir = "auto"; li.appendChild(d); }
           }
           function nextQ() {
             if (k >= lim || stop) { draw(true); return nextTarget(); }
@@ -972,7 +992,7 @@
       f.addEventListener("input", draw); x.addEventListener("click", pickClose);
       draw(); pickSheet.hidden = false; f.focus();
     }
-    function pickClose() { pickSheet.hidden = true; input.focus(); }
+    function pickClose() { pickSheet.hidden = true; focusInput(); }
     function setLecture(it) {
       current = it;
       lecChip.textContent = "";
@@ -997,9 +1017,22 @@
         var im = el("img"); im.src = url; im.alt = T("الصورة المرفقة"); chip.appendChild(im);
         var x = el("button", "ai-pic-x", "✕"); x.type = "button"; x.setAttribute("aria-label", T("احذف الصورة"));
         x.addEventListener("click", clearPic); chip.appendChild(x);
-        chip.hidden = false; input.focus();
+        chip.hidden = false; focusInput();
       }, function () { clearPic(); });
     });
+
+    /* صفحة المساعد المثبتة (pinned) على iPhone وiPad: لمس مربع السؤال الفارغ يفتح لوحة المفاتيح دون أن يزيح iOS الصفحة ليُظهره؛
+       الصفحة نفسها تصغر فوق لوحة المفاتيح. مع نص مكتوب يبقى اللمس كما هو ليضع الطالب المؤشر حيث يريد. */
+    function focusInput() { if (opts.pinned) input.focus({ preventScroll: true }); else input.focus(); }
+    if (opts.pinned && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) {
+      var tap = null;
+      input.addEventListener("touchstart", function (e) { var t = e.touches[0]; tap = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
+      input.addEventListener("touchend", function (e) {
+        var t = e.changedTouches[0], a = tap; tap = null;
+        if (!a || !e.cancelable || input.value || document.activeElement === input || Date.now() - a.at > 450 || Math.abs(t.clientX - a.x) > 10 || Math.abs(t.clientY - a.y) > 10) return;
+        e.preventDefault(); if (!menu.hidden) showMenu(false); focusInput();
+      });
+    }
 
     // صندوق يكبر مع النص حتى حد
     function grow() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; }
