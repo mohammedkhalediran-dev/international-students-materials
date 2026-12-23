@@ -238,6 +238,47 @@ const envV14 = { ...env, ASSISTANT_V14: "1" }; // الطلاب في الاختب
   DB._db.exec("DELETE FROM ai_usage");
 }
 
+// تعطّل المزوّدين ونفاد الحصص (للحسابات المفتوح لها المساعد الجديد)
+{
+  const used = () => Number((DB._db.prepare("SELECT SUM(used) AS u FROM ai_quota WHERE user_id = 1").get() || {}).u || 0);
+  clearCool(); DB._db.exec("DELETE FROM ai_usage");
+  plan = [{ status: 500, body: "{}" }, { status: 500, body: "{}" }]; sent = [];
+  let ev5 = await ask({ question: "What is renin?" }, envV14, "student");
+  const rows = DB._db.prepare("SELECT provider, SUM(errors) AS e, SUM(requests) AS r FROM ai_usage GROUP BY provider").all();
+  ok(text(ev5) === "workers answer" && lastMeta().via === "workers" && rows.find((x) => x.provider === "gemini").e >= 1 && rows.find((x) => x.provider === "workers").r === 1, "Gemini يتعطل ← يجيب Workers AI، ويُسجّل الخطأ في العدّاد");
+  clearCool(); DB._db.exec("DELETE FROM ai_usage");
+  const d = new Date().toISOString().slice(0, 10);
+  DB._db.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?, 'gemini', 'x', 450, 0, 0, 0, 0, 0), (?, 'workers', 'y', 40, 0, 0, 0, 0, 7000)").run(d, d);
+  const u0 = used(), calls0 = aiCalls;
+  plan = [{ sse: ["must not be used"] }]; sent = [];
+  ev5 = await ask({ question: "What is renin?" }, envV14, "student");
+  const er = ev5.find((e) => e.error);
+  ok(sent.length === 0 && aiCalls === calls0 && er && er.error === "ai_quota" && /انتهت الحصة المجانية/.test(er.message), "كل المزوّدين بلغوا حدهم ← لا طلب لأي مزوّد، ورسالة «انتهت الحصة المجانية»");
+  ok(used() === u0, "ولا يُخصم السؤال من حصة الطالب");
+  DB._db.exec("DELETE FROM ai_usage"); clearCool();
+  plan = [{ status: 429, body: "{}" }, { status: 429, body: "{}" }]; sent = [];
+  ev5 = await ask({ question: "What is renin?" }, { ...envV14, AI: { run: async () => { throw new Error("workers down"); } } }, "student");
+  ok(ev5.find((e) => e.error).error === "ai_failed" && used() === u0, "عطل حقيقي (لا نفاد حصة) ← «حاول بعد قليل» دون خصم");
+  clearCool(); DB._db.exec("DELETE FROM ai_usage");
+}
+
+// الأمان: صلاحيات الطالب
+{
+  const call = (path, role, init = {}, id = 2) => handleAssistant(new Request("https://m.test" + path, init), envV14, { currentUser: async () => ({ id, role }), now: () => t, fetch: fetchMock });
+  ok((await call("/api/assistant/eval?set=medtargets", "student", { method: "POST" })).status === 403 && (await call("/api/assistant/eval?set=med&target=gemini-lite", "student", { method: "POST" })).status === 403, "الطالب لا يشغّل مقارنة النماذج");
+  ok((await call("/api/assistant/kb", "student")).status === 403 && (await call("/api/assistant/kb/sync", "student", { method: "POST" })).status === 403, "ولا يرى الفهرس ولا يعيد بناءه");
+  const conv = DB._db.prepare("SELECT id FROM ai_conversations WHERE user_id = 1 LIMIT 1").get();
+  ok(conv && (await call("/api/assistant/conversations/" + conv.id, "student")).status === 404, "ولا يقرأ محادثة طالب آخر");
+  const xo = await handleAssistant(new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://evil.test" }, body: JSON.stringify({ question: "hi" }) }), envV14, { currentUser: async () => ({ id: 1, role: "student" }), now: () => t, fetch: fetchMock });
+  ok(xo.status === 403, "طلب من موقع آخر يُرفض");
+  plan = [{ sse: ["ok"] }]; sent = [];
+  await ask({ question: "What is renin?", kmode: "source", v14: true }, env, "student");
+  ok(sent.length === 1 && !/Knowledge mode/.test(sys()), "الطالب لا يفتح المساعد الجديد لنفسه بحقل في الطلب");
+  plan = [{ sse: ["ok"] }]; sent = [];
+  await ask({ question: "What is renin?", kmode: "<script>x</script>" }, envV14, "student");
+  ok(/Knowledge mode: Medixa sources \+ medical knowledge/.test(sys()) && !/script/.test(sys()), "وضع غير معروف ← الافتراضي، ولا يدخل نص الطالب في التعليمات");
+}
+
 // مقارنة النماذج على أسئلة طبية بإجابات معروفة
 {
   ok(MED_SET.length === 8 && MED_SET.every((m) => /^[A-E]$/.test(m.key)) && MED_TARGETS.some((x) => x.model === "@cf/openai/gpt-oss-120b"), "8 أسئلة بإجابات معروفة ومرشحون من Workers AI وGemini");
