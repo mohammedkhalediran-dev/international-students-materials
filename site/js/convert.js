@@ -65,10 +65,17 @@
   function coverage(source, output) {
     var words = fold(source).match(/[\p{L}\p{N}]{3,}/gu);
     if (!words || !words.length) return { ratio: 1, total: 0, missing: [] };
-    var all = fold(output).replace(/[^\p{L}\p{N}]+/gu, ""), seen = {}, missing = [], total = 0;
+    var all = fold(output).replace(/[^\p{L}\p{N}]+/gu, ""), seen = {}, missing = [], total = 0, windows = {};
+    /* استخراج PDF يقلب ترتيب الحروف المدمجة (لا ← ال، ين ← ني): الكلمة العربية موجودة إن وُجدت حروفها متجاورة بأي ترتيب */
+    function shuffled(w) {
+      if (!/^[\u0621-\u064A]+$/.test(w)) return false;
+      var n = w.length, set = windows[n];
+      if (!set) { set = windows[n] = new Set(); for (var i = 0; i + n <= all.length; i++) set.add(all.slice(i, i + n).split("").sort().join("")); }
+      return set.has(w.split("").sort().join(""));
+    }
     words.forEach(function (w) {
       if (seen[w]) return; seen[w] = 1; total++;
-      if (all.indexOf(w) < 0 && all.indexOf(w.split("").reverse().join("")) < 0) missing.push(w);
+      if (all.indexOf(w) < 0 && all.indexOf(w.split("").reverse().join("")) < 0 && !shuffled(w)) missing.push(w);
     });
     return { ratio: (total - missing.length) / total, total: total, missing: missing.slice(0, 12) };
   }
@@ -194,13 +201,21 @@
     var up = await fetch(api + "upload/drive/v3/files?uploadType=resumable", { method: "POST", headers: Object.assign({ "content-type": "application/json" }, auth), body: meta });
     var loc = up.headers.get("location");
     if (up.status === 401) saved = null;
-    if (up.status === 403) throw fail(L("خدمة التحويل (Google Drive API) غير مفعّلة بعد في Google Cloud. ", "Google Drive API is not enabled yet in Google Cloud. ", "Google Drive API هنوز فعال نیست. ") + officeHelp());
+    if (up.status === 403) {
+      var no = await up.text().catch(function () { return ""; });
+      if (/storageQuota/i.test(no)) throw fail(L("مساحة Google Drive عندك ممتلئة. أفرغ قليلاً منها ثم أعد المحاولة. ", "Your Google Drive is full. Free some space and retry. ", "فضای Google Drive پر است. ") + officeHelp());
+      throw fail(L("خدمة التحويل (Google Drive API) غير مفعّلة بعد في Google Cloud. ", "Google Drive API is not enabled yet in Google Cloud. ", "Google Drive API هنوز فعال نیست. ") + officeHelp());
+    }
     if (!up.ok || !loc) throw bad();
     var put = await fetch(loc, { method: "PUT", body: file }); if (!put.ok) throw bad();
     var id = (await put.json()).id;
     try {
       var ex = await fetch(api + "drive/v3/files/" + id + "/export?mimeType=application%2Fpdf", { headers: auth });
-      if (!ex.ok) throw bad();
+      if (!ex.ok) {
+        var why = await ex.text().catch(function () { return ""; });
+        if (why.indexOf("exportSizeLimitExceeded") < 0) throw bad();
+        ex = await bigExport(api, id, auth);
+      }
       var out = new File([await ex.blob()], pdfName(file.name), { type: "application/pdf" }), r = await finish(out, onStep), src = await sourceInfo(file);
       if (src.slides && r.pages < src.slides) throw fail(L("الناتج " + r.pages + " صفحة والأصل " + src.slides + " شريحة: صفحات ناقصة، فلم يُقبل.", "Output has " + r.pages + " pages but the source has " + src.slides + " slides.", "صفحه‌ها کم است."));
       var cov = coverage(src.text, r.text);
@@ -209,6 +224,16 @@
       r.review = true;
       return r;
     } finally { fetch(api + "drive/v3/files/" + id, { method: "DELETE", headers: auth }).catch(function () { /* يبقى في Drive الرافع */ }); }
+  }
+
+  /* Google لا تصدّر بهذا المسار أكثر من 10 ميغا: نجرّب رابط التصدير المباشر، وإن منعه المتصفح نشرح البديل */
+  async function bigExport(api, id, auth) {
+    try {
+      var links = (await (await fetch(api + "drive/v3/files/" + id + "?fields=exportLinks", { headers: auth })).json()).exportLinks;
+      var res = await fetch(links["application/pdf"], { headers: auth });
+      if (res.ok) return res;
+    } catch (e) { /* رسالة واحدة أدناه */ }
+    throw fail(L("ملف PDF الناتج أكبر من 10 ميغا، وهذا حد Google للتحويل. صغّر صور الملف، أو صدّره PDF بنفسك. ", "The PDF is over 10 MB, Google's conversion limit. Shrink the pictures or export the PDF yourself. ", "PDF بیش از ۱۰ مگابایت است (محدودیت Google). ") + officeHelp());
   }
 
   /* ---------- معاينة كل الصفحات قبل القبول ---------- */
