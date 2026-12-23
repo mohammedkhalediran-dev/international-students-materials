@@ -352,7 +352,7 @@
         queuedBox.appendChild(el("span", "ai-queued-h", T("يُرسل بعد الجواب:")));
         var qt = el("span", "ai-queued-t", queued); qt.dir = "auto"; queuedBox.appendChild(qt);
         var qx = el("button", "ai-queued-x"); qx.type = "button"; qx.setAttribute("aria-label", T("إلغاء السؤال المنتظر")); qx.title = T("إلغاء"); qx.appendChild(ico("close"));
-        qx.addEventListener("click", function () { var back = queued; setQueued(null); if (!input.value.trim()) { input.value = back; grow(); } input.focus(); });
+        qx.addEventListener("click", function () { var back = queued; setQueued(null); if (!input.value.trim()) { input.value = back; grow(); } focusInput(); });
         queuedBox.appendChild(qx);
       }
       queuedBox.hidden = !queued; busyRow.hidden = stop.hidden && queuedBox.hidden;
@@ -605,7 +605,7 @@
       dropCurrent();
       conv = null; history = []; log.textContent = ""; titleEl.textContent = "";
       showHero(true); markOn(); setUrl(); openSide(false);
-      input.focus();
+      focusInput();
     }
     newBtn.addEventListener("click", newChat); newTop.addEventListener("click", newChat);
     function openConv(id, title) {
@@ -992,7 +992,7 @@
       f.addEventListener("input", draw); x.addEventListener("click", pickClose);
       draw(); pickSheet.hidden = false; f.focus();
     }
-    function pickClose() { pickSheet.hidden = true; input.focus(); }
+    function pickClose() { pickSheet.hidden = true; focusInput(); }
     function setLecture(it) {
       current = it;
       lecChip.textContent = "";
@@ -1017,9 +1017,22 @@
         var im = el("img"); im.src = url; im.alt = T("الصورة المرفقة"); chip.appendChild(im);
         var x = el("button", "ai-pic-x", "✕"); x.type = "button"; x.setAttribute("aria-label", T("احذف الصورة"));
         x.addEventListener("click", clearPic); chip.appendChild(x);
-        chip.hidden = false; input.focus();
+        chip.hidden = false; focusInput();
       }, function () { clearPic(); });
     });
+
+    /* صفحة المساعد المثبتة (pinned) على iPhone وiPad: لمس مربع السؤال الفارغ يفتح لوحة المفاتيح دون أن يزيح iOS الصفحة ليُظهره؛
+       الصفحة نفسها تصغر فوق لوحة المفاتيح. مع نص مكتوب يبقى اللمس كما هو ليضع الطالب المؤشر حيث يريد. */
+    function focusInput() { if (opts.pinned) input.focus({ preventScroll: true }); else input.focus(); }
+    if (opts.pinned && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) {
+      var tap = null;
+      input.addEventListener("touchstart", function (e) { var t = e.touches[0]; tap = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
+      input.addEventListener("touchend", function (e) {
+        var t = e.changedTouches[0], a = tap; tap = null;
+        if (!a || !e.cancelable || input.value || document.activeElement === input || Date.now() - a.at > 450 || Math.abs(t.clientX - a.x) > 10 || Math.abs(t.clientY - a.y) > 10) return;
+        e.preventDefault(); if (!menu.hidden) showMenu(false); focusInput();
+      });
+    }
 
     // صندوق يكبر مع النص حتى حد
     function grow() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; }
