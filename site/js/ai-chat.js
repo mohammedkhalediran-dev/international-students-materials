@@ -223,6 +223,13 @@
 
   /* الصفحات الأقرب للسؤال أولاً حتى سقف الحجم؛ بلا تطابق (سؤال عربي عن ملف إنجليزي) تُرسل كل الصفحات مختصرة بالتساوي */
   var STOP = /^(the|and|for|with|what|which|from|that|this|are|how|why|ما|ماذا|هل|كيف|لماذا|في|من|على|عن|الى|إلى|هو|هي|اشرح|لي)$/i;
+  // هل في السؤال كلمة من نص الملف؟ (بلاها pickPages يوزّع الميزانية على كل الصفحات)
+  function pickHit(pages, question) {
+    var total = pages.reduce(function (n, x) { return n + x.t.length; }, 0);
+    if (total <= BUDGET) return true;
+    var words = String(question || "").toLowerCase().split(/[^a-z0-9؀-ۿ]+/).filter(function (w) { return w.length > 2 && !STOP.test(w); });
+    return pages.some(function (x) { var low = x.t.toLowerCase(); return words.some(function (w) { return low.indexOf(w) !== -1; }); });
+  }
   function pickPages(pages, question, whole) {
     if (!pages.length) return [];
     var total = pages.reduce(function (n, x) { return n + x.t.length; }, 0);
@@ -359,6 +366,7 @@
     root.hidden = false;
     var history = [];
     var current = opts.file ? { url: opts.file, course: opts.courseName || "", title: opts.lectureTitle || "" } : null;
+    var lastPick = null; // صفحات السؤال السابق من الملف نفسه، لـ«اعد الشرح» و«كمل»
     var conv = null, busy = false, ctl = null, picked = null, convs = [], convsLoaded = false, gen = 0;
     // جواب جارٍ ثم «محادثة جديدة» أو فتح محادثة أخرى: نوقفه ولا نترك نتيجته تدخل المحادثة الجديدة
     function dropCurrent() { setQueued(null); if (!busy) return; gen++; if (ctl) ctl.abort(); ctl = null; setBusy(false); }
@@ -662,13 +670,13 @@
     }
     function newChat() {
       dropCurrent();
-      conv = null; history = []; log.textContent = ""; titleEl.textContent = "";
+      conv = null; history = []; lastPick = null; log.textContent = ""; titleEl.textContent = "";
       showHero(true); markOn(); setUrl(); openSide(false);
       focusInput();
     }
     newBtn.addEventListener("click", newChat); newTop.addEventListener("click", newChat);
     function openConv(id, title) {
-      dropCurrent();
+      dropCurrent(); lastPick = null;
       var mine = ++gen;
       openSide(false);
       return fetch("api/assistant/conversations/" + encodeURIComponent(id), { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) {
@@ -1655,7 +1663,13 @@
       if (!img) wait._retry = function () { if (ub.parentNode) ub.remove(); if (wait.parentNode) wait.remove(); ask(q, mode, how); };
       toEnd();
       ctl = window.AbortController ? new AbortController() : null;
-      var pagesP = file ? pdfText(file.url).then(function (pg) { return pickPages(pg, q, mode !== "ask"); }, function () { return null; }) : Promise.resolve(null);
+      // «اعد الشرح» و«كمل» بلا رقم صفحة ولا كلمة من الملف: نرسل صفحات السؤال السابق نفسها (كانت تصل كل الصفحات مقطوعة إلى 300 حرف، فقال «الصفحة 1 غير موجودة»)
+      var pagesP = file ? pdfText(file.url).then(function (pg) {
+        var got = pickPages(pg, q, mode !== "ask");
+        if (mode === "ask" && lastPick && lastPick.url === file.url && !pageNamed(q) && !pickHit(pg, q)) got = lastPick.pages;
+        if (mode === "ask") lastPick = { url: file.url, pages: got };
+        return got;
+      }, function () { return null; }) : Promise.resolve(null);
       var pageNo = !img && file && mode === "ask" ? pageAsked(q) : 0;
       var imgP = pageNo ? pageImage(file.url, pageNo).catch(function () { return null; }) : Promise.resolve(img);
       // «اشرح لي الصفحة 7» وهي صورة بلا نص: نرسل صورتها
