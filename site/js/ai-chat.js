@@ -23,6 +23,8 @@
   function explainLang() { try { return JSON.parse(localStorage.getItem("ms.explain")) === "ar" ? "ar" : "en"; } catch (e) { return "en"; } }
   // وضع المعرفة: محاضراتي فقط، أو المعرفة الطبية العامة، أو الاثنان (الافتراضي). يلتزم به الخادم أيضاً
   var KMODE_LABEL = { source: "محاضراتي فقط", medical: "المعرفة الطبية", both: "محاضراتي + المعرفة الطبية" };
+  // المساعد الجديد للمشرف وحده حتى يُقاس (والخادم يخبر بقية الحسابات المفتوحة لها في قائمة المحادثات)
+  var v14On = false;
   function kmode() { try { var v = JSON.parse(localStorage.getItem("ms.kmode")); return KMODE_LABEL[v] ? v : "both"; } catch (e) { return "both"; } }
   function setKmode(v) { try { localStorage.setItem("ms.kmode", JSON.stringify(KMODE_LABEL[v] ? v : "both")); } catch (e) { /* لا شيء */ } }
   function setExplain(v) { v = v === "ar" ? "ar" : "en"; if (window.MS && MS.save) MS.save("ms.explain", v); else try { localStorage.setItem("ms.explain", JSON.stringify(v)); } catch (e) { /* لا شيء */ } }
@@ -443,6 +445,7 @@
     var modeBtn = el("button", "ai-mode"); modeBtn.type = "button";
     function showMode() { modeBtn.textContent = T("المصدر: ") + T(KMODE_LABEL[kmode()]); modeBtn.setAttribute("aria-label", T("مصدر المعرفة: ") + T(KMODE_LABEL[kmode()]) + T("، اضغط للتغيير")); }
     showMode();
+    modeBtn.hidden = !(isAdmin() || v14On);
     modeBtn.addEventListener("click", function () { toolsBtn.click(); });
     dock.appendChild(busyRow); dock.appendChild(ctxRow); dock.appendChild(form); dock.appendChild(modeBtn); dock.appendChild(note);
     main.appendChild(dock);
@@ -520,7 +523,7 @@
       convsLoaded = true;
       return fetch("api/assistant/conversations" + (q ? "?q=" + encodeURIComponent(q) : ""), { credentials: "same-origin" })
         .then(function (r) { return r.ok ? r.json() : { items: [] }; })
-        .then(function (j) { if (q === undefined || q === search.value.trim()) { if (!q) { convs = j.items || []; if (!hero.hidden) drawRecent(); } drawConvs(j.items || [], q); } })
+        .then(function (j) { if (j && j.v14 && !v14On) { v14On = true; modeBtn.hidden = false; } if (q === undefined || q === search.value.trim()) { if (!q) { convs = j.items || []; if (!hero.hidden) drawRecent(); } drawConvs(j.items || [], q); } })
         .catch(function () { convsLoaded = false; });
     }
     search.addEventListener("input", function () {
@@ -668,11 +671,11 @@
       menuItem("quiz", "اختبرني من المحاضرة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, lec);
       menuItem("cards", "بطاقات مراجعة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); }, lec);
       menuItem("sheet", "ورقة مذاكرة", lec ? "المصطلح والنطق والشرح وحيلة الحفظ" : "اختر محاضرة أولاً", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, lec);
-      menuHead("مصدر المعرفة");
+      if (isAdmin() || v14On) { menuHead("مصدر المعرفة");
       var km = kmode();
       [["source", "يجيب من المحاضرات المرفوعة فقط، ويقول إن لم يجد"], ["both", "ما في محاضراتك أولاً، ثم المعرفة الطبية في قسم منفصل"], ["medical", "المعرفة الطبية العامة، بلا بحث في المحاضرات"]].forEach(function (m) {
         menuItem(km === m[0] ? "check" : "book", KMODE_LABEL[m[0]], m[1], function () { setKmode(m[0]); showMode(); }).setAttribute("aria-checked", km === m[0] ? "true" : "false");
-      });
+      }); }
       menuHead("لغة الشرح");
       var ex = explainLang();
       menuItem(ex === "en" ? "check" : "chat", "English", "الشرح كله بالإنجليزية", function () { setExplain("en"); }).setAttribute("aria-checked", ex === "en" ? "true" : "false");
@@ -1295,7 +1298,7 @@
           method: "POST", credentials: "same-origin", signal: ctl ? ctl.signal : undefined,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: q, mode: mode, lang: lang(), explain: explainLang(), kmode: kmode(), stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
+            question: q, mode: mode, lang: lang(), explain: explainLang(), kmode: isAdmin() || v14On ? kmode() : undefined, stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
             courseName: file ? file.course : (noFile ? "" : opts.courseName),
             lectureTitle: file ? file.title : (noFile ? "" : opts.lectureTitle),
             pages: pages || [], context: (pages && pages.length) || noFile ? "" : opts.context,

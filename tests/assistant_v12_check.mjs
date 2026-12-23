@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14, neuronsFor, overCap, quotaGone, dailyCap } from "../functions/_lib/assistant.js";
+import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14, neuronsFor, overCap, quotaGone, dailyCap, isV14 } from "../functions/_lib/assistant.js";
 import { runProbe, CHECK, MED_SET, MED_TARGETS, gradeMcq, runMedTarget } from "../functions/_lib/assistant-eval.js";
 import { toolsFor } from "../functions/_lib/agent.js";
 
@@ -166,25 +166,50 @@ ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.fil
   ok(cooldownFor(c, t0) === t0 + 21600000, "مهلة طويلة يذكرها الخادم تُحترم");
 }
 
+// الطالب العادي (بلا ASSISTANT_V14): مساعد اليوم كما هو بالضبط، والجديد للمشرف وحده
+{
+  clearCool(); DB._db.exec("DELETE FROM ai_usage");
+  ok(isV14({}, { id: 5, role: "admin" }) && !isV14({}, { id: 5, role: "student" }) && isV14({ ASSISTANT_V14_USERS: "8,5" }, { id: 5, role: "student" }) && isV14({ ASSISTANT_V14: "1" }, { id: 5, role: "student" }) && !isV14({ ASSISTANT_V14: "0" }, { id: 5, role: "student" }), "المشرف وحده افتراضياً، وسطر واحد يفتحه لحسابات بعينها أو للجميع");
+  plan = [{ sse: ["The countercurrent…"] }]; sent = [];
+  let ev4 = await ask({ question: "What is the countercurrent multiplier?", kmode: "source" }, env, "student");
+  ok(sent.length === 1 && sys().endsWith(languageRule("en") + "\n" + FORMAT_V12) && !/Knowledge mode|Medical reasoning/.test(sys()), "الطالب: نفس تعليمات اليوم حرفياً، ووضع «محاضراتي فقط» المرسل يُتجاهل");
+  ok(!("kmode" in ev4.find((e) => e.done)) && !("kmode" in lastMeta()) && lastMeta().v === 12, "ولا شيء جديد في الرد أو في المحفوظ");
+  ok(DB._db.prepare("SELECT COUNT(*) AS c FROM ai_usage").get().c === 0, "ولا عدّاد ولا حدود على طلباته");
+  DB._db.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?, 'gemini', 'x', 450, 0, 0, 0, 0, 0)").run(new Date().toISOString().slice(0, 10));
+  plan = [{ sse: ["ok"] }]; sent = [];
+  await ask({ question: "What is renin?" }, env, "student");
+  ok(sent.length === 1 && /generativelanguage/.test(sent[0].url), "الحد اليومي لا يوقفه");
+  DB._db.exec("DELETE FROM ai_usage"); clearCool();
+  plan = [{ status: 429, body: "{}" }, { status: 429, body: "{}" }, { status: 429, body: "{}" }, { status: 429, body: "{}" }]; sent = [];
+  const envNoAI = { ...env, AI: undefined };
+  ev4 = await ask({ question: "What is renin?" }, envNoAI, "student");
+  ok(ev4.some((e) => e.error === "ai_failed"), "ورسالة الخطأ كما هي اليوم");
+  clearCool();
+  const lst = async (role) => (await (await handleAssistant(new Request("https://m.test/api/assistant/conversations"), env, { currentUser: async () => ({ id: 1, role }), now: () => t })).json());
+  const ls = await lst("student"), la = await lst("admin");
+  ok(ls.ok && !("v14" in ls) && la.v14 === true, "قائمة المحادثات تخبر الواجهة فقط لمن فُتح له");
+}
+
+const envV14 = { ...env, ASSISTANT_V14: "1" }; // الطلاب في الاختبارات أدناه مفتوح لهم المساعد الجديد
 // أوضاع المعرفة الثلاثة: يلتزم بها الخادم
 {
   clearCool();
   ok(kmodeOf("source") === "source" && kmodeOf("xyz") === "both" && kmodeOf(undefined) === "both", "الوضع الافتراضي: محاضراتي + المعرفة الطبية");
   plan = [{ sse: ["should not be called"] }]; sent = [];
-  let ev2 = await ask({ question: "What is the countercurrent multiplier?", kmode: "source" }, env, "student");
+  let ev2 = await ask({ question: "What is the countercurrent multiplier?", kmode: "source" }, envV14, "student");
   ok(sent.length === 0 && /isn't in your available Medixa sources/.test(ev2.filter((e) => e.d).map((e) => e.d).join("")) && ev2.find((e) => e.done).kmode === "source", "«محاضراتي فقط» بلا مصدر ← لا نموذج ولا جواب من الذاكرة");
   ok(lastMeta().kmode === "source" && lastMeta().via === "none", "ويُحفظ الوضع مع الجواب");
   plan = [{ sse: ["لم أجد"] }]; sent = [];
-  ev2 = await ask({ question: "اشرح الكلية", kmode: "source", explain: "ar" }, env, "student");
+  ev2 = await ask({ question: "اشرح الكلية", kmode: "source", explain: "ar" }, envV14, "student");
   ok(sent.length === 0 && /غير موجود|لم أجد هذا في مصادر ميدكسا/.test(ev2.filter((e) => e.d).map((e) => e.d).join("")), "وبالعربية لمن اختار العربية");
   plan = [{ sse: ["hi"] }]; sent = [];
-  await ask({ question: "هلو", kmode: "source" }, env, "student");
+  await ask({ question: "هلو", kmode: "source" }, envV14, "student");
   ok(sent.length === 1, "التحية في «محاضراتي فقط» يرد عليها النموذج");
   plan = [{ sse: ["The countercurrent…"] }]; sent = [];
-  await ask({ question: "What is the countercurrent multiplier?", kmode: "medical" }, env, "student");
+  await ask({ question: "What is the countercurrent multiplier?", kmode: "medical" }, envV14, "student");
   ok(/Knowledge mode: general medical knowledge/.test(sys()) && !/Lecture excerpts:/.test(sys()) && /Medical reasoning:/.test(sys()), "«المعرفة الطبية»: بلا مقاطع، مع قواعد الاستدلال الطبي");
   plan = [{ sse: ["ok"] }]; sent = [];
-  await ask({ question: "What is the countercurrent multiplier?" }, env, "student");
+  await ask({ question: "What is the countercurrent multiplier?" }, envV14, "student");
   ok(/Knowledge mode: Medixa sources \+ medical knowledge/.test(sys()) && /From your Medixa lectures/.test(sys()) && /General medical knowledge/.test(sys()), "الافتراضي: قسمان منفصلان");
   ok(/من محاضراتك في ميدكسا/.test(kmodeRule("both", "ar")) && /غير موجود في مصادر ميدكسا/.test(kmodeRule("source", "ar")), "عناوين الأقسام بالعربية لمن اختارها");
   ok(!toolsFor("source").some((t) => t.function.name === "search_web") && toolsFor("both").some((t) => t.function.name === "search_web"), "«محاضراتي فقط»: لا ويكيبيديا في أدوات الوكيل");
@@ -195,20 +220,20 @@ ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.fil
   clearCool();
   DB._db.exec("DELETE FROM ai_usage");
   plan = [{ sse: ["one"] }]; sent = [];
-  await ask({ question: "What is renin?" }, env, "student");
+  await ask({ question: "What is renin?" }, envV14, "student");
   const u = DB._db.prepare("SELECT provider, model, requests, errors, tokens_in, tokens_out FROM ai_usage").all();
   ok(u.length === 1 && u[0].provider === "gemini" && u[0].requests === 1 && u[0].errors === 0 && u[0].tokens_in > 100 && u[0].tokens_out >= 1, "كل طلب يُسجّل: المزوّد والنموذج والكلمات التقديرية");
   ok(Math.round(neuronsFor("@cf/openai/gpt-oss-120b", 3000, 800)) === 150 && dailyCap({}, "workers").neurons === 7000 && dailyCap({ GEMINI_DAILY_CAP: "5" }, "gemini").requests === 5, "حساب neurons لـ Workers AI والحدود قابلة للتغيير");
   DB._db.prepare("UPDATE ai_usage SET requests = 450").run();
   plan = [{ sse: ["should not be used"] }]; sent = [];
-  let ev3 = await ask({ question: "What is renin?" }, env, "student");
+  let ev3 = await ask({ question: "What is renin?" }, envV14, "student");
   ok(!sent.some((x) => /generativelanguage/.test(x.url)) && ev3.find((e) => e.done) && lastMeta().via === "workers", "Gemini بلغ حده اليومي ← يُتخطّى مباشرة إلى Workers");
   ok(overCap(env, "gemini", new Map([["gemini", { requests: 450 }]])) && !overCap(env, "gemini", new Map([["gemini", { requests: 10 }]])), "الحد اليومي يُحترم");
   ok(quotaGone([{ why: "skipped: daily cap 450/450 requests" }, { status: 429, why: "HTTP 429 quota" }]) && !quotaGone([{ why: "no first byte in 30s" }]), "كل المزوّدين انتهت حصتهم ← رسالة «انتهت الحصة المجانية»");
-  const r = await handleAssistant(new Request("https://m.test/api/assistant/nodes"), env, { currentUser: async () => ({ id: 1, role: "admin" }), now: () => Date.now() });
+  const r = await handleAssistant(new Request("https://m.test/api/assistant/nodes"), envV14, { currentUser: async () => ({ id: 1, role: "admin" }), now: () => Date.now() });
   const nj = await r.json();
   ok(nj.ok && nj.nodes.some((n) => n.provider === "gemini") && nj.usage.some((x) => x.provider === "gemini" && x.avg_ms != null), "المشرف يرى كل عقدة: الطلبات والأخطاء ومتوسط الزمن والحد");
-  const rs = await handleAssistant(new Request("https://m.test/api/assistant/nodes"), env, { currentUser: async () => ({ id: 2, role: "student" }), now: () => t });
+  const rs = await handleAssistant(new Request("https://m.test/api/assistant/nodes"), envV14, { currentUser: async () => ({ id: 2, role: "student" }), now: () => t });
   ok(rs.status === 403, "والطالب لا يراها");
   DB._db.exec("DELETE FROM ai_usage");
 }
