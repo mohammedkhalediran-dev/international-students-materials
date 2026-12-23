@@ -96,7 +96,7 @@
     if (t !== 'select') hintOff();
     if (t === 'select') { selectHint(); checkNoText(); if (M.reader) M.reader.pages.forEach(p => { if (p.near && p.hasText) loadModel(p.id); }); }
   });
-let hintT = 0;
+  let hintT = 0;
   const hintOff = () => { const el = $('studio-banner'); if (el && el.dataset.hint) { el.classList.remove('open'); delete el.dataset.hint; } };
   function selectHint() { try { if (localStorage.getItem('medixa.studio.selhint')) return; localStorage.setItem('medixa.studio.selhint', '1'); } catch { return; } M.banner('اضغط على كلمة لتحديدها، ثم اسحب الدائرتين الزرقاوين لتوسيع التحديد. بالقلم: اضغط واسحب فوق النص. بالإصبع: اضغط مطولاً ثم اسحب.', [['حسناً', () => {}]]);  const el = $('studio-banner'); if (el) el.dataset.hint = '1'; clearTimeout(hintT); hintT = setTimeout(hintOff, 9000); }
   function checkNoText() {
@@ -433,6 +433,7 @@ let hintT = 0;
   }
   const showSel = () => { const a = selectionAnchor(); if (a) show(a); };
   function show(a) {
+    hintOff();
     const b = ensureBar(), same = !b.hidden && b.classList.contains('is-in') && cur && cur.kind === a.kind && a.kind === 'text';
     cur = a; menuClose(true); moreClose(true);
     if (!same) {
@@ -828,7 +829,8 @@ let hintT = 0;
     const x = el('button', 'st-ta-x'); x.type = 'button'; x.innerHTML = svg(ICON.x); x.setAttribute('aria-label', 'إغلاق'); x.title = 'إغلاق'; x.onclick = () => hlClose();
     head.append(h, x);
     const sw = el('div', 'st-hp-colors'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'لون التظليل');
-    for (const [c, n] of HL) { const b = el('button', 'st-hp-sw'); b.type = 'button'; b.dataset.color = c; b.style.setProperty('--c', c); b.setAttribute('aria-label', 'لون ' + n); b.title = n; b.onclick = () => { editHl(hpId, { color: c }); }; sw.append(b); }
+    const pal = ((M.palettes && M.palettes.marker) || HL).slice(); if (s.color && !pal.some(x => x[0] === s.color)) pal.push([s.color, 'الحالي']);
+    for (const [c, n] of pal) { const b = el('button', 'st-hp-sw'); b.type = 'button'; b.dataset.color = c; b.style.setProperty('--c', c); b.setAttribute('aria-label', 'لون ' + n); b.title = n; b.onclick = () => { editHl(hpId, { color: c }); }; sw.append(b); }
     const lab = el('label', 'st-hp-op'), range = el('input'), outv = el('output', 'st-hp-opv');
     lab.append(el('span', '', 'شدة التظليل')); range.type = 'range'; range.id = 'st-hp-op'; range.min = '0.1'; range.max = '0.9'; range.step = '0.05'; outv.id = 'st-hp-opv'; outv.setAttribute('for', 'st-hp-op');
     range.oninput = () => {   /* live preview while dragging; the release is one undo step */
