@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER } from "../functions/_lib/assistant.js";
+import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints } from "../functions/_lib/assistant.js";
 import { runProbe, CHECK } from "../functions/_lib/assistant-eval.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -149,6 +149,17 @@ ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.red
   plan = [{ sse: ["more"] }]; sent = [];
   await ask({ question: "كمل", history: [{ role: "user", content: "Explain the kidney in depth" }, { role: "assistant", content: long }] }, env);
   ok(sent[0].body.messages.some((m) => m.role === "assistant" && m.content === long), "«كمل» يرى الجواب السابق كله");
+}
+
+// حصة Flash اليومية: نص الخطأ الكامل يقرّر مدة الانتظار، لا أول 300 حرف منه
+{
+  const t0 = Date.UTC(2026, 11, 22, 23, 50);
+  const a = { status: 429 }; quotaHints(a, "[{ \"error\": { \"code\": 429, \"message\": \"You exceeded your current quota ... limit: 20 ...\", \"details\": [{ \"quotaId\": \"GenerateRequestsPerDayPerProjectPerModel-FreeTier\" }] } }]");
+  ok(a.daily === true && cooldownFor(a, t0) === Date.UTC(2026, 11, 23, 8), "الحصة اليومية ← انتظار حتى 08:00 UTC");
+  const b = { status: 429 }; quotaHints(b, "Please retry in 34.5s.");
+  ok(cooldownFor(b, t0) === t0 + 2 * 60000, "حد الدقيقة ← دقيقتان");
+  const c = { status: 429 }; quotaHints(c, '{"retryDelay": "21600s"}');
+  ok(cooldownFor(c, t0) === t0 + 21600000, "مهلة طويلة يذكرها الخادم تُحترم");
 }
 
 console.log("assistant v12 check: " + n + " ok");
