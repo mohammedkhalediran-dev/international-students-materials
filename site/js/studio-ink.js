@@ -38,7 +38,7 @@
     text: { color: '#18334b', width: 3, size: 18, bold: false, italic: false },
     eraser: { mode: 'stroke', size: 12, target: 'all', keepShapes: false, autoSize: true, autoBack: false }
   };
-  const DEF_INPUT = { fingerDraw: true, stylusOnly: false, palm: true, palmSens: 'medium', twoFinger: true, autoStylus: true, shapeSnap: true, scribble: false, fingerMode: 'auto' };
+  const DEF_INPUT = { fingerDraw: true, stylusOnly: false, palm: true, palmSens: 'medium', twoFinger: true, autoStylus: true, shapeSnap: true, scribble: false, tapUndo: true, fingerMode: 'auto' };
   const num = (v, a, b, d) => (typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b ? v : d);
   function cleanStyle(g, v) {
     const d = DEF_STYLES[g], o = Object.assign({}, d);
@@ -199,32 +199,16 @@
     for (let i = 1; i < pts.length - 1; i++) { const a = P(i), b = P(i + 1); ctx.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); }
     const l = P(pts.length - 1); ctx.lineTo(l[0], l[1]);
   }
-  /* Chaikin corner cutting over [x, y, width] so curves stay round between samples (render only; stored points untouched). */
-  function chaikin(t) {
-    if (t.length < 3) return t;
-    const out = [t[0]];
-    for (let i = 0; i < t.length - 1; i++) { const a = t[i], b = t[i + 1]; out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25, a[2] * 0.75 + b[2] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75, a[2] * 0.25 + b[2] * 0.75]); }
-    out.push(t[t.length - 1]); return out;
-  }
-  /* A variable-width stroke as the union of round "beads" and the quads joining them, all wound the same way, so one
-     nonzero fill paints it seamlessly (no holes where a stroke crosses itself, no darker overlaps). */
-  function ribbon(pts, widths) {
-    const polys = [];
-    const circle = (x, y, r) => { const n = r > 6 ? 16 : 10, c = []; for (let k = 0; k < n; k++) { const a = -k / n * 2 * Math.PI; c.push([x + r * Math.cos(a), y + r * Math.sin(a)]); } return c; };
-    for (let i = 0; i < pts.length; i++) polys.push(circle(pts[i][0], pts[i][1], Math.max(0.15, widths[i] / 2)));
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l < 1e-6) continue;
-      const nx = -dy / l, ny = dx / l, ra = widths[i - 1] / 2, rb = widths[i] / 2;
-      polys.push([[a[0] + nx * ra, a[1] + ny * ra], [a[0] - nx * ra, a[1] - ny * ra], [b[0] - nx * rb, b[1] - ny * rb], [b[0] + nx * rb, b[1] + ny * rb]]);
-    }
-    for (const p of polys) { let area = 0; for (let k = 0; k < p.length; k++) { const q = p[k], r = p[(k + 1) % p.length]; area += q[0] * r[1] - r[0] * q[1]; } if (area > 0) p.reverse(); }   /* same orientation everywhere */
-    return polys;
-  }
-  function penGeometry(s, w, h) {
-    const px = s.points.map(p => [p[0] * w, p[1] * h]), widths = C.penWidths(s, w, h);
-    let tri = px.map((p, i) => [p[0], p[1], widths[i]]);
-    if (tri.length > 2 && tri.length < 3000) tri = chaikin(tri);
-    return ribbon(tri.map(t => [t[0], t[1]]), tri.map(t => t[2]));
+  /* A pen stroke as one filled path. Kept per stroke while its page size stays the same: undo, erasing and scrolling back
+     redraw a page full of notes without working every curve out again. */
+  const penPaths = new WeakMap();
+  const penCurve = (s, w, h) => { const wd = C.penWidths(s, w, h); return C.inkCurve(s.points.map((p, i) => [p[0] * w, p[1] * h, wd[i]]), 0.12); };
+  const penAlpha = s => (C.penStyle(s.pen).alpha || 1) * (s.op || 1) * (s.pen === 'pencil' && s.sh > 0 ? 1 - 0.5 * s.sh : 1);
+  function penPath(s, w, h) {
+    const n = s.points.length, l = s.points[n - 1], key = [w, h, n, s.rev, s.width, s.pen, s.sh, s.points[0][0], s.points[0][1], l[0], l[1]].join();
+    const c = penPaths.get(s.points) || [], hit = c.find(x => x.key === key); if (hit) return hit.path;
+    const path = new Path2D(); C.inkOutline(path, penCurve(s, w, h));
+    penPaths.set(s.points, [{ key, path }].concat(c.slice(0, 1))); return path;   /* two: the page and its sharp layer when zoomed in */
   }
   /* Pencil: a grain tile (fixed seed, so the texture never "boils" between frames) used as the fill pattern. */
   const grainTiles = new Map();
@@ -238,7 +222,6 @@
     }
     return ctx.createPattern(tile, 'repeat') || color;
   }
-  function fillPolys(ctx, polys) { ctx.beginPath(); for (const p of polys) { ctx.moveTo(p[0][0], p[0][1]); for (let k = 1; k < p.length; k++) ctx.lineTo(p[k][0], p[k][1]); ctx.closePath(); } ctx.fill('nonzero'); }
   function arrowSegs(s, w, h) {
     const a = s.points[0], b = s.points[s.points.length - 1], k = h / w, size = Math.max(0.012, (s.width || 3) * 0.0048);
     const segs = [[a, b]].concat(C.arrowHead(a, b, size, k)); if (s.head === 'both') segs.push(...C.arrowHead(b, a, size, k));
@@ -291,14 +274,19 @@
       if (!document.body.classList.contains('medixa-dark') && (!S.styles.highlight || S.styles.highlight.blend !== 'normal')) ctx.globalCompositeOperation = 'multiply';
       if (s.tip === 'flat') { ctx.lineCap = 'butt'; ctx.lineJoin = 'bevel'; }
       ctx.globalAlpha = s.op || 0.3; ctx.lineWidth = C.widthAt(s.width || 3, 1, 'highlight') * w / 800; drawPath(ctx, s.points, w, h); ctx.stroke();
+    } else if (s.poly) {                                              /* a snapped triangle / polygon: straight sides, round corners */
+      ctx.globalAlpha = s.op || 1; ctx.lineWidth = base; applyDash(s.dash); ctx.beginPath();
+      s.points.forEach((p, i) => i ? ctx.lineTo(p[0] * w, p[1] * h) : ctx.moveTo(p[0] * w, p[1] * h));
+      const a = s.points[0], b = s.points[s.points.length - 1]; if (s.points.length > 2 && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) ctx.closePath();
+      ctx.stroke();
     } else if (s.dash && s.dash !== 'solid') {
       const st = s.pen ? C.penStyle(s.pen) : { alpha: 1 };
       ctx.globalAlpha = (st.alpha || 1) * (s.op || 1); ctx.lineWidth = base; applyDash(s.dash);
       drawPath(ctx, s.points, w, h); ctx.stroke();
     } else if (s.pen) {
       /* Pen presets: a filled variable-width ribbon (pressure / speed / nib / taper from studio-core). */
-      const st = C.penStyle(s.pen); ctx.globalAlpha = (st.alpha || 1) * (s.op || 1);
-      ctx.fillStyle = s.pen === 'pencil' ? grain(ctx, col) : col; fillPolys(ctx, penGeometry(s, w, h));
+      ctx.globalAlpha = penAlpha(s);
+      ctx.fillStyle = s.pen === 'pencil' ? grain(ctx, col) : col; ctx.fill(penPath(s, w, h), 'nonzero');
     } else if (s.pr && s.pr.length === s.points.length && s.points.length > 1) {
       /* Legacy pressure pen: per-segment width, opaque so overlaps are invisible. */
       ctx.globalAlpha = s.op || 1;
@@ -440,7 +428,7 @@
       pg.ink.width = W; pg.ink.height = H; pg.dirty = true;
       if (pg.hd) { pg.hd.canvas.width = 0; pg.hd.canvas.remove(); pg.hd = null; }   /* its CSS-px geometry is stale; the reader rebuilds it */
     }
-    if (pg.over.width !== W || pg.over.height !== H) { pg.over.width = W; pg.over.height = H; pg.needsPaint = true; }
+    if (pg.over.width !== W || pg.over.height !== H) { pg.over.width = W; pg.over.height = H; pg.shown = null; pg.needsPaint = true; }
     pg.pw = W / kx; pg.ph = H / ky;                                /* page area in canvas px */
   }
   function drawPageItems(ctx, n, pw, ph) {
@@ -498,6 +486,47 @@
     if (c.previousElementSibling !== pg.ink) pg.ink.after(c);
     pg.hd = { canvas: c, x0, y0, w, h, d }; pg.dirty = true; paint(pg);
   }
+  /* What is on the screen while writing = the settled line + what is still missing up to the pen + a few ms of where it is
+     going, so the ink stays at the tip. Never stored. */
+  function liveInk(pg) {
+    const L = pg.live, a = pg.active; if (!a || !a.model || !a.raw || L.tool !== 'pen' || L.poly) return L;
+    const add = a.model.tail(a.raw); if (a.ahead) add.push(...a.ahead);
+    const o = Object.assign({}, L, { points: L.points.concat(add) }); if (L.pr) { const l = L.pr[L.pr.length - 1]; o.pr = L.pr.concat(add.map(() => l)); }
+    return o;
+  }
+  /* the browser's own prediction when it has one, else 8 ms along the last direction; only for a hand moving fast enough and
+     straight enough that a wrong guess would not show */
+  function lookAhead(pg, a, e, vx, vy) {
+    const v = Math.hypot(vx, vy); if (v < 0.25) return null;
+    const pr = e.getPredictedEvents ? e.getPredictedEvents() : []; let q = null;
+    if (pr.length) { const p = pr.find(x => x.timeStamp - e.timeStamp >= 8) || pr[pr.length - 1]; q = [p.clientX - e.clientX, p.clientY - e.clientY]; }
+    else { const o = a.v || [0, 0], ov = Math.hypot(o[0], o[1]); if (!ov || (o[0] * vx + o[1] * vy) / (ov * v) < 0.9) return null; q = [vx * 8, vy * 8]; }
+    const len = Math.hypot(q[0], q[1]), cap = 14; if (!(len > 0.5)) return null; const f = Math.min(1, cap / len);
+    return [[a.raw[0] + q[0] * f / pg.cssW, a.raw[1] + q[1] * f / pg.cssH]];
+  }
+  /* The line being written: only the part that changed since the last frame is cleared and drawn, so a stroke of thousands of
+     points costs the same as a short one. The changed part is found by comparing the two outlines point by point, which stays
+     right whatever moved (the tail, the taper, the hand's pressure). Whole pixels: no seams. */
+  function drawLive(ctx, pg) {
+    const L = liveInk(pg); if (L.tool !== 'pen' || !L.pen || L.poly || (L.dash && L.dash !== 'solid')) return false;
+    const tri = penCurve(L, pg.pw, pg.ph), ox = pg.pw * pg.ext.l, oy = pg.ph * pg.ext.t, W = pg.over.width, H = pg.over.height, key = [W, H, ox, oy, penAlpha(L), L.color, L.id].join(), old = pg.shown && pg.shown.key === key ? pg.shown.tri : null;
+    let i = 0; if (old) { const m = Math.min(old.length, tri.length); while (i < m && Math.abs(old[i][0] - tri[i][0]) < 0.02 && Math.abs(old[i][1] - tri[i][1]) < 0.02 && Math.abs(old[i][2] - tri[i][2]) < 0.02) i++; }
+    pg.shown = { key, tri };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    if (old) {
+      if (i === old.length && i === tri.length) return true;
+      for (const t of [old, tri]) for (let j = Math.max(0, i - 2); j < t.length; j++) { const r = t[j][2] / 2 + 2; x0 = Math.min(x0, t[j][0] - r); x1 = Math.max(x1, t[j][0] + r); y0 = Math.min(y0, t[j][1] - r); y1 = Math.max(y1, t[j][1] + r); }
+      x0 = Math.floor(x0 + ox); y0 = Math.floor(y0 + oy); x1 = Math.ceil(x1 + ox); y1 = Math.ceil(y1 + oy);
+    } else { x0 = y0 = 0; x1 = W; y1 = H; }
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip(); ctx.clearRect(x0, y0, x1 - x0, y1 - y0); ctx.translate(ox, oy);
+    const path = new Path2D(); let from = -1;
+    const near = j => { const a = tri[j], b = tri[Math.min(tri.length - 1, j + 1)], r = Math.max(a[2], b[2]) / 2 + 1; return Math.max(a[0], b[0]) + r >= x0 - ox && Math.min(a[0], b[0]) - r <= x1 - ox && Math.max(a[1], b[1]) + r >= y0 - oy && Math.min(a[1], b[1]) - r <= y1 - oy; };
+    for (let j = 0; j <= tri.length; j++) {
+      if (j < tri.length && near(j)) { if (from < 0) from = j; continue; }
+      if (from >= 0) { C.inkOutline(path, tri.slice(Math.max(0, from - 2), j + 3)); from = -1; }
+    }
+    const col = L.color || '#e43d56'; ctx.globalAlpha = penAlpha(L); ctx.fillStyle = L.pen === 'pencil' ? grain(ctx, col) : col; ctx.fill(path, 'nonzero'); ctx.restore(); return true;
+  }
   function frame() {
     S.raf = 0;
     for (const pg of S.pages.values()) {
@@ -505,12 +534,15 @@
       if (pg.dirty) renderInk(pg);
       if (!pg.needsPaint) continue;
       pg.needsPaint = false;
-      const ctx = pg.over.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, pg.over.width, pg.over.height);
-      if (pg.live) { ctx.save(); ctx.translate(pg.pw * pg.ext.l, pg.ph * pg.ext.t); drawStroke(ctx, pg.live, pg.pw, pg.ph); ctx.restore(); }
+      const ctx = pg.over.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const other = { pg, busy: false }; if (pg.live) emit('overlay-busy', other);   /* a laser trail or a selection on the same layer: draw everything */
+      if (pg.live && !other.busy && drawLive(ctx, pg)) continue;
+      pg.shown = null; ctx.clearRect(0, 0, pg.over.width, pg.over.height);
+      if (pg.live) { ctx.save(); ctx.translate(pg.pw * pg.ext.l, pg.ph * pg.ext.t); drawStroke(ctx, liveInk(pg), pg.pw, pg.ph); ctx.restore(); }
       if (pg.active && pg.active.tool === 'eraser') {
         if (pg.active.lasso && pg.active.lasso.length > 1) drawEraserLasso(ctx, pg, pg.active.lasso);
         else if (pg.active.last) drawCursor(ctx, pg, pg.active.last, pg.active.dynR);
-      } else if (G.hover && G.hover.pg === pg) drawCursor(ctx, pg, G.hover.p, G.hover.r);
+      } else if (G.hover && G.hover.pg === pg) { if (G.hover.dot) drawDot(ctx, pg, G.hover.p); else drawCursor(ctx, pg, G.hover.p, G.hover.r); }
       emit('overlay', { pg, ctx });
     }
   }
@@ -645,7 +677,7 @@
     const pm = penMode();
     if (S.input.palm && (G.penDown != null || t - G.lastPenUp < P.window || Math.max(e.width || 0, e.height || 0) > P.size * (pm ? 1.4 : 1))) { rec.role = 'rejected'; if (pg) e.preventDefault(); return; }
     e.preventDefault();
-    if (G.nav) { rec.role = 'ignored'; return; }                   /* a third finger during a pinch changes nothing */
+    if (G.nav) { rec.role = 'ignored'; if (t - G.nav.t0 < 160) G.nav.n++; else G.nav.n = 9; return; }                   /* a third finger during a pinch changes nothing */
     const live = [...G.ptrs.values()].filter(r => r.type === 'touch' && r.role !== 'rejected' && r.role !== 'ignored');
     if (live.length >= 2) { if (S.input.twoFinger) startNav(live.slice(-2)); else rec.role = 'ignored'; return; }
     if (G.native) { rec.role = 'native'; rec.buf = null; return; }   /* the browser scrolls; it sends pointercancel when it starts */
@@ -665,6 +697,7 @@
   function onMove(e) {
     const rec = G.ptrs.get(e.pointerId);
     if (!rec) { hover(e); return; }
+    if (G.tap && Math.hypot(e.clientX - rec.x0, e.clientY - rec.y0) > 10) G.tap = null;
     if (rec.role === 'rejected' || rec.role === 'ignored') return;
     if (rec.role === 'pending') {
       rec.buf.push(e);
@@ -688,7 +721,7 @@
       endTool(rec, keep ? 'commit' : 'discard', e);
     } else if (rec.role === 'pan') { dragEnd(); if (!cancel) panEnd(rec); }
     else if (rec.role === 'nav') navUp(rec);
-    if (!G.ptrs.size) setG('idle');
+    if (!G.ptrs.size) { setG('idle'); tapHistory(); }
   }
 
   /* ----- tools on a page ----- */
@@ -713,8 +746,7 @@
         L.pen = st.pen; L.wr = st.wr.slice();
         if (st.op && st.op < 1) L.op = st.op;
         if (st.dash && st.dash !== 'solid') L.dash = st.dash;
-        if (e.pointerType === 'pen') L.pr = [C.clamp01(e.pressure)];
-        a.filter = st.smooth > 0 && C.InkFilter ? new C.InkFilter(st.smooth, k) : null;
+        startInk(pg, a, L, st, p, e);
       }
       if (tool === 'highlight') {
         L.op = st.op;
@@ -728,6 +760,32 @@
       pg.live = L; paint(pg); return true;
     }
     pg.active = null; return false;
+  }
+  /* a pen stroke from the first touch to the last: also used by the zoom writing strip, with its own page scale */
+  function startInk(pg, a, L, st, p, e) {
+    const t = e.timeStamp || now(); a.thinBy = C.penStyle(st.pen).thin || 0; a.sh = 0; a.shN = 0; a.raw = p; a.rt = t;
+    if (e.pointerType === 'pen') L.pr = [a.p = C.clamp01(e.pressure)]; else if (a.thinBy) L.pr = [a.p = 0.5];
+    a.model = new C.InkModeler(st.smooth || 0, pg.cssH / pg.cssW, pg.cssW); a.model.push(p, t); shade(a, L, e);
+  }
+  function endInk(pg, a, L) {
+    const end = a.model.finish(a.raw); addInk(pg, a, L, end, a.p); const l = L.points[L.points.length - 1], z = end[end.length - 1];
+    if (Math.hypot((z[0] - l[0]) * pg.cssW, (z[1] - l[1]) * pg.cssH) > 0.4) { L.points.push([bx(pg, z[0]), by(pg, z[1])]); if (L.pr) L.pr.push(a.p); }
+  }
+  const tidyInk = L => { L.points = L.points.map(q => [tidy(q[0]), tidy(q[1])]); if (L.pr) L.pr = L.pr.map(x => Math.round(x * 1000) / 1000); };   /* 1/100 px is enough: half the storage */
+  /* the pencil laid on its side: decided over the first moments, then kept, so the line does not pulse */
+  function shade(a, L, e) { if (L.pen !== 'pencil' || e.pointerType !== 'pen' || a.shN >= 14) return; a.shN++; a.sh += (C.tiltShade(e) - a.sh) / a.shN; if (a.sh > 0.05) L.sh = Math.round(a.sh * 100) / 100; else delete L.sh; }
+  function modelMove(pg, a, L, ev, p) {
+    const t = ev.timeStamp || now(), dt = Math.max(1, t - a.rt), dx = (p[0] - a.raw[0]) * pg.cssW, dy = (p[1] - a.raw[1]) * pg.cssH;
+    if (dx || dy) a.v = a.vNow; a.vNow = [dx / dt, dy / dt];
+    let to = a.p; if (L.pr) to = ev.pointerType === 'pen' ? C.clamp01(ev.pressure) : C.speedPressure(Math.hypot(dx, dy) / dt, a.thinBy);
+    const p0 = a.p; if (L.pr) a.p += (to - a.p) * (1 - Math.exp(-dt / (ev.pointerType === 'pen' ? 14 : 45)));   /* a sensor's jumps are not the hand's */
+    shade(a, L, ev); a.raw = p; a.rt = t; addInk(pg, a, L, a.model.push(p, t), p0);
+  }
+  function addInk(pg, a, L, pts, p0) {
+    pts.forEach((q, i) => {
+      const last = L.points[L.points.length - 1]; if (Math.hypot((q[0] - last[0]) * pg.cssW, (q[1] - last[1]) * pg.cssH) < 0.6) return;   /* thin redundant samples */
+      L.points.push([bx(pg, q[0]), by(pg, q[1])]); if (L.pr) L.pr.push(p0 + (a.p - p0) * (i + 1) / pts.length);
+    });
   }
   function moveTool(rec, e) {
     const pg = rec.pg, a = pg && pg.active; if (!a || a.id !== e.pointerId) return;
@@ -759,13 +817,16 @@
       const L = pg.live;
       if (!L) continue;
       if (a.tool === 'highlight' && a.onText !== false && textBand(pg, a, p)) { a.last = p; continue; }
+      if (a.snapped) { dragShape(pg, a, L, p); continue; }
       if (C.SHAPES.includes(L.tool)) { L.points = [L.points[0], snapEnd(L.points[0], p, L.tool, pg)]; continue; }
       if (a.straight) { const s2 = C.straighten([L.points[0], p], { horizontal: a.hsnap, k: aspect(pg.n) }); L.points = s2; continue; }
+      if (a.model) { modelMove(pg, a, L, ev, p); continue; }
       const q = a.filter ? a.filter.push(p, ev.timeStamp || now()) : p;
       const last = L.points[L.points.length - 1];
       if (Math.hypot((q[0] - last[0]) * pg.cssW, (q[1] - last[1]) * pg.cssH) < 0.6) continue;   /* thin redundant samples */
       L.points.push(q); if (L.pr) L.pr.push(C.clamp01(ev.pressure)); a.raw = p;
     }
+    if (a.model && a.vNow && pg.live) a.ahead = lookAhead(pg, a, e, a.vNow[0], a.vNow[1]);
     /* hold still (pen / highlighter) -> perfect shape / straight marker line */
     if (pg.live && !a.straight && !a.snapped && (a.tool === 'pen' || a.tool === 'highlight')) {
       if (Math.hypot(e.clientX - a.anchor[0], e.clientY - a.anchor[1]) > 3) { a.anchor = [e.clientX, e.clientY]; clearTimeout(a.holdT); if (rec.len > 24) a.holdT = setTimeout(() => onHold(pg, a), HOLD_MS); }
@@ -788,6 +849,14 @@
     const st = S.styles.highlight, xs = b.rects.flatMap(r => [r[0], r[2]]), ys = b.rects.flatMap(r => [r[1], r[3]]);
     return { id: a.hlId || (a.hlId = C.newId()), v: 2, rev: 1, page: pg.n, tool: 'texthl', color: st.color, width: 3, op: st.op, points: [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], rects: b.rects, quote: b.quote };
   }
+  /* still held after the snap: a line or an arrow follows the pen, a closed shape grows and shrinks around its middle. The
+     first few px do nothing, so a trembling hand does not spoil the shape. */
+  function dragShape(pg, a, L, p) {
+    const r = a.ref, k = aspect(pg.n); if (!r.on && Math.hypot((p[0] - r.p[0]) * pg.cssW, (p[1] - r.p[1]) * pg.cssH) < 8) return; r.on = true;
+    if (L.tool === 'line' || L.tool === 'arrow') { L.points = [r.pts[0], snapEnd(r.pts[0], p, L.tool, pg)]; return; }
+    const d = q => Math.hypot(q[0] - r.c[0], (q[1] - r.c[1]) * k), f = C.clamp(d(p) / Math.max(0.004, d(r.p)), 0.2, 6);
+    L.points = r.pts.map(q => [bx(pg, r.c[0] + (q[0] - r.c[0]) * f), by(pg, r.c[1] + (q[1] - r.c[1]) * f)]);
+  }
   function onHold(pg, a) {
     const L = pg.live; if (!L || pg.active !== a || a.onText) return;
     const k = aspect(pg.n);
@@ -796,13 +865,18 @@
       if (S.styles.highlight.straight) { a.straight = true; a.hsnap = S.styles.highlight.hsnap; L.points = C.straighten(L.points, { horizontal: a.hsnap, k }); paint(pg); emit('snap', 'line'); return; }
     }
     if (a.tool === 'pen' && S.input.shapeSnap && C.recognizeShape) {
-      const r = C.recognizeShape(L.points, k); if (!r) return;
-      a.snapped = r.tool; L.tool = r.tool;
+      const r = C.recognizeShape(a.model && a.raw ? L.points.concat(a.model.tail(a.raw)) : L.points, k); if (!r) return;
+      a.snapped = r.poly ? 'poly' : r.tool; L.tool = r.tool; a.ahead = null;
+      if (r.poly) {
+        L.points = r.points; L.poly = true; L.pen = 'technical'; delete L.pr; delete L.sh; const xs = r.points.map(q => q[0]), ys = r.points.map(q => q[1]);
+        a.ref = { p: a.raw || a.last, pts: r.points, c: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2] }; paint(pg); emit('snap', 'poly'); return;
+      }
       if (r.tool === 'line') L.points = C.straighten(r.points, { horizontal: true, k });
       else L.points = r.points;
-      delete L.pr; delete L.pen; delete L.wr; paint(pg); emit('snap', r.tool);
+      delete L.pr; delete L.pen; delete L.wr; delete L.sh; a.ref = { p: a.raw || a.last, pts: L.points, c: [(L.points[0][0] + L.points[1][0]) / 2, (L.points[0][1] + L.points[1][1]) / 2] }; paint(pg); emit('snap', r.tool);
     }
   }
+  const tidy = x => Math.round(x * 1e5) / 1e5;
   function endTool(rec, how, e) {
     const pg = rec.pg, a = pg && pg.active; if (!a || a.id !== rec.id) return;
     clearTimeout(a.holdT);
@@ -824,7 +898,9 @@
       const b = X.band(pg.n, a.start, a.start); if (b) { a.onText = true; L = textHl(pg, a, b); }
     }
     if (cancelled) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }      /* an accidental / rejected contact leaves nothing */
-    if (a.raw && !C.SHAPES.includes(L.tool) && !a.straight && !a.onText) {                         /* the filter trails slightly: end exactly where the pen lifted */
+    if (a.model && !a.snapped) {
+      endInk(pg, a, L);
+    } else if (a.raw && !a.snapped && !C.SHAPES.includes(L.tool) && !a.straight && !a.onText) {                         /* the filter trails slightly: end exactly where the pen lifted */
       const last = L.points[L.points.length - 1];
       if (Math.hypot((a.raw[0] - last[0]) * pg.cssW, (a.raw[1] - last[1]) * pg.cssH) > 0.3) { L.points.push(a.raw); if (L.pr) L.pr.push(L.pr[L.pr.length - 1]); }
     }
@@ -832,6 +908,7 @@
     if (C.SHAPES.includes(L.tool) || (a.straight && !a.onText)) {
       const [a0, b0] = [L.points[0], L.points[L.points.length - 1]]; if (Math.hypot((b0[0] - a0[0]) * pg.cssW, (b0[1] - a0[1]) * pg.cssH) < 3) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }
     }
+    tidyInk(L);
     if (!C.validStroke(L)) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }
     if (L.tool === 'pen' && S.input.scribble) {                      /* scratched out: what is under the scribble goes, and so does the scribble */
       const ids = C.scribbleHits(L.points, S.items.filter(s => s && s.page === pg.n && (s.tool === 'pen' || s.tool === 'highlight' || C.SHAPES.includes(s.tool)) && C.validStroke(s)), aspect(pg.n));
@@ -916,7 +993,7 @@
   function hover(e) {
     if (e.pointerType === 'touch') return;
     const ink = e.target && e.target.closest && e.target.closest('canvas.ink'), pg = ink ? inkPages.get(ink) : null;
-    const want = S.tool === 'eraser' && S.styles.eraser.mode !== 'lasso' && pg ? { pg, p: posOf(pg, e), r: eraseSize() } : null;
+    const want = S.tool === 'eraser' && S.styles.eraser.mode !== 'lasso' && pg ? { pg, p: posOf(pg, e), r: eraseSize() } : e.pointerType === 'pen' && !e.buttons && pg && (S.tool === 'pen' || S.tool === 'highlight') ? { pg, p: posOf(pg, e), dot: true } : null;
     if (!want && !G.hover) return;
     const old = G.hover && G.hover.pg; G.hover = want; if (old && old !== (want && want.pg)) paint(old); if (want) paint(want.pg);
   }
@@ -928,6 +1005,11 @@
     ctx.fillStyle = onlyHl ? 'rgba(242,194,48,.14)' : 'rgba(22,140,140,.08)';
     if (S.styles.eraser && S.styles.eraser.mode === 'precise') ctx.setLineDash([3 * k, 2 * k]);
     ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  /* the Pencil hovering above the glass: where the line will start, in its colour and size */
+  function drawDot(ctx, pg, p) {
+    const st = S.styles[groupOf(S.tool)], q = pg.px(p[0], p[1]), r = Math.max(1, C.widthAt(st.width, 0.5, S.tool === 'highlight' ? 'highlight' : 'line') * pg.pw / 1600);
+    ctx.save(); ctx.globalAlpha = 0.5; ctx.fillStyle = st.color; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
   }
   function drawEraserLasso(ctx, pg, pts) {
     const k = pg.ink.width / pg.totW;
@@ -981,7 +1063,7 @@
       r.role = 'nav'; r.buf = null;
     }
     const [a, b] = recs, m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-    G.nav = { a: a.id, b: b.id, d0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), m0: m, last: m, s: 1, mode: 'pan', z0: api.reader ? api.reader.zoom : 1, samples: [[now(), m[0], m[1]]] };
+    G.nav = { t0: now(), gap: Math.abs(a.t0 - b.t0), n: 2, far: 0, a: a.id, b: b.id, d0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), m0: m, last: m, s: 1, mode: 'pan', z0: api.reader ? api.reader.zoom : 1, samples: [[now(), m[0], m[1]]] };
     setG('panning');
   }
   function navMove(e) {
@@ -989,6 +1071,7 @@
     const A = G.ptrs.get(G.nav.a), B = G.ptrs.get(G.nav.b); if (!A || !B) return;
     const n = G.nav, m = [(A.x + B.x) / 2, (A.y + B.y) / 2], d = Math.max(10, Math.hypot(A.x - B.x, A.y - B.y));
     const R = api.reader, zmin = (R && R.minZoom) || 0.4, zmax = (R && R.maxZoom) || 8, s = R ? C.clamp(d / n.d0, zmin / n.z0, zmax / n.z0) : 1;
+    n.far = Math.max(n.far, Math.hypot(e.clientX - r.x0, e.clientY - r.y0));
     if (n.mode === 'pan' && R && Math.abs(s - 1) > 0.06) {         /* the fingers spread / pinch: switch to zoom preview */
       /* Scaling main#pages itself made the whole document wider, so iPad Safari shrank the entire page (toolbars too)
          and the pinch fought itself (2026-10-21, فيديو محمد). Each nearby section is scaled about the fingers instead:
@@ -1004,6 +1087,11 @@
     for (const el of n.secs) el.style.transform = tf;
     if (R.preview) R.preview(n.z0 * n.s);
   }
+  /* two fingers tapped = undo, three = redo: only once every finger has left, quickly and without moving */
+  function tapHistory() {
+    const t = G.tap; G.tap = null; if (!t || now() - t.t0 > 300 || !(t.redo ? S.hist.redoStack : S.hist.undoStack).length) return;
+    t.redo ? redo() : undo(); emit('tap-history', t.redo ? 'redo' : 'undo');
+  }
   function navUp(rec) {
     const n = G.nav; if (!n) return;
     for (const r of G.ptrs.values()) if (r.role === 'nav') r.role = 'ignored';   /* the finger left on the glass never starts ink */
@@ -1015,6 +1103,7 @@
       /* the document point that was under the fingers lands where the fingers are now (no jump) */
       if (R.zoomAt) R.zoomAt(n.z0 * n.s, n.m0[0], n.m0[1], n.last[0], n.last[1]); else R.setZoom(n.z0 * n.s);
     } else { dragEnd(); panEnd({ samples: n.samples }); }
+    if (S.input.tapUndo && n.mode === 'pan' && n.far < 10 && n.gap < 140 && n.n < 4 && now() - G.lastPenUp > 900 && G.penDown == null) G.tap = { redo: n.n === 3, t0: n.t0 };
     emit('nav-end', n.mode);
   }
   document.addEventListener('pointerdown', onDown, { passive: false });
@@ -1109,7 +1198,8 @@
         if (s.tool === 'pen' && s.pen) {
           /* the screen's variable width, exported as runs of near-equal width (round caps) so files stay small */
           const wd = C.penWidths(s, dw, dh), o = (C.penStyle(s.pen).alpha || 1) * (s.op || 1);
-          for (const run of widthRuns(s.points, wd)) page.drawSvgPath(path(run.pts), { x: 0, y: 0, borderColor: color, borderWidth: run.w, borderOpacity: o, borderLineCap: LineCapStyle.Round, borderLineJoin: LineJoinStyle.Round });
+          const cv = s.poly ? null : C.inkCurve(s.points.map((q, i) => [q[0] * dw, q[1] * dh, wd[i]]), 0.12);
+          for (const run of cv ? widthRuns(cv.map(q => [q[0] / dw, q[1] / dh]), cv.map(q => q[2])) : [{ pts: s.points, w: (s.width || 3) * dw / 800 }]) page.drawSvgPath(path(run.pts), { x: 0, y: 0, borderColor: color, borderWidth: run.w, borderOpacity: o, borderLineCap: LineCapStyle.Round, borderLineJoin: LineJoinStyle.Round });
           continue;
         }
         if (s.tool === 'arrow') { draw(segPath(arrowSegs(s, dw, dh)), wpt(s, 1)); continue; }
@@ -1320,7 +1410,7 @@
   }
   const api = {
     S, C, init, draftKeys, setPageActive, pageOrder, addBlank, removeBlank, moveBlank, detachPage, setSources(n) { S.nSources = n; }, marginReport, setMargins, marginsOf, needExt, saveLayout, registerTool(n, t) { TOOLS[n] = t; }, addItem, removeItems, clearPage, patchItem, reorder, commit, fitTextHeight, textWidth, textShift, textFont: fontOf, rebuildIndexPage, setState, banner,
-    page: n => S.pages.get(n), bakeHighlights, ready, attachPage, setTool, undo, redo, flush, mergeAndSave, recoverDraft, exportPdf, on, emit, markDirty, rebuildAll, invalidate, paint, idx, rebuildIndex, drawStroke, drawTextBox, aspect, downloadJson,
+    page: n => S.pages.get(n), bakeHighlights, ready, attachPage, setTool, startInk, modelMove, endInk, tidyInk, undo, redo, flush, mergeAndSave, recoverDraft, exportPdf, on, emit, markDirty, rebuildAll, invalidate, paint, idx, rebuildIndex, drawStroke, drawTextBox, aspect, downloadJson,
     style: tool => S.styles[GROUPS[tool] || tool] || null, setStyle, input: () => S.input, setInput, penMode, markPen,
     gesture: { get state() { return G.state; }, get pointers() { return [...G.ptrs.values()].map(r => ({ id: r.id, type: r.type, role: r.role })); }, get penSeen() { return penSeenAt; }, get native() { return G.native; }, forgetPen() { penSeenAt = 0; syncNative(); wr(PEN_SEEN_KEY, 0); emit('input', S.input); } },
     syncNative, touchHold: false,

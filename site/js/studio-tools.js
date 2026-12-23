@@ -193,6 +193,7 @@
   }
 
   /* ----- overlay: lasso / rectangle preview, live transform, frame + handles, crop ----- */
+  M.on('overlay-busy', o => { if (drag || crop || (sel.page === o.pg.n && sel.ids.length) || (zw.open && zw.page === o.pg.n)) o.busy = true; });
   M.on('overlay', ({ pg, ctx }) => {
     const k = pg.ink.width / pg.totW, P = (u, v) => pg.px(u, v);
     if (drag && drag.page === pg.n && drag.live) {
@@ -671,16 +672,22 @@
       e.preventDefault(); try { c.setPointerCapture(e.pointerId); } catch {}
       const m = map(e), tool = zw.prev === 'highlight' ? 'highlight' : 'pen';
       drawing = { id: e.pointerId, s: { id: C.newId(), v: 2, rev: 1, page: zw.page, tool, color: S.color, width: Math.max(0.5, S.width / zw.mag), points: [[m[0], m[1]]] }, lastSu: m[2] };
-      if (e.pointerType === 'pen' && tool === 'pen') drawing.s.pr = [C.clamp01(e.pressure)];
+      if (tool === 'pen') {                                        /* the same pen as on the page: its type, smoothing and pressure */
+        const st = S.styles.pen, pg = M.page(zw.page), R = zw.R(pg), r = c.getBoundingClientRect(), L = drawing.s;
+        L.pen = st.pen; L.wr = st.wr.slice(); if (st.op < 1) L.op = st.op; if (st.dash && st.dash !== 'solid') L.dash = st.dash;
+        drawing.pg = { cssW: r.width / R.wU, cssH: r.height / R.hV, ext: pg.ext }; M.startInk(drawing.pg, drawing, L, st, [m[0], m[1]], e);
+      }
       zw.live = drawing.s; zwDraw();
     });
     c.addEventListener('pointermove', e => {
       if (!drawing || drawing.id !== e.pointerId) return;
-      for (const ev of ((e.getCoalescedEvents && e.getCoalescedEvents()) || [e])) { const m = map(ev), L = drawing.s, last = L.points[L.points.length - 1]; if (Math.hypot(m[0] - last[0], m[1] - last[1]) < 0.0004) continue; L.points.push([m[0], m[1]]); if (L.pr) L.pr.push(C.clamp01(ev.pressure)); drawing.lastSu = m[2]; }
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      for (const ev of (evs.length ? evs : [e])) { const m = map(ev), L = drawing.s; if (drawing.model) { M.modelMove(drawing.pg, drawing, L, ev, [m[0], m[1]]); drawing.lastSu = m[2]; continue; } const last = L.points[L.points.length - 1]; if (Math.hypot(m[0] - last[0], m[1] - last[1]) < 0.0004) continue; L.points.push([m[0], m[1]]); if (L.pr) L.pr.push(C.clamp01(ev.pressure)); drawing.lastSu = m[2]; }
       zwDraw();
     });
     const end = (e, cancel) => {
       if (!drawing || drawing.id !== e.pointerId) return; const d = drawing; drawing = null; zw.live = null;
+      if (d.model) { M.endInk(d.pg, d, d.s); M.tidyInk(d.s); }
       if (!cancel && d.s.points.length >= 1) { M.commit([M.addItem(d.s)]); autoAdvance(d.lastSu); }
       zwDraw();
     };

@@ -276,6 +276,7 @@
     ps.value = I.palmSens || 'medium'; ps.onchange = () => set({ palmSens: ps.value });
     palm.append(pl, ps); sec.append(palm);
     sec.append(check('studio-twofinger', 'التنقل بإصبعين', I.twoFinger, v => set({ twoFinger: v })));
+    sec.append(check('studio-tapundo', 'لمسة بإصبعين تتراجع، وبثلاثة تعيد', I.tapUndo, v => set({ tapUndo: v })));
     sec.append(check('studio-autostylus', 'التبديل تلقائياً عند استعمال القلم', I.autoStylus, v => set({ autoStylus: v })));
     const st = div('st-penstat'), line = txt('span', '', ''); line.id = 'studio-pen-status'; line.setAttribute('role', 'status');
     const fg = btn('st-row-btn st-forget', 'نسيان القلم', 'نسيان القلم', 'studio-forget-pen'); fg.onclick = () => { if (M.gesture && M.gesture.forgetPen) M.gesture.forgetPen(); syncInput(); };
@@ -287,7 +288,7 @@
     if (fb && M.penMode) { const draw = !M.penMode(); fb.setAttribute('aria-pressed', String(draw)); fb.classList.toggle('active', draw); fb.title = draw ? 'الإصبع يكتب — اضغط ليحرّك الإصبع الصفحة' : 'الإصبع يحرّك الصفحة — اضغط ليكتب الإصبع'; }
     document.querySelectorAll('#studio-fingermode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fm === ((M.input && M.input().fingerMode) || 'auto'))));
     const I = M.input ? M.input() : {}, put = (id, v) => { const e = $(id); if (e && e.checked !== !!v) e.checked = !!v; };
-    put('studio-finger', I.fingerDraw); put('medixa-pen-only', I.stylusOnly); put('studio-palm', I.palm); put('studio-twofinger', I.twoFinger); put('studio-autostylus', I.autoStylus); put('studio-snap', S.snap);
+    put('studio-finger', I.fingerDraw); put('medixa-pen-only', I.stylusOnly); put('studio-palm', I.palm); put('studio-twofinger', I.twoFinger); put('studio-tapundo', I.tapUndo); put('studio-autostylus', I.autoStylus); put('studio-snap', S.snap);
     const f = $('studio-finger'); if (f) f.disabled = !!I.stylusOnly;                 /* «القلم فقط» already decides what a finger does */
     const ps = $('studio-palm-sens'); if (ps) { if (ps.value !== I.palmSens) ps.value = I.palmSens || 'medium'; ps.disabled = !I.palm; }
     const seen = !!(M.gesture && M.gesture.penSeen > 0), line = $('studio-pen-status'), fg = $('studio-forget-pen');
@@ -344,6 +345,7 @@
   mqStyle.addEventListener && mqStyle.addEventListener('change', render);
   if (COMPACT && mqPhone.addEventListener) mqPhone.addEventListener('change', render);
   M.closePops = closePops; M.toolSettings = () => toggleSet(false);
+  M.on('tap-history', k => toast(k === 'redo' ? 'أُعيد' : 'تراجع'));
   M.on('scribble', () => toast('مُسح بالشطب. «تراجع» يعيده'));
 
   /* =============================== tool settings sheet (#st-toolset) =============================== */
@@ -578,13 +580,13 @@
         hr(),
         crow('نمط الخط', iconSeg('نمط الخط', 'dash', [['solid', I.solid, 'متصل'], ['dashed', I.dashed, 'متقطع'], ['dotted', I.dotted, 'منقط']], () => sty().dash || 'solid', v => put({ dash: v })), { sub: () => DASH_N[sty().dash || 'solid'] || 'متصل' }),
         sw('ts-shapesnap', 'ثبّت القلم لرسم شكل', () => (M.input ? M.input() : {}).shapeSnap, v => M.setInput && M.setInput({ shapeSnap: v }),
-          'ارسم ثم أبقِ القلم ثابتاً لحظة ليتحوّل الرسم إلى خط أو دائرة أو مستطيل مرتّب.'),
+          'ارسم ثم أبقِ القلم ثابتاً لحظة ليصير الرسم مرتّباً: خط، سهم، دائرة، مستطيل، مثلث أو شكل مضلّع. وقبل أن ترفعه حرّكه لتكبير الشكل أو تصغيره.'),
         sw('ts-scribble', 'اشطب لتمسح', () => (M.input ? M.input() : {}).scribble, v => M.setInput && M.setInput({ scribble: v }),
           'اشطب فوق ما كتبته ذهاباً وإياباً عدة مرات فيُمسح دون تبديل الأداة. لا يمسح النصوص والصور.'),
         crow('حساسية الضغط', pillSelect('ts-pressure', 'حساسية الضغط', WR_LEVELS.map((_, n) => [n, String(n)]), () => wrLevel(sty().wr || [0.25, 2.2]), v => put({ wr: WR_LEVELS[+v].slice() }),
           () => sty().pen === 'technical' ? 'القلم التقني بسُمك ثابت' : ''), { forId: 'ts-pressure' }),
         crow('ثبات الخط', pillSelect('ts-smooth', 'ثبات الخط', Array.from({ length: 11 }, (_, n) => [n, String(n)]), () => Math.round((sty().smooth || 0) * 10), v => put({ smooth: +v / 10 })),
-          { forId: 'ts-smooth', info: 'رقم أعلى = خط أنعم وأقل اهتزازاً، مع تأخر بسيط خلف القلم.' }),
+          { forId: 'ts-smooth', info: 'رقم أعلى = خط أنعم وأقل اهتزازاً. 0 = كما تتحرك يدك تماماً.' }),
         crow('الشفافية', pillSelect('ts-op', 'الشفافية', [100, 90, 80, 70, 60, 50, 40, 30, 20].map(n => [n, n + '%']), () => Math.min(100, Math.max(20, Math.round((sty().op == null ? 1 : sty().op) * 10) * 10)), v => put({ op: +v / 100 })), { forId: 'ts-op' }));
     } else if (g === 'highlight') {
       const hsRow = sw('ts-hsnap', 'محاذاة أفقية للسطور', () => sty().hsnap, v => put({ hsnap: v }));
@@ -692,9 +694,10 @@
     const pts = box ? gesture(48, box[0], box[1], box[2], box[3]) : gesture(48, cw * 0.30, cw * 0.70, ch * 0.27, ch * 0.80);
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
     const pr = pts.map((_, i) => pressure(i / (pts.length - 1)));
-    const f = s.smooth > 0 && C.InkFilter ? new C.InkFilter(s.smooth, ch / 800) : null;   /* the same input filter the engine uses */
-    const points = pts.map((p, i) => { const q = uv(p[0] + rnd() * jit, p[1] + rnd() * jit, ch); return f ? f.push(q, i * 8) : q; });
-    const out = { id: 'ts-sample', page: 1, tool: 'pen', color: s.color || '#e43d56', width: s.width || 3, pen: s.pen || 'ballpoint', wr: (s.wr || [0.25, 2.2]).slice(), op: s.op || 1, pr, points };
+    const f = new C.InkModeler(s.smooth || 0, ch / 800, 800), points = [], pp = []; let q = null;   /* the engine's own hand model */
+    pts.forEach((p, i) => { q = uv(p[0] + rnd() * jit, p[1] + rnd() * jit, ch); for (const z of f.push(q, i * 8)) { points.push(z); pp.push(pr[i]); } });
+    for (const z of f.finish(q)) { points.push(z); pp.push(pr[pr.length - 1]); }
+    const out = { id: 'ts-sample', page: 1, tool: 'pen', color: s.color || '#e43d56', width: s.width || 3, pen: s.pen || 'ballpoint', wr: (s.wr || [0.25, 2.2]).slice(), op: s.op || 1, pr: pp, points };
     if (s.dash && s.dash !== 'solid') out.dash = s.dash;
     return out;
   }
