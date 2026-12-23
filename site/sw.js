@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-dk163";
+var V = "medixa-dk164";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -35,7 +35,7 @@ var SHELL = [
   "css/studio.css?v=nav142",
   "css/study-mode-v5.css",
   "css/study-suite-v85.css",
-  "css/style.css?v=dk162",
+  "css/style.css?v=dk164",
   "css/timetable.css?v=dk163",
   "css/workspace.css?v=dk163",
   "dafter.html",
@@ -47,7 +47,7 @@ var SHELL = [
   "index.html",
   "js/ai-chat.js?v=ai156",
   "js/anki-scheduler.js",
-  "js/app.js?v=dk162",
+  "js/app.js?v=dk164",
   "js/assistant-page.js?v=dk162",
   "js/auth.js?v=ai156",
   "js/chat.js?v=up161",
@@ -55,7 +55,7 @@ var SHELL = [
   "js/delete-account.js?v=ai156",
   "js/dm.js?v=up161",
   "js/exams-home.js?v=lz105",
-  "js/exams.js?v=ex96",
+  "js/exams.js?v=dk164",
   "js/grades.js?v=step66",
   "js/home.js?v=dk162",
   "js/i18n.js?v=dk162",
@@ -110,7 +110,7 @@ var SHELL = [
   "js/study-text-cards-v92.js?v=step46",
   "js/study-timer-v83.js",
   "js/study-workspace-v86.js?v=step42",
-  "js/timetable.js?v=home128",
+  "js/timetable.js?v=dk164",
   "js/tools-links.js?v=sa1",
   "js/workspace.js?v=dk162",
   "login.html",

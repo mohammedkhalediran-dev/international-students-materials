@@ -1437,7 +1437,6 @@ html[lang="fa"] .cc-ar, html[lang="fa"] .w-ar, html[lang="fa"] .t-ar, html[lang=
 .reduced-motion *, .reduced-motion *::before, .reduced-motion *::after { transition:none!important; animation:none!important; scroll-behavior:auto!important; }
 @media(max-width:1080px) { .site-wordmark { display:inline-flex; align-items:center; min-height:var(--control-h); } }
 @media(max-width:720px) {
- body { --dock-h:52px; padding-bottom:calc(var(--dock-h) + env(safe-area-inset-bottom)); }
  .footer { margin-top:var(--space-5); }
  .footer .brand { display:none; }
  .footer-inner { flex-direction:row; justify-content:center; padding-block:var(--space-1); }
@@ -1448,17 +1447,62 @@ html[lang="fa"] .cc-ar, html[lang="fa"] .w-ar, html[lang="fa"] .t-ar, html[lang=
  .search-pill > span:not(.ico),#favLink { display:none; }
  .header-actions { margin-inline-start:0; }
  .lang-sel { width:64px; padding-inline-start:var(--space-2); font-size:var(--text-xs); }
- .mobile-dock { display:flex; position:fixed; inset-inline:0; bottom:0; z-index:50; justify-content:space-around; border-top:1px solid var(--color-border); background:var(--color-surface); padding:0 var(--space-1) env(safe-area-inset-bottom); }
- .mobile-dock a { flex:1 1 0; min-width:0; display:grid; align-content:center; justify-items:center; gap:2px; height:var(--dock-h); font-size:11px; line-height:1.3; white-space:nowrap; color:var(--color-muted); }
- .mobile-dock .is-ask { color:var(--color-heading); font-weight:600; }
- .mobile-dock .is-ask .ico { box-sizing:content-box; padding:3px var(--space-3); margin-block:-3px; border-radius:var(--radius-pill); background:var(--color-petrol); color:var(--color-on-petrol); }
- .mobile-dock a { position:relative; }
- .mobile-dock .nav-count { position:absolute; inset-block-start:2px; inset-inline-start:calc(50% + var(--space-1)); margin:0; min-width:18px; height:18px; line-height:18px; }
- .mobile-dock a[aria-current] { color:var(--color-secondary-ink); font-weight:700; }
- .toast { bottom:calc(var(--space-8) + var(--space-4)); }
  .course-art { width:27%; left:var(--space-2); top:var(--space-7); }
  .page-hero:has(.course-art) .c-body { padding-left:25%; }
  .course-title { font-size:var(--text-lg); }
+}
+
+/* ========== الشريط السفلي على الهاتف (تصميم 2026-12-23): كبسولة عائمة فيها أربع وجهات، وزر «ابحث واسأل» منفصل بجانبها ========== */
+@media(max-width:720px){
+ body { --dock-h:50px; --dock-gap:max(var(--space-2), calc(env(safe-area-inset-bottom) - 14px)); padding-bottom:calc(var(--dock-h) + var(--dock-gap) + var(--space-2)); }
+ .mobile-dock { --dock-face:var(--color-surface); --dock-tint:var(--color-secondary-soft); --dock-shade:var(--color-border-strong); --dock-lit:var(--color-petrol);
+  display:flex; justify-content:center; gap:var(--space-2); position:fixed; inset-inline:0; bottom:0; z-index:50;
+  padding:0 clamp(var(--space-2), 2.7vw, var(--space-3)) var(--dock-gap); pointer-events:none; view-transition-name:mobile-dock; }
+ .toast { bottom:calc(var(--dock-h) + var(--dock-gap) + var(--space-3)); }
+ :root[data-theme="dark"] .mobile-dock { --dock-face:var(--color-surface-alt); --dock-shade:var(--color-bg); }
+ @supports (color:color-mix(in srgb, red 50%, blue)) {
+  .mobile-dock { --dock-tint:color-mix(in srgb, var(--color-secondary) 15%, transparent); --dock-shade:color-mix(in srgb, var(--color-primary) 16%, transparent); --dock-lit:color-mix(in srgb, var(--color-on-petrol) 20%, transparent); }
+ }
+ /* المحتوى يتلاشى قبل حافة الشاشة */
+ .mobile-dock::before { content:""; position:absolute; inset:calc(-1 * var(--space-4)) 0 0; z-index:-1; background:linear-gradient(to top, var(--color-bg) 25%, transparent); }
+
+ .dock-bar, .mobile-dock .is-ask { box-sizing:border-box; height:var(--dock-h); border-radius:var(--radius-pill); box-shadow:0 1px 2px var(--dock-shade), 0 8px 20px -6px var(--dock-shade); pointer-events:auto; }
+ .dock-bar { display:flex; flex:0 1 420px; min-width:0; isolation:isolate; padding-inline:3px; border:1px solid var(--color-border); background:var(--dock-face); }
+
+ .mobile-dock a { position:relative; display:grid; align-content:center; justify-items:center; gap:1px; min-width:44px; border-radius:var(--radius-pill); color:var(--color-muted); font-size:clamp(11px, 2.7vw, 12px); font-weight:500; line-height:15px; white-space:nowrap; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+ .dock-bar a { flex:1 1 auto; }
+ :root[dir="ltr"] .mobile-dock a { letter-spacing:-.02em; }
+ .mobile-dock svg { display:block; width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+ .mobile-dock .solid { fill:currentColor; stroke:none; }
+
+ .mobile-dock .is-ask { flex:none; padding-inline:clamp(var(--space-2), 2.7vw, var(--space-3)); background:var(--color-petrol); color:var(--color-on-petrol); font-weight:600; box-shadow:inset 0 1px 0 var(--dock-lit), 0 1px 2px var(--dock-shade), 0 8px 20px -6px var(--dock-shade); }
+ .mobile-dock .is-ask[aria-current] { box-shadow:inset 0 0 0 2px var(--color-on-petrol-muted); }
+
+ .dock-bar a[aria-current] { color:var(--color-secondary-ink); font-weight:700; }
+ .dock-bar a[aria-current] .shape { fill:currentColor; }
+ .mobile-dock .dot { stroke-width:2.2; }
+ .dock-bar a[aria-current] .line { stroke:var(--dock-face); }
+ .dock-pill { position:absolute; inset:3px 0; z-index:-1; border-radius:var(--radius-pill); background:var(--dock-tint); transition:transform .32s cubic-bezier(.32,.72,0,1); view-transition-name:dock-pill; }
+
+ .mobile-dock .nav-count { position:absolute; inset-block-start:3px; inset-inline-start:calc(50% + 6px); box-sizing:border-box; min-width:16px; height:16px; margin:0; padding-inline:4px; font-size:11px; line-height:16px; box-shadow:0 0 0 2px var(--dock-face); }
+
+ .mobile-dock .ico, .mobile-dock .is-ask { transition:transform .2s cubic-bezier(.32,.72,0,1); }
+ .dock-bar a:active { color:var(--color-secondary-ink); }
+ .mobile-dock a:active .ico { transform:scale(.88); }
+ .mobile-dock .is-ask:active { transform:scale(.95); }
+ .mobile-dock a:focus-visible { outline:2px solid var(--color-secondary); outline-offset:2px; }
+ .dock-bar a:focus-visible { outline-offset:-4px; }
+
+ ::view-transition-group(mobile-dock) { animation:none; }
+ ::view-transition-group(dock-pill) { animation-duration:.32s; animation-timing-function:cubic-bezier(.32,.72,0,1); }
+}
+@media(max-width:359px){ /* الهواتف الصغيرة جداً: زر البحث دائرة، واسمه يبقى لقارئ الشاشة */
+ .mobile-dock .is-ask { width:var(--dock-h); }
+ .mobile-dock .is-ask .ico + span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+}
+/* التطبيق المثبّت على iPhone: الصفحة تصل إلى حافة الشاشة السفلى والمتصفح يعيد env() صفراً، فنرفع الشريط عن خط الرجوع */
+@supports (-webkit-touch-callout:none) {
+ @media (max-width:720px) and (display-mode:standalone) { body { --dock-gap:20px; } }
 }
 
 /* ========== 7ب. لوحتا الشريط السفلي (js/quick.js): «ابحث واسأل» و«أدوات الدراسة» ========== */

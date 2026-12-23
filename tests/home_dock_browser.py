@@ -28,7 +28,7 @@ try:
         v.evaluate("""() => { const l = document.getElementById('latestList'), k = l.querySelector('.latest-item'); if (!k) return; const T = ['session 1 English. Dr(Azizi)', 'مستند ممسوح ضوئيًا 3', 'آداب پزشکی جلسه وانكليسي ١،٢. Dr(Ramezani)', 'A']; for (let i = l.children.length; i < 6; i++) { const c = k.cloneNode(true); c.querySelector('.latest-name').textContent = T[i % 4]; l.appendChild(c); } }""")
         shot(v, "hd_home"); ok(flat(v), "بلا تمرير أفقي للصفحة")
         ok(H(v, "#latest") <= 190, f"أحدث المحاضرات قصيرة ({H(v, '#latest')})"); ok(v.evaluate("(l => l.scrollWidth > l.clientWidth)(document.getElementById('latestList'))"), "تُسحب أفقياً")
-        ok(H(v, ".mobile-dock") <= 54 and H(v, ".footer") <= 60, f"الشريط {H(v, '.mobile-dock')} والتذييل {H(v, '.footer')}")
+        ok(H(v, ".mobile-dock") <= 60 and H(v, ".dock-bar") == H(v, ".is-ask") == 50 and H(v, ".footer") <= 60, f"الشريط {H(v, '.mobile-dock')} والتذييل {H(v, '.footer')}")
         ok(v.locator(".tool-tile").count() == 1 and v.is_visible("#speedAnatomyCard") and v.is_hidden("#aiLaunch"), "بقي المختبر وحده في الرئيسية")
         ok(v.locator(".mobile-dock a[aria-current]").count() == 1, "الرئيسية مميّزة")
         v.evaluate("scrollTo(0, 9e9)"); shot(v, "hd_home2")
@@ -42,11 +42,11 @@ try:
         ok(sum("IgG" in x for x in sent) == 1 or "IgG" in v.inner_text("#aiRoot"), "السؤال وصل إلى المساعد"); shot(v, "hd_asked")
         n = len(sent); v.reload(); time.sleep(1.2); ok(not any("IgG" in x for x in sent[n:]), "لا يُعاد إرساله")
         # الأدوات
-        v.goto(B + "dafter.html"); v.locator(".mobile-dock a").last.tap(); v.wait_for_selector(".q-sheet[open]"); ok(v.locator(".q-tool").count() == 6, "ست أدوات"); shot(v, "hd_tools")
+        v.goto(B + "dafter.html"); v.locator(".mobile-dock a[href*='view=tools']").tap(); v.wait_for_selector(".q-sheet[open]"); ok(v.locator(".q-tool").count() == 6, "ست أدوات"); shot(v, "hd_tools")
         v.locator(".q-tool").first.tap(); v.wait_for_url("**view=planner"); ok("أدوات" in v.inner_text(".mobile-dock a[aria-current]"), "الأدوات مميّزة في صفحاتها")
         v.goto(B + "index.html#tools"); v.wait_for_url("**view=tools"); ok(v.locator(".tool-tile").count() == 6 and "أدوات الدراسة" in v.inner_text("#viewTitle"), "صفحة الأدوات والرابط القديم")
-        for u in ("chat.html", "semester.html?id=3", "exams.html"):
-            v.goto(B + u); time.sleep(.4); ok(flat(v), u + ": بلا تمرير أفقي")
+        for u in ("chat.html", "semester.html?id=3", "exams.html", "timetable.html"):
+            v.goto(B + u); time.sleep(.4); ok(flat(v) and v.locator(".mobile-dock").count() == 1 and v.locator("#menuBtn .ico").count() == 1, u + ": الشريط والقائمة موجودان وبلا تمرير أفقي")
         # هاتف كبير بحساب مسجّل وجدول فارغ (مقاس هاتف محمد 440×894 بلا شريط الحالة): كل الرئيسية تقريباً في شاشة واحدة
         g = page(440, 894); q = g.context.request; hd = {"content-type": "application/json", "origin": B[:-1]}
         tok = q.get(B + "__test/token?email=m@x.com&sub=m&name=Mona").text(); assert q.post(B + "api/auth/google", data=json.dumps({"credential": tok}), headers=hd).ok
@@ -59,7 +59,7 @@ try:
         for lang, w, th in (("en", 360, "light"), ("fa", 393, "light")):
             g = page(w, 780, lang, th); g.goto(B + "index.html"); g.wait_for_selector(".mobile-dock a"); time.sleep(.5); shot(g, "hd_" + lang)
             ok(flat(g) and g.evaluate("[...document.querySelectorAll('.mobile-dock a')].every(a => a.scrollWidth <= a.clientWidth + 1)"), lang + ": الأسماء داخل أزرارها")
-            g.locator(".mobile-dock .is-ask").tap(); t = g.inner_text(".q-ask-panel"); g.tap(".q-x"); g.locator(".mobile-dock a").last.tap(); t += g.inner_text(".q-sheet")
+            g.locator(".mobile-dock .is-ask").tap(); t = g.inner_text(".q-ask-panel"); g.tap(".q-x"); g.locator(".mobile-dock a[href*='view=tools']").tap(); t += g.inner_text(".q-sheet")
             ok(lang == "fa" or not any("\u0600" <= ch <= "\u06ff" for ch in t), lang + ": مترجمة"); shot(g, "hd_tools_" + lang)
         for w, h in ((820, 1180), (1280, 800)):
             d = page(w, h, theme="light"); d.goto(B + "index.html"); d.wait_for_selector("#speedAnatomyCard:not([hidden])"); shot(d, f"hd_{w}")
