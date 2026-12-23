@@ -33,7 +33,7 @@ let r = await run("target=gemini-lite&variant=rules&qid=page1", "student");
 ok(r.s === 403 && !sent.length, "الطالب لا يصل إلى مقارنة العمق");
 r = await run("target=gemini-lite&variant=rules&qid=page1");
 ok(r.j.ok && r.j.turns.length === 1 && /شرح عميق/.test(r.j.turns[0].a), "النموذج الخفيف بطريق الطالب نفسه");
-const sys1 = sent[sent.length - 1].messages[0].content; if (process.env.DBG) console.log(JSON.stringify({m: sent[sent.length-1].model, teach: /Teaching depth/.test(sys1), p1: /\[ص 1\] Remember/.test(sys1), p2: /Page two/.test(sys1), n: sent.length, head: sys1.slice(0,200)}));
+const sys1 = sent[sent.length - 1].messages[0].content
 ok(/Teaching depth/.test(sys1) && /\[ص 1\] Remember that the glomerulus/.test(sys1) && !/Page two/.test(sys1) && sent[sent.length - 1].model === "gemini-flash-lite-latest", "بتعليماتنا كاملة وأول 3000 حرف من الصفحة 1 فقط، كما ترسلها الواجهة");
 sent = [];
 r = await run("target=workers-gpt-oss-120b&variant=plain&qid=page1");
