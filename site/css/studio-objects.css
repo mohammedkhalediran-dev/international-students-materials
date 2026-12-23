@@ -53,3 +53,8 @@ body.medixa-dark #studio-selbar .sel-b[aria-pressed=true]{border-color:#6f9df5;c
 body.medixa-dark #studio-selbar #sel-del{color:#ff8a8a}
 body.medixa-dark #studio-selbar .sel-hint{color:#a9bcc8}
 body.medixa-dark #studio-selbar .sel-sw::before{box-shadow:inset 0 0 0 1px #ffffff59}
+#studio-selbar .sel-fill{display:flex;align-items:center;gap:4px;min-height:44px;padding-inline:4px;font-size:13px;color:var(--sel-ink)}
+#studio-selbar .sel-fill[hidden]{display:none}
+#studio-selbar .sel-fill>span{min-width:5em}
+#studio-selbar .sel-fb{flex:1;min-height:36px;border:0;border-radius:18px;background:transparent;color:inherit;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+#studio-selbar .sel-fb[aria-pressed=true]{background:color-mix(in srgb,var(--sel-teal) 16%,transparent);color:var(--sel-teal)}
