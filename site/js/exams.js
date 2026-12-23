@@ -250,5 +250,6 @@
       load();
     });
   }
+  if (window.MS && MS.initHeader) { MS.initShared(); MS.initHeader(); } // الرأس والقائمة والشريط السفلي
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

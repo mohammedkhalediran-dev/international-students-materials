@@ -276,6 +276,6 @@
 
   window.MTT = { pickDay: pickDay, svg: svg, kind: kind, card: card, iso: iso, add: add, weekStart: weekStart, fmtDate: fmtDate, DAYS: DAYS, WEEK: WEEK, fetchJson: fetchJson };
   var home = document.getElementById("ttHome"); if (home) initHome(home);
-  var week = document.getElementById("ttWeek"); if (week) initWeek(week);
+  var week = document.getElementById("ttWeek"); if (week) { if (window.MS && MS.initHeader) { MS.initShared(); MS.initHeader(); } initWeek(week); } // صفحة الأسبوع: الرأس والقائمة والشريط السفلي
   document.querySelectorAll("[data-tt-ico]").forEach(function (n) { n.appendChild(svg(n.getAttribute("data-tt-ico"))); });
 })();

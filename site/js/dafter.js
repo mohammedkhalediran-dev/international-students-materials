@@ -18,14 +18,11 @@
       var u = UP[f.url] || {}, t = String(f.title || u.title || "").trim();
       return Object.assign({}, f, { size: f.size || u.size, sub: t && t !== l.title && t !== f.label ? t : "" });
     });
-    out.forEach(function (f, i) { var k = f.name = f.label || "PDF " + (i + 1); seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1 && !f.sub) f.name = k + " (" + seen[k] + ")"; });   // اسمان متطابقان بلا عنوان يميّزهما: رقم
+    out.forEach(function (f, i) { var k = f.name = f.label || "PDF " + (i + 1); seen[k] = (seen[k] || 0) + 1; f.dup = out.some(function (x) { return x !== f && (x.label || "") === (f.label || ""); }); if (seen[k] > 1 && !f.sub) f.name = k + " (" + seen[k] + ")"; });   // اسمان متطابقان بلا عنوان يميّزهما: رقم
     return out;
   }
   function openHref(f) { return isPdf(f) ? readerHref(urlOf(f)) : urlOf(f); }
-  function pdfOf(l) {
-    var f = filesOf(l).filter(isPdf)[0];
-    return f ? { url: urlOf(f), size: f.size, added: f.added } : null;
-  }
+
 
   function L(ar, en, fa) { return LANG === "en" ? en : LANG === "fa" ? fa : ar; }   // نصوص هذه الصفحة وحدها
   function readerHref(u) { return "pdf-notes.html?file=" + encodeURIComponent(u); }
@@ -164,7 +161,7 @@
   /* غلاف: ما يضيفه الطالب (دفتر أو PDF) بشكل كتاب قائم، فيتميز عن بطاقات محاضرات الجامعة */
   function cover(o) {
     var a = el("article", "daf-nb" + (o.cls || "")), md = el("div", "daf-cv"), ft = el("div", "daf-foot"), info = el("div", "daf-info"), c = !st.c && o.course ? byId(o.course) : null;
-    a.appendChild(hit(o)); o.fill(md); a.appendChild(md); if (o.below) a.appendChild(o.below);
+    a.appendChild(hit(o)); o.fill(md); a.appendChild(md); a.appendChild(el("i", "daf-ledge")); if (o.below) a.appendChild(o.below);
     if (c) { var k = el("strong", "", nameOf(c)); k.setAttribute("data-i18n-skip", ""); info.appendChild(k); }
     o.info.forEach(function (t) { if (t) info.appendChild(el("span", "", t)); });
     ft.appendChild(info); ft.appendChild(dots(o)); a.appendChild(ft); return a;
@@ -228,7 +225,7 @@
       var cached = window.caches ? caches.match(abs).then(function (r) { return !!r; }).catch(function () { return false; }) : Promise.resolve(false);
       return cached.then(function (hit) {
         if (hit) return true;
-        var c = navigator.connection; if (c && c.saveData) return false;
+        var c = navigator.connection; if (c && (c.saveData || (/2g|3g/.test(c.effectiveType || "") && !(Number(f.size) < 1048576)))) return false;
         return !(Number(f.size) > 15 * 1048576);
       });
     }
@@ -238,7 +235,7 @@
           return L.getDocument({ data: buf, disableFontFace: true, isEvalSupported: false, standardFontDataUrl: new URL("vendor/pdfjs/standard_fonts/", location.href).href }).promise;
         }).then(function (doc) {
           return doc.getPage(1).then(function (page) {
-            var v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 460 / v1.width });
+            var v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 360 / v1.width });
             var cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
             cv.style.direction = "ltr";
             var ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -252,7 +249,7 @@
     function show(box, blob) {
       if (!blob || !box.isConnected) return;
       var img = new Image(); img.alt = ""; img.decoding = "async";
-      img.onload = function () { var ph = box.querySelector(".daf-ph"); if (ph) ph.remove(); };
+      img.onload = function () { var ph = box.querySelector(".daf-ph"); if (ph) ph.remove(); if (box.classList.contains("daf-page")) box.classList.toggle("is-wide", img.naturalWidth > img.naturalHeight); };
       img.src = URL.createObjectURL(blob);
       box.insertBefore(img, box.firstChild);
     }
@@ -303,52 +300,42 @@
     if (o.external) { a.target = "_blank"; a.rel = "noopener"; }
     return a;
   }
-  /* سطر المادة في رئيسية دفتري: من عائلة بطاقة المحاضرة، صورة ← اسم ← عدد المحاضرات وما قُرئ، والنجمة مكان دائرة «مقروءة» */
-  function subjRow(o) {
-    var a = el("article", "daf-lec daf-subj" + (o.empty ? " is-empty" : "")), top = el("div", "daf-lec-top"), md = el("div", "daf-art"), bd = el("div", "daf-lec-main"), m = el("p", "daf-meta");
-    top.appendChild(hit(o)); md.setAttribute("aria-hidden", "true"); md.appendChild(MS.icon(o.icon || "book", 28));
-    if (o.image) { var im = new Image(); im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = o.image; md.appendChild(im); }
-    top.appendChild(md); bd.appendChild(title(o.title, true));
-    if (o.second) { var s = el("p", "daf-second", o.second); s.setAttribute("data-i18n-skip", ""); if (!/[\u0600-\u06FF]/.test(o.second)) s.lang = "en"; bd.appendChild(s); }
-    o.info.forEach(function (t, i) { if (t) m.appendChild(el(i ? "span" : "strong", "", t)); }); if (m.childNodes.length) bd.appendChild(m);
-    top.appendChild(bd);
-    var b = el("button", "daf-star"); b.type = "button"; b.dataset.id = o.id; b.setAttribute("aria-pressed", String(o.fav)); b.setAttribute("aria-label", o.title + "، " + (o.fav ? L("إزالة من المفضلة", "Remove from favorites", "حذف از علاقه‌مندی‌ها") : L("إضافة إلى المفضلة", "Add to favorites", "افزودن به علاقه‌مندی‌ها"))); b.appendChild(MS.icon("star", 20));
-    b.addEventListener("click", function () { MS.favs.toggle(o.id); paint(); var again = document.querySelector('.daf-star[data-id="' + o.id + '"]'); if (again) again.focus({ preventScroll: true }); });
-    top.appendChild(b); a.appendChild(top); return a;
+  /* المادة كتاب على الرف: غلاف بلونها واسمها وصورتها، وتحت الرف سطر واحد. المفضلة شريط قماشي في أعلى الغلاف */
+  function courseBook(o) {
+    var a = el("article", "daf-nb is-course hue-" + o.hue + (o.empty ? " is-empty" : "") + (o.fav ? " is-fav" : "")), md = el("div", "daf-cv");
+    a.appendChild(hit(o)); md.appendChild(title(o.title, true));
+    if (o.image) { var im = new Image(); im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = o.image; md.appendChild(im); } else md.appendChild(MS.icon(o.icon || "book", 44));
+    if (o.fav) md.appendChild(el("i", "daf-ribbon"));
+    a.appendChild(md); a.appendChild(el("i", "daf-ledge")); a.appendChild(el("p", "daf-label", o.info)); return a;
   }
   /* نوع الملف من اسمه الذي كتبه الرافع: زينة تساعد العين فقط، والاسم مكتوب دائماً */
   var GLYPH = { slides: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5"/><path d="M12 16v4M8.5 20h7"/>', text: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 12.5h6M10 16h6"/>' };
+  function isSlides(f) { return /slide|power ?point|ppt|سلايد|شرائح|اسلاید/i.test(String(f.label || f.title || "")); }
   function glyph(f) {
-    var n = String(f.label || f.title || ""), k = !isPdf(f) ? "external" : /slide|power ?point|ppt|سلايد|شرائح|اسلاید/i.test(n) ? "slides" : /guyton|hall|book|chapter|ganong|harper|atlas|كتاب|کتاب/i.test(n) ? "book" : /script|note|summary|transcript|ملخص|ملاحظات|جزوه/i.test(n) ? "text" : "file";
+    var n = String(f.label || f.title || ""), k = !isPdf(f) ? "external" : isSlides(f) ? "slides" : /guyton|hall|book|chapter|ganong|harper|atlas|كتاب|کتاب/i.test(n) ? "book" : /script|note|summary|transcript|ملخص|ملاحظات|جزوه/i.test(n) ? "text" : "file";
     var i = MS.icon(k, 22); if (GLYPH[k]) i.firstChild.innerHTML = GLYPH[k]; return i;
   }
   function sizeOf(f) { return !isPdf(f) ? "رابط" : Number(f.size) > 0 ? mb(Number(f.size)) : "PDF"; }
-  /* سطر الملف: صفحته الأولى ← اسمه ← عنوانه إن اختلف عن عنوان المحاضرة ← حجمه */
-  function fileTile(f, of) {
-    var a = el("a", "daf-file"), md = el("span", "daf-thumb"), t = el("span", "daf-file-t"), b = el("b", "", f.name), m = el("small"); a.href = openHref(f);
-    if (!isPdf(f)) { a.target = "_blank"; a.rel = "noopener"; }
-    b.setAttribute("data-i18n-skip", ""); b.dir = "auto"; a.setAttribute("aria-label", of + "، " + f.name + (f.sub ? "، " + f.sub : ""));
-    md.setAttribute("aria-hidden", "true"); md.appendChild(glyph(f)); if (isPdf(f)) Thumbs.watch(md, { url: urlOf(f), size: f.size });
-    if (f.sub) { var x = el("bdi", "daf-file-sub", f.sub); x.setAttribute("data-i18n-skip", ""); m.appendChild(x); }
+  /* الملف كما يبدو: صفحته الأولى، ثم اسمه، ثم حجمه. الاسم والنوع يظهران فوراً، والصفحة ورقة بيضاء بمقاسها حتى تُرسم.
+     العنوان الذي كتبه الرافع يظهر حين يتطابق اسما ملفين فقط، وإلا ففي التسمية المقروءة آلياً */
+  function pageTile(f, of, note) {
+    var a = el("a", "daf-doc"), md = el("span", "daf-page" + (isSlides(f) ? " is-wide" : "")), b = el("b", "", f.name), m = el("small"), pdf = isPdf(f); a.href = openHref(f);
+    if (!pdf) { a.target = "_blank"; a.rel = "noopener"; }
+    b.setAttribute("data-i18n-skip", ""); b.dir = "auto"; a.setAttribute("aria-label", (of ? of + "، " : "") + f.name + (f.sub ? "، " + f.sub : ""));
+    md.setAttribute("aria-hidden", "true"); var ph = paper(""); ph.appendChild(glyph(f)); md.appendChild(ph); if (pdf) Thumbs.watch(md, { url: urlOf(f), size: f.size });
+    if (f.sub && f.dup) { var x = el("bdi", "", f.sub); x.setAttribute("data-i18n-skip", ""); m.appendChild(x); }
+    if (note) m.appendChild(el("span", "", note));
     m.appendChild(el("bdi", "", sizeOf(f)));
-    t.appendChild(b); t.appendChild(m); a.appendChild(md); a.appendChild(t); return a;
+    a.appendChild(md); a.appendChild(b); a.appendChild(m); return a;
   }
-  /* بطاقة المحاضرة أو ملف الأسئلة. ملف واحد: البطاقة كلها تفتحه. أكثر من ملف: كل ملف سطر مستقل بصورته واسمه، ولا صورة للمحاضرة نفسها حتى لا تبدو ملفاً واحداً */
+  /* المحاضرة: رقمها وعنوانها كاملاً ودائرة «مقروءة»، ثم صفحات ملفاتها جنباً إلى جنب. العنوان يفتح الملف الوحيد، أو صفحة المحاضرة إن كثرت الملفات */
   function lecCard(o) {
-    var a = el("article", "daf-lec" + (o.read ? " is-read" : "")), top = el("div", "daf-lec-top"), md = el("div", "daf-thumb"), bd = el("div", "daf-lec-main"), one = o.files.length === 1 ? o.files[0] : null;
-    top.appendChild(hit({ href: one ? openHref(one) : o.page, label: o.label, external: one && !isPdf(one) })); if (o.files.length < 2) { md.appendChild(paper("")); top.appendChild(md); }
-    if (o.kicker) bd.appendChild(el("span", "daf-kicker", o.kicker));
-    bd.appendChild(title(o.title, true));
-    var meta = one ? [one.label && one.label !== o.title ? one.label : "", sizeOf(one)] : [o.files.length ? MS.filesLabel(o.files.length) : "بلا ملف بعد"]; if (o.date) meta.push(o.date);
-    if (meta.length) { var m = el("p", "daf-meta"); if (one) m.appendChild(glyph(one)); meta.forEach(function (t, i) { if (!t) return; var x = el("bdi", "", t); if (one && !i) x.setAttribute("data-i18n-skip", ""); m.appendChild(x); }); bd.appendChild(m); }
-    top.appendChild(bd);
-    if (o.toggle) {
-      var c = el("button", "daf-check"); c.type = "button"; c.setAttribute("aria-pressed", String(!!o.read)); c.setAttribute("aria-label", o.check); c.appendChild(MS.icon("check", 18)); c.dataset.n = o.n;
-      c.addEventListener("click", function () { o.toggle(); paint(); var again = document.querySelector('.daf-check[data-n="' + o.n + '"]'); if (again) again.focus({ preventScroll: true }); }); top.appendChild(c);
-    }
-    a.appendChild(top);
-    if (o.files.length > 1) { var g = el("div", "daf-parts"); o.files.forEach(function (f) { g.appendChild(fileTile(f, o.kicker || o.title)); }); a.appendChild(g); }
-    if (o.preview && o.files.length < 2) Thumbs.watch(md, o.preview);
+    var a = el("article", "daf-lec" + (o.read ? " is-read" : "")), top = el("div", "daf-lec-top"), bd = el("div", "daf-lec-main"), n = o.files.length, one = n === 1 ? o.files[0] : null, no = el("span", "daf-no", String(o.n));
+    top.appendChild(hit({ href: one ? openHref(one) : o.page, label: o.label, external: one && !isPdf(one) })); no.setAttribute("aria-hidden", "true"); top.appendChild(no);
+    bd.appendChild(title(o.title, true)); if (o.date) bd.appendChild(el("span", "daf-date", o.date)); if (!n) bd.appendChild(el("span", "daf-date", "بلا ملف بعد")); top.appendChild(bd);
+    var c = el("button", "daf-check"); c.type = "button"; c.setAttribute("aria-pressed", String(!!o.read)); c.setAttribute("aria-label", o.check); c.appendChild(MS.icon("check", 18)); c.dataset.n = o.n;
+    c.addEventListener("click", function () { o.toggle(); paint(); var again = document.querySelector('.daf-check[data-n="' + o.n + '"]'); if (again) again.focus({ preventScroll: true }); }); top.appendChild(c); a.appendChild(top);
+    if (n) { var g = el("div", "daf-pages" + (one ? " is-one" : n === 4 && o.files.every(function (f) { return f.name.length < 15 && !(f.dup && f.sub); }) ? " is-four" : "")); o.files.forEach(function (f) { g.appendChild(pageTile(f, o.kicker || o.title)); }); a.appendChild(g); }
     return a;
   }
   function paper(text) {
@@ -408,12 +395,11 @@
   }
   function subjectItems() {
     var own = {}; notebooks().concat(me === null ? [] : mine.files).forEach(function (x) { if (x.course) own[x.course] = (own[x.course] || 0) + 1; });
-    return LIST.map(function (c) {
+    return LIST.map(function (c, i) {
       var n = c.lectures.length, x = (c.extras || []).length, done = MS.progress.done(c), nm = nameOf(c), fav = MS.favs.has(c.id), empty = !(n || x || own[c.id]);
-      var t = c.lectures.reduce(function (m, l) { var a = lastAdded(l); return a > m ? a : m; }, ""), count = n ? MS.lecturesLabel(n) : x ? qLabel(x) : "";
+      var t = c.lectures.reduce(function (m, l) { var a = lastAdded(l); return a > m ? a : m; }, ""), info = !n ? (x ? qLabel(x) : L("بلا محاضرات بعد", "No lectures yet", "هنوز جلسه‌ای نیست")) : !done ? MS.lecturesLabel(n) : done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n;
       return { group: "subj", tags: fav ? ["fav"] : [], empty: empty, t: t ? new Date(t).getTime() || 0 : 0, name: nm + " " + (c.nameAr || "") + " " + c.name, sort: nm, build: function () {
-        return subjRow({ id: c.id, icon: c.icon, image: c.image, fav: fav, empty: empty, title: nm, second: LANG === "en" ? "" : c.name, href: "#s=" + encodeURIComponent(c.id), label: nm + (count ? "، " + I18N.t(count) : ""),
-          info: [count, done ? (done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n) : "", own[c.id] ? L("إضافاتك", "Your additions", "افزوده‌های شما") + ": " + own[c.id] : ""] });
+        return courseBook({ icon: c.icon, image: c.image, hue: i % 6, fav: fav, empty: empty, title: nm, href: "#s=" + encodeURIComponent(c.id), label: nm + "، " + I18N.t(info) + (fav ? "، " + I18N.t("المفضلة") : ""), info: info });
       } };
     });
   }
@@ -422,7 +408,7 @@
     var items = c.lectures.map(function (l) {
       var t = String(lastAdded(l)).slice(0, 10), read = MS.progress.isRead(c.id, l.number), num = "المحاضرة " + l.number, nm = l.title || num;
       return { group: "lec", tags: [read ? "read" : "unread"], n: l.number, t: t ? new Date(t).getTime() || 0 : 0, name: nm + " " + num + " " + filesOf(l).map(function (f) { return f.name + " " + f.sub; }).join(" "), build: function () {
-        return lecCard({ files: filesOf(l), preview: pdfOf(l), page: lectureHref(c, l), kicker: l.title ? num : "", title: nm, label: num + (l.title ? ": " + nm : "") + (read ? "، " + I18N.t("مقروءة") : ""), date: byDate() ? day(t) : "",
+        return lecCard({ files: filesOf(l), page: lectureHref(c, l), kicker: l.title ? num : "", title: nm, label: num + (l.title ? ": " + nm : "") + (read ? "، " + I18N.t("مقروءة") : ""), date: byDate() ? day(t) : "",
           n: l.number, read: read, check: num + "، " + I18N.t(read ? "تعليمها غير مقروءة" : "تعليمها مقروءة"), toggle: function () { MS.progress.toggle(c.id, l.number); } });
       } };
     });
@@ -430,7 +416,7 @@
       if (x.draft || !urlOf(x)) return;
       var kind = x.type === "exam" ? "أسئلة السنوات السابقة" : x.type === "quiz" ? "اختبار" : "ملف للمادة", nm = x.label || x.title || kind, t = String(x.added || "").slice(0, 10);
       items.push({ group: "extra", tags: ["extra"], n: i, t: t ? new Date(t).getTime() || 0 : 0, name: nm, build: function () {
-        return lecCard({ files: [Object.assign({}, x, { label: nm })], preview: isPdf(x) ? { url: urlOf(x), size: x.size } : null, kicker: kind, title: nm, label: kind + ": " + nm, date: byDate() ? day(t) : "" });
+        return pageTile(Object.assign({}, x, { label: nm, name: nm, sub: "" }), "", [kind === nm ? "" : I18N.t(kind), byDate() ? day(t) : ""].filter(Boolean).join("، "));
       } });
     });
     return items;
@@ -452,12 +438,17 @@
   function showEmpty(text, more) { var em = $("dfEmpty"); em.hidden = !!$("dfList").childNodes.length; em.textContent = ""; if (em.hidden) return; em.appendChild(el("strong", "", text)); if (more) em.appendChild(el("p", "", more)); }
   function paint() {
     closeMenu(); Thumbs.reset(); $("dfList").textContent = "";
-    var c = st.c; $("dfActs").hidden = false;
+    var c = st.c; $("dfActs").hidden = false; subLine(c);
     if (c) paintSubject(c); else paintHome();
   }
 
+  /* تحت اسم المادة: كم محاضرة وكم قُرئ. يتغيّر مع كل ضغطة على دائرة «مقروءة» */
+  function subLine(c) {
+    var sub = $("dfSub"), n = c ? c.lectures.length : 0, done = n ? MS.progress.done(c) : 0; sub.textContent = ""; sub.hidden = !n; if (!n) return;
+    sub.appendChild(el("span", "", MS.lecturesLabel(n))); if (done) sub.appendChild(el("span", "", done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n));
+  }
   /* البحث يظهر وحده حين تطول القائمة، ودون ذلك من ⋯ */
-  function tools(total) { st.total = total; $("dfTools").hidden = !(total > (st.c ? MANY : 20) || st.find || st.q.trim()); $("dfMore").hidden = !total; }
+  function tools(total) { st.total = total; $("dfTools").hidden = !(total > (st.c ? MANY : 20) || st.find || st.q.trim()); $("dfMore").hidden = !total && !st.c; }
   function tabs(groups, cur) {
     var b = el("div", "daf-tabs"); b.setAttribute("role", "group"); b.setAttribute("aria-label", I18N.t("تصفية"));
     groups.forEach(function (g) {
@@ -483,20 +474,18 @@
     tools(total);
     if (up && up.course === c.id) { var u = upRow(); u.classList.add("daf-list-up"); list.appendChild(u); }
     if (searching) groups.forEach(function (g) { var part = matching(g.items); if (part.length) section(g, part, el("h2", "", g.head)); });
-    else if (cur) section(cur, cur.items, groups.length > 1 ? tabs(groups, cur) : el("h2", "", cur.id === "lec" ? MS.lecturesLabel(cur.items.length) : cur.head));
+    else if (cur) section(cur, cur.items, groups.length > 1 ? tabs(groups, cur) : cur.id === "lec" ? null : el("h2", "", cur.head));
     showEmpty(searching ? "لا نتائج لهذا البحث." : "لا توجد محاضرات بعد.", searching ? "" : L("يمكنك إضافة دفتر أو ملف PDF خاص بك من زر «إضافة».", "You can add your own notebook or PDF from the Add button.", "می‌توانی دفتر یا PDF خودت را از دکمه «افزودن» اضافه کنی."));
 
     function section(g, part, head) {
-      var sec = el("section", "daf-part"), hd = el("div", "daf-lead"), n = g.items.length, done = g.id === "lec" ? MS.progress.done(c) : 0; hd.appendChild(head);
+      var sec = el("section", "daf-part"), hd = el("div", "daf-lead"); if (head) hd.appendChild(head);
       if (g.id === "lec" && !searching && st.filter !== "all") {
         part = part.filter(function (i) { return i.tags.indexOf(st.filter) !== -1; });
         hd.appendChild(offButton(st.filter === "read" ? "المقروءة" : "غير المقروءة"));
-      } else if (done && !searching) {
-        var pr = el("div", "daf-prog"), bar = el("div", "bar"), fill = el("i"); fill.style.setProperty("--p", Math.round(done / n * 100) + "%"); bar.setAttribute("aria-hidden", "true"); bar.appendChild(fill);
-        pr.appendChild(el("span", "", done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n)); pr.appendChild(bar); hd.appendChild(pr);
       }
-      sec.appendChild(hd); if (g.id === "own" && !searching) sec.appendChild(privateNote());
-      if (part.length) sec.appendChild(grid(g.id === "own" ? "daf-nbs daf-files" : "daf-lecs", sortItems(part, sort)));
+      if (hd.firstChild) sec.appendChild(hd);
+      if (g.id === "own" && !searching) sec.appendChild(privateNote());
+      if (part.length) sec.appendChild(grid(g.id === "own" ? "daf-shelf" : g.id === "extra" ? "daf-pages is-loose" : "daf-lecs", sortItems(part, sort)));
       else sec.appendChild(el("p", "daf-hint", st.filter === "read" ? "لم تعلّم أي محاضرة مقروءة بعد." : "قرأت كل محاضرات هذه المادة."));
       list.appendChild(sec);
     }
@@ -516,9 +505,10 @@
     if (onLec) m.push({ head: L("المعروض", "Show", "نمایش") });
     if (onLec) [["all", "الكل", n], ["unread", "غير المقروءة", n - done], ["read", "المقروءة", done]].forEach(function (f) { m.push({ label: f[1], count: f[2], on: st.filter === f[0], run: function () { st.filter = f[0]; paint(); } }); });
     if (onLec) m.push("-");
-    m.push({ head: "الترتيب" });
-    [["number", "حسب الرقم"], ["recent", "الأحدث أولاً"]].forEach(function (s) { m.push({ label: s[1], on: sort === s[0], run: function () { setPref("sortSubj", s[0]); paint(); } }); });
-    m.push("-", { icon: "book", label: "صفحة المادة في الموقع", href: "course.html?id=" + encodeURIComponent(c.id) });
+    if (st.cur) m.push({ head: "الترتيب" });
+    if (st.cur) [["number", "حسب الرقم"], ["recent", "الأحدث أولاً"]].forEach(function (s) { m.push({ label: s[1], on: sort === s[0], run: function () { setPref("sortSubj", s[0]); paint(); } }); });
+    var fav = MS.favs.has(c.id); m.push("-", { icon: "star", label: fav ? L("إزالة من المفضلة", "Remove from favorites", "حذف از علاقه‌مندی‌ها") : L("إضافة إلى المفضلة", "Add to favorites", "افزودن به علاقه‌مندی‌ها"), run: function () { MS.favs.toggle(c.id); } });
+    m.push({ icon: "book", label: "صفحة المادة في الموقع", href: "course.html?id=" + encodeURIComponent(c.id) });
     return m;
   }
   function addMenu() {
@@ -544,13 +534,11 @@
 
     function section(g, part, head) {
       var sec = el("section", "daf-part"), hd = el("div", "daf-lead"), subj = g.id === "subj"; hd.appendChild(head); sec.appendChild(hd); list.appendChild(sec);
-      if (!subj) { if (!searching) sec.appendChild(privateNote()); sec.appendChild(grid("daf-nbs daf-files", sortItems(part, sort))); return; }
+      if (!subj) { if (!searching) sec.appendChild(privateNote()); sec.appendChild(grid("daf-shelf", sortItems(part, sort))); return; }
       if (st.filter === "fav" && !searching) { part = part.filter(function (i) { return i.tags.indexOf("fav") !== -1; }); hd.appendChild(offButton("المفضلة")); }
-      if (!part.length) { sec.appendChild(el("p", "daf-hint", L("لا مواد في المفضلة بعد. اضغط النجمة بجانب أي مادة.", "No favorites yet. Tap the star next to any subject.", "هنوز درسی در علاقه‌مندی‌ها نیست. ستاره کنار هر درس را بزن."))); return; }
-      // ما فيه محاضرات أولاً، وما لم يُرفع له شيء بعده في سطور صغيرة
-      var full = part.filter(function (i) { return !i.empty; }), rest = part.filter(function (i) { return i.empty; });
-      if (full.length) sec.appendChild(grid("daf-lecs", sortItems(full, sort)));
-      if (rest.length) { if (full.length) sec.appendChild(el("h2", "daf-rest", L("لم تُرفع محاضراتها بعد", "No lectures uploaded yet", "هنوز جلسه‌ای بارگذاری نشده"))); sec.appendChild(grid("daf-lecs daf-lecs-sm", sortItems(rest, "name"))); }
+      if (!part.length) { sec.appendChild(el("p", "daf-hint", L("لا مواد في المفضلة بعد. افتح مادة وأضفها من زر ⋯.", "No favorites yet. Open a subject and add it from the ⋯ menu.", "هنوز درسی در علاقه‌مندی‌ها نیست. درسی را باز کن و از دکمه ⋯ اضافه کن."))); return; }
+      // ما فيه محاضرات أولاً، وما لم يُرفع له شيء بعده باهتاً على الرف نفسه
+      sec.appendChild(grid("daf-shelf", sortItems(part.filter(function (i) { return !i.empty; }), sort).concat(sortItems(part.filter(function (i) { return i.empty; }), "name"))));
     }
   }
 
@@ -563,9 +551,7 @@
     // في المادة رابط رجوع واحد: اسمها مكتوب تحته عنواناً فلا يُكرَّر في المسار
     if (c) { var li = el("li"), bk = el("a", "daf-back"); bk.href = "dafter.html#"; bk.appendChild(MS.icon("arrow", 20)); bk.appendChild(el("span", "", "دفتري")); li.appendChild(bk); cr.appendChild(li); }
     cr.parentNode.hidden = !c; document.querySelector(".daf-head").classList.toggle("is-home", !c);
-    var art = $("dfArt"); art.textContent = ""; art.hidden = !c; if (c) { art.appendChild(MS.icon(c.icon || "book", 32)); if (c.image) { var im = new Image(); im.alt = ""; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = c.image; art.appendChild(im); } }
     var t = $("dfTitle"); t.textContent = ""; var tt = el("span", "", c ? nameOf(c) : "دفتري"); if (c) tt.setAttribute("data-i18n-skip", ""); t.appendChild(tt);
-    var sub = $("dfSub"); sub.textContent = ""; if (c && LANG !== "en" && c.name !== nameOf(c)) { var b = el("bdi", "", c.name); b.lang = "en"; sub.appendChild(b); }
     $("dfQ").placeholder = I18N.t(c ? "ابحث في محاضرات المادة" : "ابحث في دفتري"); $("dfQ").setAttribute("aria-label", $("dfQ").placeholder);
     $("dfQ")["i18nplaceholder"] = $("dfQ")["i18naria-label"] = $("dfQ").placeholder;   // مُترجم هنا، فلا يترجمه i18n مرة ثانية
     document.title = (c ? nameOf(c) + " | " : "") + I18N.t("دفتري") + " | Medixa";

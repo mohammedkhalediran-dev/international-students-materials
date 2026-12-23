@@ -492,19 +492,46 @@
     // القائمة الجانبية (الرسم والطي والدرج والتمييز) في js/nav.js
     if (MS.nav) MS.nav.init(menuBtn);
     menuBtn.appendChild(MS.icon("menu", 22));
-    if (!document.querySelector(".mobile-dock")) {
-      var dock = MS.el("nav", "mobile-dock"); dock.setAttribute("aria-label", I18N.t("التنقل الرئيسي"));
-// الزران الثالث والخامس يفتحان لوحة من js/quick.js؛ والرابط بديل إن لم يعمل
-      var here = (location.pathname.split("/").pop() || "index").replace(/\.html$/, ""), hv = new URLSearchParams(location.search).get("view");
-      [["home","الرئيسية","index.html",here==="index"],["quill","دفتري","dafter.html",here==="dafter"],["spark","ابحث واسأل","assistant.html",here==="workspace"&&(!hv||hv==="search"),"ask"],["chat","الدردشة","chat.html",here==="chat"||here==="dm"],
-       ["tools","أدوات الدراسة","workspace.html?view=tools",here==="exams"||here==="grades"||(here==="workspace"&&["tools","planner","questions","favorites","results"].indexOf(hv)>=0),"tools"]].forEach(function(it){
-        var a=MS.el("a",it[4]==="ask"?"is-ask":"");a.href=it[2];a.appendChild(MS.icon(it[0],20));a.appendChild(MS.el("span","",it[1]));
-        if(it[3])a.setAttribute("aria-current","page");
-        if(it[4])a.addEventListener("click",function(e){if(!MS.quick||e.ctrlKey||e.metaKey)return;e.preventDefault();MS.quick[it[4]]();});
-        dock.appendChild(a);
-      });document.body.appendChild(dock);
-    }
+    if (!document.querySelector(".mobile-dock")) MS.dock();
     document.documentElement.classList.toggle("reduced-motion",!!load("ms.reducedMotion",false));
+  };
+
+  /* ---------- الشريط السفلي على الهاتف (الأنماط: قسم «الشريط السفلي» في style.css) ---------- */
+  // طقم أيقونات واحد: shape يمتلئ حين تكون الصفحة هي الحالية، وline التفصيل المحفور داخله
+  var DOCK_ICONS = {
+    home: '<path class="shape" d="M4 10.9a2 2 0 0 1 .7-1.5l6-5.1a2 2 0 0 1 2.6 0l6 5.1a2 2 0 0 1 .7 1.5V18a2.2 2.2 0 0 1-2.2 2.2H6.2A2.2 2.2 0 0 1 4 18z"/><path class="line" d="M9.7 20v-4.2a2.3 2.3 0 0 1 4.6 0V20"/>',
+    book: '<rect class="shape" x="4.5" y="3.5" width="15" height="17" rx="2.6"/><path class="line" d="M15.5 3.5v17M8 8.5h4"/>',
+    chat: '<path class="shape" d="M12 4.2c4.7 0 8.2 3 8.2 7.1s-3.5 7.1-8.2 7.1c-1 0-2-.1-2.9-.4L4.9 19.9l.9-3.7a6.9 6.9 0 0 1-2-4.9c0-4.1 3.5-7.1 8.2-7.1Z"/><path class="line dot" d="M8.5 11.3h.01M12 11.3h.01M15.5 11.3h.01"/>',
+    tools: '<rect class="shape" x="4" y="4" width="6.6" height="6.6" rx="1.9"/><rect class="shape" x="13.4" y="4" width="6.6" height="6.6" rx="1.9"/><rect class="shape" x="4" y="13.4" width="6.6" height="6.6" rx="1.9"/><circle class="shape" cx="16.7" cy="16.7" r="3.3"/>',
+    ask: '<circle cx="11" cy="11" r="7"/><path d="M20.2 20.2l-4.2-4.2"/><path class="solid" d="M11 7.1l1.05 2.85L14.9 11l-2.85 1.05L11 14.9l-1.05-2.85L7.1 11l2.85-1.05z"/>'
+  };
+  MS.dock = function () {
+    var here = (location.pathname.split("/").pop() || "index").replace(/\.html$/, ""), view = new URLSearchParams(location.search).get("view"), ws = here === "workspace";
+    var dock = MS.el("nav", "mobile-dock"), bar = MS.el("div", "dock-bar");
+    dock.setAttribute("aria-label", I18N.t("التنقل الرئيسي")); dock.appendChild(bar);
+    // أيقونة، اسم، رابط، هل هي الصفحة الحالية، لوحة js/quick.js (والرابط بديل إن لم تعمل)
+    [["home", "الرئيسية", "index.html", here === "index"],
+     ["book", "دفتري", "dafter.html", here === "dafter"],
+     ["chat", "الدردشة", "chat.html", here === "chat" || here === "dm"],
+     ["tools", "أدوات الدراسة", "workspace.html?view=tools", here === "exams" || here === "grades" || (ws && ["tools", "planner", "questions", "favorites", "results"].indexOf(view) >= 0), "tools"],
+     ["ask", "ابحث واسأل", "assistant.html", ws && (!view || view === "search"), "ask"]].forEach(function (it) {
+      var ask = it[0] === "ask", a = MS.el("a", ask ? "is-ask" : ""), ico = MS.el("span", "ico"); a.href = it[2];
+      ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + DOCK_ICONS[it[0]] + "</svg>";
+      a.appendChild(ico); a.appendChild(MS.el("span", "", it[1]));
+      if (it[3]) { a.setAttribute("aria-current", "page"); if (!ask) a.appendChild(MS.el("i", "dock-pill")); }
+      if (it[4]) { a.setAttribute("aria-haspopup", "dialog"); a.addEventListener("click", function (e) { if (!MS.quick || e.ctrlKey || e.metaKey) return; e.preventDefault(); MS.quick[it[4]](); }); }
+      (ask ? dock : bar).appendChild(a);
+    });
+    // علامة الصفحة الحالية تنزلق إلى ما ضُغط فوراً، والصفحة التالية ترسمها هناك
+    var pill = bar.querySelector(".dock-pill"), mid = function (a) { return a.offsetLeft + a.offsetWidth / 2; };
+    if (pill) {
+      bar.addEventListener("click", function (e) {
+        var to = e.target.closest("a");
+        if (to && !e.defaultPrevented && !e.ctrlKey && !e.metaKey) pill.style.transform = "translateX(" + (mid(to) - mid(pill.parentNode)) + "px)";
+      });
+      window.addEventListener("pageshow", function () { pill.style.transform = ""; });
+    }
+    document.body.appendChild(dock);
   };
 
   /* ---------- نصوص مشتركة ---------- */
