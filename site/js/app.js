@@ -501,37 +501,39 @@
   /* ---------- الشريط السفلي على الهاتف (الأنماط: قسم «الشريط السفلي» في style.css) ---------- */
   // طقم أيقونات واحد: shape يمتلئ حين تكون الصفحة هي الحالية، وline التفصيل المحفور داخله
   var DOCK_ICONS = {
-    home: '<path class="shape" d="M4 10.9a2 2 0 0 1 .7-1.5l6-5.1a2 2 0 0 1 2.6 0l6 5.1a2 2 0 0 1 .7 1.5V18a2.2 2.2 0 0 1-2.2 2.2H6.2A2.2 2.2 0 0 1 4 18z"/><path class="line" d="M9.7 20v-4.2a2.3 2.3 0 0 1 4.6 0V20"/>',
-    book: '<rect class="shape" x="4.5" y="3.5" width="15" height="17" rx="2.6"/><path class="line" d="M15.5 3.5v17M8 8.5h4"/>',
-    chat: '<path class="shape" d="M12 4.2c4.7 0 8.2 3 8.2 7.1s-3.5 7.1-8.2 7.1c-1 0-2-.1-2.9-.4L4.9 19.9l.9-3.7a6.9 6.9 0 0 1-2-4.9c0-4.1 3.5-7.1 8.2-7.1Z"/><path class="line dot" d="M8.5 11.3h.01M12 11.3h.01M15.5 11.3h.01"/>',
-    tools: '<rect class="shape" x="4" y="4" width="6.6" height="6.6" rx="1.9"/><rect class="shape" x="13.4" y="4" width="6.6" height="6.6" rx="1.9"/><rect class="shape" x="4" y="13.4" width="6.6" height="6.6" rx="1.9"/><circle class="shape" cx="16.7" cy="16.7" r="3.3"/>',
-    ask: '<circle cx="11" cy="11" r="7"/><path d="M20.2 20.2l-4.2-4.2"/><path class="solid" d="M11 7.1l1.05 2.85L14.9 11l-2.85 1.05L11 14.9l-1.05-2.85L7.1 11l2.85-1.05z"/>'
+    home: '<path class="shape" d="M4 10.9a2 2 0 0 1 .74-1.55l6-4.9a2 2 0 0 1 2.52 0l6 4.9A2 2 0 0 1 20 10.9V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path class="line" d="M9.25 16h5.5"/>',
+    book: '<rect class="shape" x="5" y="3.5" width="14" height="17" rx="2.5"/><path class="line" d="M9 3.5v17M12.5 8.5h3M12.5 12h3"/>',
+    chat: '<path class="shape" d="M12 4.5c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-1 0-2-.15-2.9-.4L5 20l.9-3.4c-1.5-1.3-2.4-3.1-2.4-5.1 0-3.9 3.8-7 8.5-7z"/><path class="line dot" d="M8.4 11.5h.01M12 11.5h.01M15.6 11.5h.01"/>',
+    tools: '<rect class="shape" x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect class="shape" x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect class="shape" x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/><circle class="shape" cx="16.75" cy="7.25" r="3.4"/>',
+    ask: '<circle cx="10.5" cy="10.5" r="7"/><path d="M15.6 15.6l4.9 4.9"/><path class="solid" d="M10.5 6.5c.4 2.6 1.4 3.6 4 4-2.6.4-3.6 1.4-4 4-.4-2.6-1.4-3.6-4-4 2.6-.4 3.6-1.4 4-4z"/>'
   };
+  // التجويف: قوس نصف قطره 26 حول الزر، متمركز على نصف العرض، وكتفاه ينسابان من الخط المستقيم
+  var DOCK_NOTCH = "C-35 .5-28.8 .5-24.4 12.4A26 26 0 0 0 24.4 12.4C28.8 .5 35 .5 41 .5";
   MS.dock = function () {
     var here = (location.pathname.split("/").pop() || "index").replace(/\.html$/, ""), view = new URLSearchParams(location.search).get("view"), ws = here === "workspace";
-    var dock = MS.el("nav", "mobile-dock"), bar = MS.el("div", "dock-bar");
-    dock.setAttribute("aria-label", I18N.t("التنقل الرئيسي")); dock.appendChild(bar);
+    var dock = MS.el("nav", "mobile-dock"); dock.setAttribute("aria-label", I18N.t("التنقل الرئيسي"));
+    dock.innerHTML = '<svg class="dock-shape" aria-hidden="true"><svg x="50%" overflow="visible"><path class="gap" d="M-41 .5' + DOCK_NOTCH + 'z"/><path d="M-400 .5H-41' + DOCK_NOTCH + 'H400V200H-400z"/></svg></svg>';
     // أيقونة، اسم، رابط، هل هي الصفحة الحالية، لوحة js/quick.js (والرابط بديل إن لم تعمل)
     [["home", "الرئيسية", "index.html", here === "index"],
      ["book", "دفتري", "dafter.html", here === "dafter"],
+     ["ask", "ابحث واسأل", "assistant.html", ws && (!view || view === "search"), "ask"],
      ["chat", "الدردشة", "chat.html", here === "chat" || here === "dm"],
-     ["tools", "أدوات الدراسة", "workspace.html?view=tools", here === "exams" || here === "grades" || (ws && ["tools", "planner", "questions", "favorites", "results"].indexOf(view) >= 0), "tools"],
-     ["ask", "ابحث واسأل", "assistant.html", ws && (!view || view === "search"), "ask"]].forEach(function (it) {
+     ["tools", "أدوات الدراسة", "workspace.html?view=tools", here === "exams" || here === "grades" || (ws && ["tools", "planner", "questions", "favorites", "results"].indexOf(view) >= 0), "tools"]].forEach(function (it) {
       var ask = it[0] === "ask", a = MS.el("a", ask ? "is-ask" : ""), ico = MS.el("span", "ico"); a.href = it[2];
       ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + DOCK_ICONS[it[0]] + "</svg>";
       a.appendChild(ico); a.appendChild(MS.el("span", "", it[1]));
-      if (it[3]) { a.setAttribute("aria-current", "page"); if (!ask) a.appendChild(MS.el("i", "dock-pill")); }
+      if (it[3]) { a.setAttribute("aria-current", "page"); if (!ask) a.appendChild(MS.el("i", "dock-mark")); }
       if (it[4]) { a.setAttribute("aria-haspopup", "dialog"); a.addEventListener("click", function (e) { if (!MS.quick || e.ctrlKey || e.metaKey) return; e.preventDefault(); MS.quick[it[4]](); }); }
-      (ask ? dock : bar).appendChild(a);
+      dock.appendChild(a);
     });
     // علامة الصفحة الحالية تنزلق إلى ما ضُغط فوراً، والصفحة التالية ترسمها هناك
-    var pill = bar.querySelector(".dock-pill"), mid = function (a) { return a.offsetLeft + a.offsetWidth / 2; };
-    if (pill) {
-      bar.addEventListener("click", function (e) {
+    var mark = dock.querySelector(".dock-mark"), mid = function (a) { return a.offsetLeft + a.offsetWidth / 2; };
+    if (mark) {
+      dock.addEventListener("click", function (e) {
         var to = e.target.closest("a");
-        if (to && !e.defaultPrevented && !e.ctrlKey && !e.metaKey) pill.style.transform = "translateX(" + (mid(to) - mid(pill.parentNode)) + "px)";
+        if (to && !to.classList.contains("is-ask") && !e.defaultPrevented && !e.ctrlKey && !e.metaKey) mark.style.transform = "translateX(" + (mid(to) - mid(mark.parentNode)) + "px)";
       });
-      window.addEventListener("pageshow", function () { pill.style.transform = ""; });
+      window.addEventListener("pageshow", function () { mark.style.transform = ""; });
     }
     document.body.appendChild(dock);
   };

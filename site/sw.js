@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-crs167";
+var V = "medixa-dk168";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -35,7 +35,7 @@ var SHELL = [
   "css/studio.css?v=nav142",
   "css/study-mode-v5.css",
   "css/study-suite-v85.css",
-  "css/style.css?v=nv165",
+  "css/style.css?v=dk168",
   "css/timetable.css?v=dk163",
   "css/workspace.css?v=dk163",
   "dafter.html",
@@ -47,7 +47,7 @@ var SHELL = [
   "index.html",
   "js/ai-chat.js?v=ai156",
   "js/anki-scheduler.js",
-  "js/app.js?v=nv165",
+  "js/app.js?v=dk168",
   "js/assistant-page.js?v=dk162",
   "js/auth.js?v=nv165",
   "js/chat.js?v=up161",

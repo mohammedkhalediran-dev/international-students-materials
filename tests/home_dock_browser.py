@@ -28,7 +28,7 @@ try:
         v.evaluate("""() => { const l = document.getElementById('latestList'), k = l.querySelector('.latest-item'); if (!k) return; const T = ['session 1 English. Dr(Azizi)', 'مستند ممسوح ضوئيًا 3', 'آداب پزشکی جلسه وانكليسي ١،٢. Dr(Ramezani)', 'A']; for (let i = l.children.length; i < 6; i++) { const c = k.cloneNode(true); c.querySelector('.latest-name').textContent = T[i % 4]; l.appendChild(c); } }""")
         shot(v, "hd_home"); ok(flat(v), "بلا تمرير أفقي للصفحة")
         ok(H(v, "#latest") <= 190, f"أحدث المحاضرات قصيرة ({H(v, '#latest')})"); ok(v.evaluate("(l => l.scrollWidth > l.clientWidth)(document.getElementById('latestList'))"), "تُسحب أفقياً")
-        ok(H(v, ".mobile-dock") <= 60 and H(v, ".dock-bar") == H(v, ".is-ask") == 50 and H(v, ".footer") <= 60, f"الشريط {H(v, '.mobile-dock')} والتذييل {H(v, '.footer')}")
+        ok(H(v, '.mobile-dock') == 48 and v.evaluate("document.querySelector('.is-ask .ico').getBoundingClientRect().height") == 42 and H(v, '.footer') <= 60, f"الشريط {H(v, '.mobile-dock')} والتذييل {H(v, '.footer')}")
         ok(v.locator(".tool-tile").count() == 1 and v.is_visible("#speedAnatomyCard") and v.is_hidden("#aiLaunch"), "بقي المختبر وحده في الرئيسية")
         ok(v.locator(".mobile-dock a[aria-current]").count() == 1, "الرئيسية مميّزة")
         v.evaluate("scrollTo(0, 9e9)"); shot(v, "hd_home2")
