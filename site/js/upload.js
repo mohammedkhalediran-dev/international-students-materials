@@ -2,7 +2,9 @@
    قائمة المرفوعات مع التعديل والحذف والتصفية حسب المساعد. الأسماء المقترحة في js/upload-names.js */
 (function () {
   "use strict";
-  var $ = MS.$, el = MS.el, N = UploadNames;
+  var $ = MS.$, el = MS.el, N = UploadNames, C = MSConvert;
+  var C_ready = "";   // معرّف Google إن كان تحويل Office مفعّلاً
+  C.officeReady().then(function (id) { C_ready = id; });
 
   var KEY = "ms.uploadCode";
   var KEY_COURSE = "ms.uploadCourse";
@@ -405,7 +407,7 @@
 
   /* ---------- رفع ملفات: قائمة الانتظار ---------- */
   function updateSendState() {
-    var pending = queue.filter(function (r) { return r.state !== "done"; }).length;
+    var pending = queue.filter(function (r) { return r.ready && r.state !== "done"; }).length;   // ما لم يُفحص لا يُرفع ولا يمنع غيره
     $("send").disabled = busy || !pending || !$("course").value;
     $("clearQueue").hidden = !queue.length || busy;
     $("queueOptions").hidden = !queue.length;
@@ -417,18 +419,55 @@
     if (!$("course").value) { showMsg(msg, "اختر المادة أولاً، ثم اختر الملفات."); return; }
     var skipped = [];
     var added = 0;
-    Array.prototype.forEach.call(fileList, function (f) {
-      if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") { skipped.push(f.name + ": ليس PDF"); return; }
-      if (f.size > MAX) { skipped.push(f.name + ": أكبر من 20 ميغا"); return; }
+    var files = Array.prototype.slice.call(fileList);
+    var images = files.filter(function (f) { return C.kind(f) === "image"; });
+    var group = $("merge").checked && images.length > 1 ? images : null;
+    if (group) files = files.filter(function (f) { return images.indexOf(f) < 0 || f === images[0]; });
+    files.forEach(function (f) {
+      if (C.kind(f) === "other") { skipped.push(f.name + ": هذا النوع لا يمكن تحويله إلى PDF"); return; }
       var s = N.suggest(f.name);
-      var row = { id: ++rowSeq, file: f, type: s.type, number: s.number, title: s.title, label: s.label, titleAuto: true, labelAuto: true, state: "wait", error: "", hint: "", ui: null };
+      var row = { id: ++rowSeq, file: f, source: f, images: group && f === group[0] ? group : null, ready: false, note: "بانتظار الفحص", type: s.type, number: s.number, title: s.title, label: s.label, titleAuto: true, labelAuto: true, state: "wait", error: "", hint: "", ui: null };
       if (!row.number && row.type === "lecture" && wantedNumber) { row.number = wantedNumber; wantedNumber = null; }
       queue.push(row);
       added++;
+      prepareSoon(row);
     });
     if (skipped.length) showMsg(msg, "لم تُضف هذه الملفات: " + skipped.join("، "));
     if (added) { renderQueue(); renderBoard(); }
     updateSendState();
+  }
+
+  /* كل ملف يُجهَّز ويُفحص قبل الرفع، واحداً بعد الآخر حتى لا تمتلئ ذاكرة iPad */
+  var chain = Promise.resolve();
+  function prepareSoon(row) { chain = chain.then(function () { return prepareRow(row); }); }
+  function note(row, text) { row.note = text; paintRowState(row); updateSendState(); }
+  function step(row) { return function (i, n) { note(row, "فحص الصفحة " + i + " من " + n); }; }
+  function accept(row, r) {
+    row.file = r.file; row.result = r; row.ready = !r.review;
+    row.note = "سليم: " + r.pages + " صفحة" + (row.source !== r.file ? " · حُوّل إلى PDF" : "") + (r.warnings.length ? " · " + r.warnings.join(" · ") : "") + (r.review ? " · راجع الصفحات قبل الرفع" : "");
+  }
+  async function prepareRow(row) {
+    if (queue.indexOf(row) < 0) return;
+    row.error = ""; row.bad = false; note(row, "جارٍ التجهيز والفحص...");
+    try {
+      if (C.kind(row.source) === "office") {
+        row.office = true;
+        note(row, (await C.officeReady()) ? "ملف Office: اضغط «حوّل عبر Google». يُرفع مؤقتاً إلى Drive الخاص بك ثم يُحذف." : C.officeHelp());
+        return;
+      }
+      accept(row, row.images ? await C.fromImages(row.images, step(row)) : await C.prepare(row.source, step(row)));
+    } catch (e) { row.bad = true; row.note = e.text || "تعذّر تجهيز الملف."; }
+    paintRowState(row); updateSendState();
+  }
+  async function convertOffice(row) {
+    row.error = ""; row.bad = false; note(row, "جارٍ التحويل عبر Google...");
+    try { accept(row, await C.viaDrive(row.source, step(row))); }
+    catch (e) { row.bad = true; row.note = e.text || "تعذّر التحويل."; }
+    paintRowState(row); updateSendState();
+  }
+  async function reviewRow(row) {
+    var ok = await C.preview(row.result, !row.ready);
+    if (ok) { row.ready = true; row.note = "روجعت: " + row.result.pages + " صفحة"; paintRowState(row); updateSendState(); }
   }
 
   /* يملأ الحقول المقترحة (لا يلمس ما كتبه المشرف بيده): عنوان المحاضرة الموجودة، واسم ظاهر غير مكرر */
@@ -479,11 +518,16 @@
     var u = row.ui;
     if (!u) return;
     u.root.classList.toggle("is-done", row.state === "done");
-    u.root.classList.toggle("is-error", !!row.error);
+    u.root.classList.toggle("is-error", !!(row.error || row.bad));
+    u.status.classList.toggle("is-ok", !row.error && !!row.ready);
+    u.status.classList.toggle("is-wait", !row.error && !row.bad && !row.ready);
     var text = "";
     if (row.state === "done") text = "تم الرفع";
     else if (row.state === "up") text = "جارٍ الرفع...";
     else if (row.error) text = row.error;
+    else text = row.note || "";
+    if (u.convert) u.convert.hidden = !(row.office && !row.result && C_ready);
+    if (u.view) { u.view.hidden = !row.result; u.view.textContent = row.ready ? "معاينة الصفحات" : "راجع الصفحات"; }
     u.status.textContent = text;
     u.status.hidden = !text;
     var locked = row.state === "up" || row.state === "done" || busy;
@@ -503,7 +547,7 @@
     queue.forEach(function (row) {
       var root = el("div", "up-row");
       var head = el("div", "up-row-head");
-      head.appendChild(el("span", "up-row-file up-ltr", row.file.name + " (" + mb(row.file.size) + ")"));
+      head.appendChild(el("span", "up-row-file up-ltr", (row.images ? row.images.length + " صور · " : "") + row.source.name + " (" + mb(row.source.size) + ")"));
       var remove = el("button", "btn btn-secondary btn-sm", "إزالة");
       remove.type = "button";
       remove.addEventListener("click", function () {
@@ -537,7 +581,12 @@
       root.appendChild(status);
 
       type.classList.add("r-type"); number.classList.add("r-number"); title.classList.add("r-title"); label.classList.add("r-label");
-      row.ui = { root: root, type: type, number: number, title: title, label: label, hint: hint, status: status, remove: remove };
+      var tools = el("div", "up-actions"), convert = el("button", "btn btn-primary btn-sm", "حوّل عبر Google"), view = el("button", "btn btn-secondary btn-sm", "معاينة الصفحات");
+      convert.type = view.type = "button";
+      convert.addEventListener("click", function () { convertOffice(row); });
+      view.addEventListener("click", function () { reviewRow(row); });
+      tools.appendChild(convert); tools.appendChild(view); root.appendChild(tools);
+      row.ui = { root: root, type: type, number: number, title: title, label: label, hint: hint, status: status, remove: remove, convert: convert, view: view };
 
       type.addEventListener("change", function () { row.type = type.value; row.error = ""; refreshRows(false); });
       number.addEventListener("input", function () {
@@ -629,8 +678,8 @@
   function validateRows() {
     var bad = false;
     queue.forEach(function (r) {
+      if (r.state === "done" || !r.ready) return;
       r.error = "";
-      if (r.state === "done") return;
       if (r.type === "lecture" && !r.number) r.error = "اكتب رقم المحاضرة.";
       else if (r.number && !(r.number >= 1 && r.number <= 999)) r.error = "رقم المحاضرة بين 1 و999.";
       else if (r.number && !String(r.title || "").trim()) r.error = "اكتب عنوان المحاضرة.";
@@ -649,7 +698,7 @@
     if (!courseId) { showMsg(msgBox, "اختر المادة أولاً."); return; }
     if (!validateRows()) { showMsg(msgBox, "أكمل الحقول الناقصة في الملفات المظللة ثم أعد المحاولة."); return; }
 
-    var pending = queue.filter(function (r) { return r.state !== "done"; });
+    var pending = queue.filter(function (r) { return r.ready && r.state !== "done"; });
     var totalBytes = pending.reduce(function (n, r) { return n + r.file.size; }, 0) || 1;
     var sentBefore = 0, ok = 0, failed = 0, stopped = false;
     setBusy(true);

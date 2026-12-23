@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant, deltaOf } from "../functions/_lib/assistant.js";
-import { syncKb, searchKb, splitPages, chunkPages, keywords, kbStatus, SITE_GUIDE, defaultDeps, geminiOcr, OCR_MAX_BYTES } from "../functions/_lib/kb.js";
+import { syncKb, searchKb, splitPages, chunkPages, keywords, kbStatus, SITE_GUIDE, defaultDeps, geminiOcr, OCR_MAX_BYTES, geminiOcrFile, ocrReport, OCR_FILE_MAX_BYTES } from "../functions/_lib/kb.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
@@ -197,6 +197,72 @@ ok(j2.ok && (await searchKb(aenv, ["complement"])).length === 1, "«علّمه �
   ok(out === "## Page 1\nHello" && /gemini-flash-lite-latest:generateContent$/.test(call.url) && call.key === "k" && part.mime_type === "application/pdf" && atob(part.data).startsWith("%PDF") && /## Page N/.test(call.body.contents[0].parts[1].text), "طلب واحد بالملف كاملاً ونموذج Flash-Lite المجاني");
   let big = false; try { await geminiOcr({ GEMINI_API_KEY: "k" }, new ArrayBuffer(OCR_MAX_BYTES + 1), fake); } catch (e) { big = /too_big/.test(e.message); }
   ok(big, "ملف أكبر من الحد لا يُرسل");
+}
+
+
+// ---- قراءة الملفات المصوّرة بيد المشرف: قراءة ← مراجعة ← حفظ أو استبعاد، وإيقاف الكل
+{
+  for (const f of ["0040_ai_usage", "0041_kb_ocr"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+  // طلبات Gemini الفعلية: رفع الملف (بلا ترميز)، انتظار المعالجة، القراءة بالرابط، ثم حذف الملف
+  const calls = [];
+  const fake = async (url, init = {}) => {
+    calls.push({ url, method: init.method || "GET", h: init.headers || {}, body: init.body });
+    if (url.endsWith("/upload/v1beta/files")) return new Response("{}", { status: 200, headers: { "x-goog-upload-url": "https://up.test/u1" } });
+    if (url === "https://up.test/u1") return new Response(JSON.stringify({ file: { name: "files/abc", uri: "https://g.test/files/abc", state: "PROCESSING" } }), { status: 200 });
+    if (url.endsWith("/v1beta/files/abc") && (init.method || "GET") === "GET") return new Response(JSON.stringify({ name: "files/abc", uri: "https://g.test/files/abc", state: "ACTIVE" }), { status: 200 });
+    if (url.endsWith("/v1beta/files/abc")) return new Response("{}", { status: 200 });
+    if (url.includes(":generateContent")) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "## Page 1\nSurfactant reduces surface tension.\n## Page 2\nType II pneumocytes secrete surfactant." }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 200 + 3 * 258, candidatesTokenCount: 30 } }), { status: 200 });
+    return new Response("no", { status: 404 });
+  };
+  const pdf = new TextEncoder().encode("%PDF-1.4 scan").buffer;
+  const r = await geminiOcrFile({ GEMINI_API_KEY: "k", DB }, pdf, fake, async () => {});
+  const gen = calls.find((c) => c.url.includes(":generateContent")), genBody = JSON.parse(gen.body);
+  ok(r.text.includes("Type II") && r.finish === "STOP" && calls[1].body === pdf && calls[1].h["X-Goog-Upload-Command"] === "upload, finalize", "الملف يُرفع كما هو (بلا ترميز يستهلك وقت المعالج)");
+  ok(genBody.contents[0].parts[0].file_data.file_uri === "https://g.test/files/abc" && /gemini-flash-lite-latest:generateContent$/.test(gen.url) && calls.some((c) => c.method === "GET" && c.url.endsWith("files/abc")), "ينتظر حتى يصبح الملف جاهزاً ثم يقرؤه Flash-Lite المجاني");
+  ok(calls.at(-1).method === "DELETE" && calls.at(-1).url.endsWith("files/abc"), "ويحذف الملف من Gemini بعد القراءة");
+  const use = DB._db.prepare("SELECT requests, errors FROM ai_usage WHERE model = 'ocr:gemini-flash-lite-latest'").get();
+  ok(use && use.requests === 1 && use.errors === 0, "القراءة تُحسب طلباً واحداً في عدّاد Gemini");
+  let big = false; try { await geminiOcrFile({ GEMINI_API_KEY: "k" }, new ArrayBuffer(OCR_FILE_MAX_BYTES + 1), fake); } catch (e) { big = /too_big/.test(e.message); }
+  ok(big, "ملف أكبر من 45 ميغا لا يُرسل");
+  const rep = ocrReport("## Page 1\nAlpha beta gamma delta epsilon zeta eta theta.\n## Page 3\nx", 200 + 4 * 258, "MAX_TOKENS");
+  ok(rep.filePages === 4 && rep.pagesRead === 2 && rep.missing.join() === "2,4" && rep.thin.join() === "3" && rep.truncated, "تقرير الجودة: عدد صفحات الملف، والناقصة، والفارغة، والمقطوع");
+
+  // المسار عبر الخادم
+  const scan = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1";
+  manifest.push({ id: scan, courseId: "physiology-respiratory", number: 9, title: "Scanned surfactant", size: 13, kind: "file" });
+  texts[scan] = "";
+  t += 60 * 60000;
+  await syncKb(env, { now: t, deps, force: true, maxDocs: 9 });
+  ok(DB._db.prepare("SELECT error FROM kb_docs WHERE doc_id = ?").get("u:" + scan).error === "no_text", "الملف المصوّر بلا نص قبل القراءة");
+  let ocrCalls = 0;
+  deps.ocrFile = async () => { ocrCalls++; return { text: "## Page 1\nSurfactant: dipalmitoyl phosphatidylcholine lowers alveolar surface tension.\n## Page 2\nType II pneumocytes secrete surfactant.", model: "m", tin: 200 + 2 * 258, tout: 40, finish: "STOP", ms: 5 }; };
+  const q = (path, method) => jcall(9, undefined, path, method);
+  ok((await jcall(1, undefined, "/api/assistant/kb/ocr")).s === 403 && (await jcall(1, undefined, "/api/assistant/kb/ocr?id=" + scan + "&do=read", "POST")).s === 403, "قراءة الملفات المصوّرة للمشرف فقط");
+  x = await q("/api/assistant/kb/ocr");
+  ok(x.j.ok && x.j.docs.some((d) => d.id === scan && d.error === "no_text") && x.j.cap === 12, "القائمة تُظهر الملف بلا نص والحد اليومي");
+  ok((await q("/api/assistant/kb/ocr?id=../x&do=read", "POST")).s === 400, "رقم ملف غير صالح يُرفض");
+  x = await q("/api/assistant/kb/ocr?id=" + scan + "&do=read", "POST");
+  ok(x.j.ok && ocrCalls === 1 && x.j.report.pagesRead === 2 && x.j.report.filePages === 2 && !x.j.report.missing.length && x.j.report.samples[1].head.startsWith("Type II"), "القراءة تعيد تقريراً وعينة من كل صفحة");
+  ok(!(await searchKb(env, ["pneumocytes"])).length, "وقبل الحفظ لا يصل شيء للطلاب");
+  x = await q("/api/assistant/kb/ocr?id=" + scan + "&page=2");
+  ok(x.j.ok && x.j.text === "Type II pneumocytes secrete surfactant.", "نص صفحة واحدة للمقارنة بالأصل");
+  x = await q("/api/assistant/kb/ocr?id=" + scan + "&do=save", "POST");
+  const hit = (await searchKb(env, ["pneumocytes"]))[0];
+  ok(x.j.ok && x.j.pages === 2 && hit && hit.page === 2 && hit.number === 9, "بعد الحفظ: يُبحث فيه برقم المحاضرة والصفحة");
+  ok(DB._db.prepare("SELECT status, error FROM kb_docs WHERE doc_id = ?").get("u:" + scan).error === "ocr" && !DB._db.prepare("SELECT 1 FROM kb_ocr").get(), "ويُعلَّم مقروءاً بالصور ويُحذف النص المنتظر");
+  await syncKb(env, { now: t + 5 * 60000, deps, force: true, maxDocs: 9 });
+  ok(DB._db.prepare("SELECT status FROM kb_docs WHERE doc_id = ?").get("u:" + scan).status === "indexed" && ocrCalls === 1, "المزامنة لا تعيد قراءته ولا تمسحه");
+  x = await q("/api/assistant/kb/ocr?id=" + scan + "&do=exclude", "POST");
+  ok(x.j.ok && !(await searchKb(env, ["pneumocytes"])).length && DB._db.prepare("SELECT error FROM kb_docs WHERE doc_id = ?").get("u:" + scan).error === "ocr_excluded", "«استبعد» يخرجه من الفهرس");
+  await q("/api/assistant/kb/ocr?id=" + scan + "&do=read", "POST");
+  await q("/api/assistant/kb/ocr?id=" + scan + "&do=save", "POST");
+  ok((await searchKb(env, ["pneumocytes"])).length === 1, "ويمكن قراءته وحفظه من جديد");
+  x = await q("/api/assistant/kb/ocr?do=off", "POST");
+  ok(x.j.ok && x.j.removed === 2 && !(await searchKb(env, ["pneumocytes"])).length && DB._db.prepare("SELECT error FROM kb_docs WHERE doc_id = ?").get("u:" + scan).error === "no_text", "«أوقف الكل» يخرج كل ما قُرئ بالصور ويعيده كما كان");
+  DB._db.prepare("UPDATE ai_usage SET requests = 50 WHERE model = 'ocr:gemini-flash-lite-latest'").run();
+  x = await q("/api/assistant/kb/ocr?id=" + scan + "&do=read", "POST");
+  ok(x.j.error === "daily_cap" && ocrCalls === 2, "بعد الحد اليومي لا قراءة جديدة (تبقى حصة Gemini للطلاب)");
+  delete deps.ocrFile;
 }
 
 console.log("ASSISTANT KB OK: " + n + " checks");

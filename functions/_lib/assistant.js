@@ -10,7 +10,7 @@ import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
-import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
+import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
 import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS } from "./assistant-eval.js";
@@ -878,6 +878,33 @@ export async function handleAssistant(req, env, opts = {}) {
     return json({ ok: true, day: dayUTC(now), nodes, usage: rows.map((r) => ({ ...r, avg_ms: r.requests ? Math.round(r.ms_total / r.requests) : null })), cooldown: [...cd.values()].map((c) => ({ ...c, until: new Date(c.until).toISOString() })) });
   }
   // «ذاكرة» المساعد: حالة الفهرس وتسريعه (المشرف فقط)
+  // قراءة الملفات المصوّرة (المشرف فقط): GET القائمة أو نص صفحة، وPOST do=read|save|exclude|off
+  if (p === "/api/assistant/kb/ocr") {
+    if (user.role !== "admin") return fail("forbidden", 403);
+    const id = String(url.searchParams.get("id") || "");
+    if (id && !/^[0-9a-f-]{36}$/.test(id)) return fail("bad_id", 400);
+    try {
+      if (req.method === "GET") {
+        if (id && url.searchParams.get("page")) return json(await ocrPage(env, id, url.searchParams.get("page")));
+        return json({ ok: true, ...(await ocrList(env)) });
+      }
+      if (req.method !== "POST") return fail("not_found", 404);
+      const origin = req.headers.get("origin");
+      if (origin && origin !== url.origin) return fail("forbidden", 403);
+      const act = url.searchParams.get("do");
+      if (act === "off") return json(await ocrOff(env));
+      if (!id) return fail("bad_id", 400);
+      if (act === "read") {
+        if (!env.GEMINI_API_KEY && !(opts.kbDeps && opts.kbDeps.ocrFile)) return json({ ok: false, error: "no_gemini_key" });
+        return json(await ocrRead(env, opts.kbDeps || defaultDeps(env), id, now));
+      }
+      if (act === "save") return json(await ocrSave(env, id, { now }));
+      if (act === "exclude") return json(await ocrExclude(env, id));
+      return fail("bad_action", 400);
+    } catch (e) {
+      return json({ ok: false, error: "exception", message: String((e && e.message) || e).slice(0, 300) });
+    }
+  }
   if (p === "/api/assistant/kb" || p === "/api/assistant/kb/sync") {
     if (user.role !== "admin") return fail("forbidden", 403);
     if (p === "/api/assistant/kb/sync") {
