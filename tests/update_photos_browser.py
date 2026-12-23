@@ -32,7 +32,7 @@ class Front(BaseHTTPRequestHandler):  # الموقع نفسه، مع رقم نس
 web = ThreadingHTTPServer(("127.0.0.1", P2), Front); web.daemon_threads = True; threading.Thread(target=web.serve_forever, daemon=True).start()
 def update(br):
     c = br.new_context(viewport={"width": 390, "height": 780}); c.set_default_timeout(9000)
-    c.add_init_script("try{localStorage.setItem('ms.sem','3');localStorage.setItem('ms.guest','true')}catch(e){}")
+    c.add_init_script("try{localStorage.setItem('ms.sem','3');localStorage.setItem('ms.guest','true');localStorage.setItem('ms.tour','1')}catch(e){}")
     v = c.new_page(); v.on("pageerror", lambda e: errs.append("sw: " + str(e))); loads = []; v.on("load", lambda: loads.append(1))
     shown = lambda: v.evaluate("document.documentElement.dataset.ver")
     # الزيارة الأولى: تثبيت بلا إعادة تحميل
@@ -49,7 +49,7 @@ def update(br):
 def photos(br):
     def user(e, name, vp, touch=False):
         c = br.new_context(viewport=vp, has_touch=touch, service_workers="block"); c.set_default_timeout(7000)
-        c.add_init_script("try{localStorage.setItem('ms.sem','3');localStorage.setItem('ms.authed','true')}catch(e){}")
+        c.add_init_script("try{localStorage.setItem('ms.sem','3');localStorage.setItem('ms.authed','true');localStorage.setItem('ms.tour','1')}catch(e){}")
         h = {"content-type": "application/json", "origin": B[:-1]}; tok = c.request.get(B + f"__test/token?email={e}&sub={e}&name={name}").text()
         assert c.request.post(B + "api/auth/google", data=json.dumps({"credential": tok}), headers=h).ok
         c.request.put(B + "api/sync", data=json.dumps({"items": {"ms.sem": {"v": 3, "t": int(time.time() * 1000)}}}), headers=h)
