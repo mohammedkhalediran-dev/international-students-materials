@@ -1,4 +1,5 @@
 // node --no-warnings tests/assistant_reliability_check.mjs — المساعد لا يعلق: حصة Gemini المجانية تنتهي ← Flash-Lite،
+// المسار القديم (ASSISTANT_V12=0): ما زال طريق الرجوع للطلاب إن أُطفئ المساعد الجديد
 // Workers AI المعلّق يُقطع بمهلة فيصل للطالب خطأ واضح بدل الانتظار بلا نهاية، والوكيل البطيء يتحوّل لجواب مباشر.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -25,7 +26,7 @@ const t = Date.UTC(2026, 11, 22, 10);
 const ask = async (env, question) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, mode: "ask", question }) });
   const t0 = Date.now();
-  const res = await handleAssistant(req, env, { currentUser: async () => ({ id: 1, role: "student" }), now: () => t, fetch: fetchMock });
+  const res = await handleAssistant(req, { ASSISTANT_V12: "0", ...env }, { currentUser: async () => ({ id: 1, role: "student" }), now: () => t, fetch: fetchMock });
   const ev = (await new Response(res.body).text()).split("\n\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)));
   return { ev, ms: Date.now() - t0, text: ev.reduce((s, e) => (e.reset ? "" : s + (e.d || "")), "") };
 };
