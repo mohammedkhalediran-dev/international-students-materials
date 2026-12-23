@@ -470,6 +470,43 @@
     main.appendChild(jump);
     function jumpShow() { jump.hidden = app.classList.contains("ai-empty") || nearEnd(); }
     jump.addEventListener("click", function () { scroller.scrollTop = scroller.scrollHeight; jumpShow(); });
+    /* طلب زيادة حد الأسئلة: نص حالته، وزر الطلب حين تنفد الأسئلة. المشرف وحده يقرر */
+    function reqText(r) {
+      if (!r) return "";
+      if (r.status === "open") return T("أُرسل طلبك لزيادة الحد، وينتظر قرار المشرف.");
+      if (r.status === "approved") return r.open ? T("قُبل طلبك: أسئلتك الآن بلا حد شخصي.") : T("قُبل طلبك: صار حدك") + " " + r.granted + " " + T("سؤالاً يومياً.");
+      return T("لم يُقبل طلب زيادة الحد هذه المرة، ويبقى حدك كما هو.");
+    }
+    function limitAsk(m, j) {
+      var box = el("div", "ai-limit-req"); box.dir = "auto";
+      if (j.request) { box.appendChild(el("p", "ai-limit-st", reqText(j.request))); m.appendChild(box); return; }
+      if (!j.can_request) return;
+      var b = el("button", "ai-chip ai-limit-btn", T("اطلب زيادة حد الأسئلة")); b.type = "button";
+      var st = el("p", "ai-limit-st", T("يصل طلبك إلى المشرف، وهو يقرر. لا يتغير حدك قبل قراره."));
+      b.addEventListener("click", function () {
+        b.disabled = true; st.textContent = T("أرسل الطلب…");
+        fetch("api/assistant/limit-request", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}" })
+          .then(function (r) { return r.json().catch(function () { return {}; }); })
+          .then(function (r) {
+            if (r && r.ok && r.request) { b.remove(); st.textContent = reqText(r.request); }
+            else { b.disabled = false; st.textContent = (r && r.message) || T("تعذر إرسال الطلب، حاول مرة أخرى."); }
+          }, function () { b.disabled = false; st.textContent = T("تعذر الاتصال، تحقق من الإنترنت."); });
+      });
+      box.appendChild(b); box.appendChild(st); m.appendChild(box);
+    }
+    // قرار المشرف في طلب حديث: يظهر سطراً واحداً تحت مربع الكتابة مرة واحدة
+    function checkRequest() {
+      if (!window.fetch) return;
+      fetch("api/assistant/limit-request", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        var r = j && j.request; if (!r) return;
+        var key = "ms.aiLimitSeen", seen = ""; try { seen = localStorage.getItem(key) || ""; } catch (e) { /* خاص */ }
+        if (r.status === "open" || (r.handled_at && r.handled_at > Date.now() - 3 * 864e5 && seen !== String(r.id))) {
+          note.textContent = reqText(r); note.classList.toggle("is-quota", r.status === "refused");
+          if (r.status !== "open") try { localStorage.setItem(key, String(r.id)); } catch (e) { /* خاص */ }
+        }
+      }).catch(function () { /* بلا اتصال */ });
+    }
+    setTimeout(checkRequest, 0);
     function setQuota(q) { if (!q) return; if (q.open) { note.textContent = T("أسئلتك اليوم بلا حد شخصي"); note.classList.remove("is-quota"); return; } note.textContent = T("المتبقي اليوم:") + " " + q.remaining + " / " + q.limit; note.classList.toggle("is-quota", q.remaining <= 5); }
     function hasLecture() { return !!(current || opts.context); }
     function showHero(on) { hero.hidden = !on; starters.hidden = !on; app.classList.toggle("ai-empty", on); if (on) drawRecent(); }
@@ -775,6 +812,32 @@
             var ul = el("ul", "ai-eval"); b.appendChild(ul);
             if (!j.found.length) ul.appendChild(el("li", "", q.length < 2 ? T("اكتب حرفين على الأقل") : T("لا يوجد طالب بهذا الاسم")));
             j.found.forEach(function (x) { ul.appendChild(rowOf(x, j.base, j.max)); });
+          }
+          var open = (j.requests || []).filter(function (x) { return x.status === "open"; });
+          if (open.length) {
+            b.appendChild(el("p", "ai-sheet-h", T("طلبات زيادة الحد") + " (" + open.length + ")"));
+            var ulr = el("ul", "ai-eval"); b.appendChild(ulr);
+            open.forEach(function (x) {
+              var li = el("li", "");
+              var h = el("p", "ai-eval-q", x.name + (x.username ? " · @" + x.username : "")); h.dir = "auto"; li.appendChild(h);
+              if (x.note) { var nt = el("p", "ai-eval-x", x.note); nt.dir = "auto"; li.appendChild(nt); }
+              var st = el("small", "", T("نفدت أسئلته اليوم ويطلب حداً أعلى")); li.appendChild(st);
+              var row = el("div", "ai-acts"); row.style.flexWrap = "wrap"; row.style.gap = "6px"; row.style.marginInlineStart = "0"; li.appendChild(row);
+              function decide(body, label) {
+                return ocrChip(label, function () {
+                  st.textContent = T("انتظر…");
+                  limCall("api/assistant/limits", Object.assign({ request_id: x.id }, body)).then(function (r) {
+                    if (!r || !r.ok) { st.textContent = T("تعذر") + ": " + ((r && (r.message || r.error)) || "error"); return; }
+                    row.remove(); li.className = r.request.status === "approved" ? "is-pass" : "is-fail";
+                    st.textContent = r.request.status === "approved" ? T("قُبل") + ": " + (r.request.open ? T("مفتوح") : r.request.granted + " " + T("سؤالاً يومياً")) : T("رُفض، وبقي حده كما هو");
+                  }, function () { st.textContent = T("تعذر الاتصال"); });
+                });
+              }
+              [60, 100, 200].forEach(function (n) { if (n <= j.max) row.appendChild(decide({ decision: "approve", daily: n }, T("اقبل") + " " + n)); });
+              row.appendChild(decide({ decision: "approve", open: true }, T("اقبل مفتوحاً")));
+              row.appendChild(decide({ decision: "refuse" }, T("ارفض")));
+              ulr.appendChild(li);
+            });
           }
           b.appendChild(el("p", "ai-sheet-h", T("طلاب بحد خاص") + " (" + j.limits.length + ")"));
           var ul2 = el("ul", "ai-eval"); b.appendChild(ul2);
@@ -1391,7 +1454,8 @@
         var a = el("a", "", T("سجّل الدخول لتستخدم المساعد الذكي"));
         a.href = "login.html?next=" + encodeURIComponent(opts.back || location.pathname.split("/").pop() + location.search);
         wait.appendChild(a);
-      } else fail(wait, res.j.message || T("حدث خطأ، حاول مرة أخرى."));
+      } else if (res.j && res.j.error === "quota") { wait._retry = null; fail(wait, res.j.message); limitAsk(wait, res.j); } // إعادة المحاولة لا تفيد قبل الغد أو قرار المشرف
+      else fail(wait, res.j.message || T("حدث خطأ، حاول مرة أخرى."));
       if (res.j && res.j.quota) setQuota(res.j.quota);
     }
 
