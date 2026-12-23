@@ -107,6 +107,24 @@ ok(v12Tail("هلو", [], "en", true) === "" && v12Tail("اشرح الكلية", 
 plan = [{ sse: ["**Glomerular filtration**\nالترشيح…"] }]; sent = [];
 await ask({ question: "اشرح لي آلية الترشيح الكبيبي", explain: "ar" }, env);
 ok(/Medical explanations and exam questions: explain in Arabic/.test(sys()), "من اختار «العربية مع المصطلحات» ← الشرح عربي");
+// أسماء عربية معتمدة: النماذج المجانية سمّت الـ hypothalamus «المهاد» والـ posterior pituitary «النخاع الخلفي» في جواب حقيقي (23 ديسمبر)
+plan = [{ sse: ["**Hypothalamus**\nالوطاء…"] }]; sent = [];
+await ask({ question: "ما علاقة الـ hypothalamus بالـ posterior pituitary؟", explain: "ar" }, env);
+ok(/name a medical term in Arabic only with the name listed here/.test(sys()) && sys().includes("posterior pituitary = الفص الخلفي للغدة النخامية") && sys().includes("hypothalamus = الوِطاء (تحت المهاد)") && !sys().includes("macula densa ="), "شرح عربي ← قائمة الأسماء العربية المعتمدة للمصطلحات الظاهرة فقط");
+plan = [{ sse: ["The hypothalamus…"] }]; sent = [];
+await ask({ question: "What links the hypothalamus to the posterior pituitary?" }, env);
+ok(!/Arabic medical names/.test(sys()), "سؤال وشرح بالإنجليزية ← بلا القائمة");
+{
+  const g = await import("../functions/_lib/glossary-ar.js");
+  ok(g.wrongArabic("تُفرز النوى الجانبية في المهاد هرموناً يُخزّن في النخاع الخلفي").join() === "hypothalamus,posterior pituitary,paraventricular nucleus", "الفحص يلتقط الترجمات الخاطئة الثلاث التي رأيناها");
+  ok(!g.wrongArabic("يقع الوطاء تحت المهاد، والفص الخلفي للغدة النخامية يخزّن الهرمون").length && !g.wrongArabic("المهادي").length, "ولا يعترض على الاسم الصحيح أو على «تحت المهاد»");
+  ok(g.termsIn("Type II pneumocytes and Sertoli cells; the macula densa").map((k) => k.en).join() === "type ii pneumocyte,macula densa,sertoli cells", "يعرف المصطلح بصيغة الجمع وبلا حساسية لحالة الأحرف");
+  const kb = await import("../functions/_lib/kb.js"), ev = await import("../functions/_lib/assistant-eval.js");
+  ok(kb.rerankQuery("What does my lecture say about surfactant and type II cells?", ["surfactant", "type"]) === "What does my lecture say about surfactant and type II cells?" && kb.rerankQuery("ماذا تقول محاضرتي عن الـ surfactant؟", ["surfactant", "محاضرتي"]) === "surfactant", "الترتيب: السؤال الإنجليزي كاملاً، والعربي بكلماته الإنجليزية فقط");
+  const fx = ev.RETRIEVAL_SET.find((c) => c.id === "ret-surfactant");
+  ok(ev.RETRIEVAL_SET.length === 9 && ev.retrievalHit(fx, [{ courseId: "x", page: 1 }, { courseId: "physiology-respiratory", page: 17 }]) && !ev.retrievalHit(fx, [{ courseId: "x" }, { courseId: "y" }, { courseId: "z" }, { courseId: "physiology-respiratory", page: 16 }]), "فحص البحث: الصفحة الصحيحة بين أول 3 نتائج فقط");
+  ok(g.AR_TERMS.every(([en, ar]) => /^[a-z0-9' -]+$/.test(en) && /[\u0600-\u06FF]/.test(ar)) && new Set(g.AR_TERMS.map(([en]) => en)).size === g.AR_TERMS.length, "القائمة: كل مصطلح مرة واحدة ومعه اسم عربي");
+}
 
 // 4) خطأ حقيقي من Gemini يُحفظ نصه (مثل اسم نموذج غير موجود أو مفتاح مرفوض)، ثم Lite، ثم Workers
 clearCool();

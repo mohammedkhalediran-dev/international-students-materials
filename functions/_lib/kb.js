@@ -100,7 +100,7 @@ export async function geminiOcr(env, buf, fetchImpl = fetch) {
    لا يدخل الفهرس (ولا يراه الطلاب) إلا حين يحفظه المشرف بعد المراجعة. «استبعد» يخرجه، و«أوقف الكل» يخرج كل ما قُرئ.
    لا يجري في الخلفية: كل قراءة طلب من المشرف ينتظره (لا حد 30 ثانية ولا إعادة تلقائية تستهلك الحصة). */
 export const OCR_FILE_MAX_BYTES = 45 * 1024 * 1024; // حد PDF في Files API 50 ميغا
-export const PDF_PAGE_TOKENS = 258; // Gemini يحسب كل صفحة PDF بـ 258 كلمة رمزية
+export const PDF_PAGE_TOKENS = 545; // ما قيس فعلاً على ملفات ميدكسا (ملفا 88 و19 صفحة): Gemini يحسب الصفحة نحو 545 كلمة رمزية، لا 258
 const GAPI = "https://generativelanguage.googleapis.com";
 export async function geminiOcrFile(env, buf, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
   if (!env.GEMINI_API_KEY) throw new Error("no_gemini_key");
@@ -517,9 +517,10 @@ export async function rerank(env, query, items, topK = 6) {
       contexts: items.map((x) => ({ text: ((x.title ? x.title + ". " : "") + x.text).slice(0, 900) })),
       top_k: Math.min(topK, items.length)
     });
-    const out = await Promise.race([run, new Promise((ok) => setTimeout(() => ok(null), 1500))]);
+    let timer;
+    const out = await Promise.race([run, new Promise((ok) => { timer = setTimeout(() => ok(null), Number(env.KB_RERANK_MS) || 2500); })]).finally(() => clearTimeout(timer));
     const list = Array.isArray(out) ? out : out && Array.isArray(out.response) ? out.response : null;
-    if (!list || !list.length) return items.slice(0, topK);
+    if (!list || !list.length) return unranked(items, topK);
     const seen = new Set(), res = [];
     for (const r of list.slice().sort((a, b) => b.score - a.score)) {
       const i = Number(r.id);
@@ -528,7 +529,16 @@ export async function rerank(env, query, items, topK = 6) {
     }
     for (let i = 0; i < items.length && res.length < topK; i++) if (!seen.has(i)) res.push(items[i]);
     return res.slice(0, topK);
-  } catch { return items.slice(0, topK); }
+  } catch { return unranked(items, topK); }
+}
+// الترتيب لم يُجب (تأخر أو خطأ): الترتيب الأصلي مع علامة، حتى يظهر ذلك في الفحص بدل أن يمر صامتاً
+const unranked = (items, topK) => { const r = items.slice(0, topK); r.unranked = true; return r; };
+// سؤال إنجليزي (أغلبه حروف لاتينية): نموذج الترتيب يقرأ السؤال كاملاً، فهو يفهم الجملة أفضل من كلمات متفرقة.
+// سؤال عربي: الكلمات الإنجليزية المستخرجة منه (نموذج الترتيب إنجليزي).
+export function rerankQuery(query, words) {
+  const q = String(query || "").trim(), letters = q.replace(/[^\p{L}]/gu, ""), latin = letters.replace(/[^a-zA-Z]/g, "");
+  if (q && letters.length && latin.length / letters.length >= 0.6) return q.slice(0, 500);
+  return words.filter((x) => /^[a-z]/.test(x)).join(" ") || q;
 }
 
 /* ---------- استرجاع يصحّح نفسه (فكرة Corrective RAG من awesome-llm-apps، Apache-2.0؛ الكود مكتوب من جديد) ----------
@@ -536,8 +546,8 @@ export async function rerank(env, query, items, topK = 6) {
    3) إن بقيت ضعيفة: weak = true فيقول المساعد بوضوح إن المحاضرات لا تغطي السؤال بدل أن يخترع. */
 export const minScore = (env) => (Number(env.KB_MIN_SCORE) > 0 ? Number(env.KB_MIN_SCORE) : 0.2);
 export async function retrieve(env, { query = "", words = [], courses = null, utype = null, topK = 6, expand = null, embedFn = null } = {}) {
-  const rq = (w) => w.filter((x) => /^[a-z]/.test(x)).join(" ") || query;
-  const run = async (w) => rerank(env, rq(w), await hybridSearch(env, { terms: w, query, courses, utype, limit: 14, embedFn }), topK);
+  let reranked = true;
+  const run = async (w) => { const r = await rerank(env, rerankQuery(query, w), await hybridSearch(env, { terms: w, query, courses, utype, limit: 14, embedFn }), topK); if (r.unranked && r.length) reranked = false; return r; };
   const best = (list) => (list.length ? (list[0].score == null ? 1 : list[0].score) : 0);
   const min = minScore(env);
   let items = await run(words), corrected = false;
@@ -551,7 +561,7 @@ export async function retrieve(env, { query = "", words = [], courses = null, ut
   const weak = best(items) < min;
   // نُبقي المقاطع ذات الصلة فقط؛ وإن كانت كلها ضعيفة نُبقي اثنين ليعرف النموذج ما وُجد
   const kept = items.filter((x) => x.score == null || x.score >= min * 0.5);
-  return { items: kept.length ? kept : items.slice(0, 2), weak, corrected };
+  return { items: kept.length ? kept : items.slice(0, 2), weak, corrected, reranked };
 }
 
 export async function docInfo(env, docId) {
