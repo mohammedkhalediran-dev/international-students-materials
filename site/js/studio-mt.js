@@ -8,6 +8,7 @@
     ['vendor/bergamot/worker/bergamot-translator-worker.js', 80000], ['vendor/bergamot/worker/bergamot-translator-worker.wasm', 5200000]];
   const files = (to, model, lex, voc) => ({ model: [`vendor/mt/en-${to}/model.en${to}.intgemm.alphas.bin.gz`, model], lex: [`vendor/mt/en-${to}/lex.50.50.en${to}.s2t.bin.gz`, lex], vocab: [`vendor/mt/en-${to}/vocab.en${to}.spm.gz`, voc] });
   const MODELS = { ar: files('ar', 22900000, 1640000, 420000), fa: files('fa', 13100000, 1730000, 420000) };
+  const TERMS = ['vendor/mt/terms-ar.tsv.gz?v=tm202', 1800000];   /* قاموس المصطلحات الطبية (scripts/gen-medical-terms.py) */
   const supported = typeof WebAssembly === 'object' && typeof Worker === 'function' && typeof DecompressionStream === 'function' && 'caches' in window
     && WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));   /* SIMD */
   const abs = u => new URL(u, location.href).href;
@@ -34,6 +35,7 @@
         await c.put(abs(u), new Response(new Blob(parts), { headers: { 'content-type': u.endsWith('.wasm') ? 'application/wasm' : u.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' } }));
         done += s; tell(done);
       }
+      if (to === 'ar' && !(await c.match(abs(TERMS[0])))) try { const r = await fetch(abs(TERMS[0])); if (r.status === 200) await c.put(abs(TERMS[0]), new Response(await r.blob())); } catch { /* الترجمة تعمل دونه */ }
       for (const f of watchers[to] || []) f(100);
     })().finally(() => { delete jobs[to]; delete watchers[to]; });
     return jobs[to];
@@ -78,7 +80,40 @@
     };
     const p = chain.then(run); chain = p.catch(() => {}); return p;
   }
-  window.MedixaMT = { supported, has, download, translate, stop, size };
+  /* Medical terms from the Unified Medical Dictionary: the engine gets many of them wrong, the dictionary does not. */
+  let dict = null;
+  function terms() {
+    if (!dict) dict = bytes(TERMS[0]).then(b => {
+      const m = new Map();
+      for (const l of new TextDecoder().decode(b).split('\n')) { const f = l.split('\t'); if (f[1]) m.set(f[0], [f[1], f[2] === 'c']); }
+      return m;
+    }).catch(e => { dict = null; throw e; });
+    return dict;
+  }
+  /* «islets» → «islet», «arteries» → «artery», «glomeruli» → «glomerulus», «vertebrae» → «vertebra» */
+  const forms = p => { const out = [p], add = (re, to) => { if (re.test(p)) out.push(p.replace(re, to)); }; add(/s$/, ''); add(/es$/, ''); add(/ies$/, 'y'); add(/ae$/, 'a'); add(/i$/, 'us'); return out; };
+  /* { exact: the Arabic when the whole selection is one term, list: [[english, arabic]] found inside a longer text } */
+  async function lookup(text) {
+    const m = await terms(), norm = String(text).toLowerCase().replace(/’/g, "'").replace(/(\p{L})-\s*\n\s*/gu, '$1').replace(/\s+/g, ' ').trim();
+    const find = p => { for (const f of forms(p)) if (m.has(f)) return [f, ...m.get(f)]; return null; };
+    const whole = find(norm.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').replace(/^(?:the|a|an) /, ''));
+    if (whole) return { exact: whole[1], list: [] };
+    const list = [], seen = new Set();
+    for (const part of norm.split(/[.,;:!?()[\]"]+/)) {
+      const w = part.match(/[a-z0-9][a-z0-9'-]*/g) || [];
+      for (let i = 0; i < w.length && list.length < 8;) {
+        let n = Math.min(5, w.length - i), hit = null;
+        for (; n > 0 && !hit; n--) {
+          const p = w.slice(i, i + n).join(' ');
+          if (/^(?:the|a|an|of|and|or|in|to|is|are) | (?:the|a|an|of|and|or|in|to|is|are)$/.test(p)) continue;
+          const h = find(p); if (h && !(n === 1 && (h[2] || p.length < 4))) hit = h;
+        }
+        if (hit) { if (!seen.has(hit[0])) { seen.add(hit[0]); list.push([hit[0], hit[1]]); } i += n + 1; } else i++;
+      }
+    }
+    return { exact: '', list };
+  }
+  window.MedixaMT = { supported, has, download, translate, lookup, stop, size };
 
   /* automatic download in the background, unless the student saves data or turned off «العمل بلا إنترنت» */
   async function auto() {
