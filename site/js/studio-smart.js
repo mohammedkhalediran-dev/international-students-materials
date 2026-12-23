@@ -638,13 +638,13 @@
   }
   /* «نطق»: يقرأ النص أو الترجمة بصوت الجهاز عند الضغط فقط. lang: 'ar' أو 'en' */
   function speak(text, lang) {
-    const t = String(text || '').trim().slice(0, 2000), code = lang === 'ar' ? 'ar' : 'en';
+    const t = String(text || '').trim().slice(0, 2000), code = lang === 'ar' || lang === 'fa' ? lang : 'en';
     if (!t) return;
     try {
       const sy = window.speechSynthesis; if (!sy || !window.SpeechSynthesisUtterance) return;
       sy.cancel();
       const u = new SpeechSynthesisUtterance(t);
-      u.lang = code === 'ar' ? 'ar-SA' : 'en-US'; u.rate = 0.8;
+      u.lang = code === 'ar' ? 'ar-SA' : code === 'fa' ? 'fa-IR' : 'en-US'; u.rate = 0.8;
       sy.speak(u);
     } catch {}
   }
@@ -699,9 +699,10 @@
   /* ----- ترجمة ----- */
   const TX = { id: 'st-tx', pre: 'st-tx', kind: 'tx', tok: 0, ctl: null, a: null, to: 'ar' }; panels.push(TX);
   function openTranslate(a, from) {
-    TX.a = a; TX.to = langOf(textOf(a)) === 'ar' ? 'en' : 'ar';
+    const mine = localStorage.getItem('ms.lang') === 'fa' ? 'fa' : 'ar';
+    TX.a = a; TX.to = langOf(textOf(a)) === 'ar' ? 'en' : mine; TX.online = false;
     const d = panel(TX, 'ترجمة');
-    d.append(quoteView(textOf(a)), btn('st-tx-speak-src', 'نطق النص', () => speak(textOf(a), langOf(textOf(a)))), seg('اتجاه الترجمة', 'to', [['ar', 'إلى العربية'], ['en', 'إلى الإنجليزية']], TX.to, v => { TX.to = v; runTranslate(false); }));
+    d.append(quoteView(textOf(a)), btn('st-tx-speak-src', 'نطق النص', () => speak(textOf(a), langOf(textOf(a)))), seg('اتجاه الترجمة', 'to', (mine === 'fa' ? [['fa', 'إلى الفارسية'], ['ar', 'إلى العربية']] : [['ar', 'إلى العربية']]).concat([['en', 'إلى الإنجليزية']]), TX.to, v => { TX.to = v; TX.online = false; runTranslate(false); }));
     slots(TX, d);
     TX.note = el('p', 'st-ta-note', 'يُرسل النص المحدد فقط إلى خدمة الترجمة في MEDIXA.'); TX.gnote = el('p', 'st-ta-note', 'زر Google يفتح موقع Google في تبويب جديد ويرسل إليه النص المحدد.'); TX.gnote.hidden = true;
     d.append(TX.note, TX.gnote);
@@ -712,6 +713,27 @@
     if (P.ctl) { P.ctl.abort(); P.ctl = null; }
     const google = () => btn('st-tx-google', 'افتح في Google Translate', () => openExternal(gtUrl(text, P.to)));
     const show_ = s => { if (tok !== P.tok) return; P.gnote.hidden = !(s.acts || []).some(b => b.id === 'st-tx-google'); render(P, s); };
+    /* on the device first: English into Arabic or Persian needs no internet and sends nothing */
+    const MT = window.MedixaMT, local = !P.online && P.to !== 'en' && langOf(text) !== 'ar' && MT && MT.supported;
+    P.note.textContent = local ? 'الترجمة تجري على جهازك: لا يُرسل النص إلى أي مكان.' : 'يُرسل النص المحدد فقط إلى خدمة الترجمة في MEDIXA.';
+    if (local) {
+      const net = () => btn('st-tx-online', 'ترجمة عبر الإنترنت', () => { P.online = true; runTranslate(false); });
+      try {
+        if (!(await MT.has(P.to))) {
+          if (!navigator.onLine) return show_({ msg: 'المترجم لم يتحمّل على هذا الجهاز بعد. اتصل بالإنترنت مرة واحدة ليتحمّل، ثم يعمل بلا إنترنت.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true)] });
+          show_({ busy: true, msg: 'جارٍ تنزيل المترجم (مرة واحدة)…', acts: [net()] });
+          await MT.download(P.to, n => show_({ busy: true, msg: 'جارٍ تنزيل المترجم (مرة واحدة): ' + n + '%', acts: [net()] }));
+          if (tok !== P.tok) return;
+        }
+        show_({ busy: true, msg: 'جارٍ الترجمة على جهازك…' });
+        const out = await MT.translate(text, P.to); if (tok !== P.tok) return;
+        if (!out) throw new Error('empty');
+        return show_({ msg: 'ترجمة آلية على جهازك؛ راجع المصطلح الطبي مع النص الإنجليزي.', out, acts: [btn('st-tx-speak', 'نطق الترجمة', () => speak(out, P.to)), btn('st-tx-copy', 'نسخ الترجمة', () => copyText(out, 'نُسخت الترجمة.')), net()] });
+      } catch (e) {
+        if (tok !== P.tok) return;
+        return show_({ msg: 'تعذّر المترجم على الجهاز الآن.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true), net(), google()] });
+      }
+    }
     show_({ busy: true, msg: 'جارٍ التحقق من خدمة الترجمة…' });
     const sv = await aiStatus(); if (tok !== P.tok) return;
     if (!sv) return show_({ msg: 'تعذّر الاتصال بخادم MEDIXA الآن. تحقّق من الإنترنت ثم أعد المحاولة.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true), google()] });
