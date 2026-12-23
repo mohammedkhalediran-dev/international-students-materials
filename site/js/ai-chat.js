@@ -245,6 +245,22 @@
     var share = Math.max(120, Math.floor(BUDGET / pages.length));
     return pages.map(function (x) { return { p: x.p, t: x.t.slice(0, share) }; });
   }
+  /* session-parts: جلسة المذاكرة تمر على الملف أجزاءً متتالية، كل جزء صفحات متجاورة حتى نحو 4500 حرف (أربع صفحات على الأكثر)،
+     والصفحات بلا نص تُتخطى. كل جزء طلب واحد. */
+  function sessionParts(pages, budget, most) {
+    budget = budget || 4500; most = most || 4;
+    var parts = [], cur = [], used = 0;
+    (pages || []).forEach(function (x) {
+      var t = String(x && x.t || "").trim();
+      if (t.length < 40) return;
+      t = t.slice(0, budget);
+      if (cur.length && (used + t.length > budget || cur.length >= most)) { parts.push(cur); cur = []; used = 0; }
+      cur.push({ p: x.p, t: t }); used += t.length;
+    });
+    if (cur.length) parts.push(cur);
+    return parts.slice(0, 40);
+  }
+  /* /session-parts */
 
   /* ---------- الحفظ في أدوات الدراسة لملف PDF (نفس مخزن قارئ PDF: medixa.study.v1) ---------- */
   function uid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random(); }
@@ -726,6 +742,7 @@
         menuItem("quiz", "اختبرني من المحاضرة", "", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); });
         menuItem("cards", "بطاقات مراجعة", "", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); });
         menuItem("sheet", "ورقة مذاكرة", "المصطلح والنطق والشرح وحيلة الحفظ", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); });
+        if (current && modesOn()) menuItem("plan", "جلسة مذاكرة", "يشرح المحاضرة جزءاً جزءاً، ويختبرك، ويعيد عليك ما أخطأت فيه", startSession);
         menu.appendChild(el("div", "ai-menu-sep"));
       }
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker, { sub: lec ? "" : T("ثم اختبار أو بطاقات أو ورقة مذاكرة منها") });
@@ -847,6 +864,77 @@
         }, function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); });
       }
       draw();
+    }
+    /* جلسة مذاكرة يقودها المساعد (المشرف ومن في ASSISTANT_V14_USERS أولاً): يشرح جزءاً من الملف، ثم سؤالان عنه،
+       ثم الجزء التالي. الأخطاء تُحفظ في «راجع أخطائي» كالاختبار العادي، وفي النهاية تُعاد أسئلة الأجزاء التي أخطأ فيها بلا طلب جديد. */
+    function startSession() {
+      if (busy || !current) return;
+      showMenu(false); showHero(false);
+      var file = current;
+      var ub = add("ai-user"); ub.dir = "auto"; ub.appendChild(document.createTextNode(T("جلسة مذاكرة") + ": " + (file.title || "")));
+      var wait = add("ai-bot ai-pending", T("أقرأ ملف المحاضرة…"));
+      setBusy(true); toEnd(true);
+      pdfText(file.url).then(function (pg) {
+        setBusy(false);
+        var parts = sessionParts(pg || []);
+        if (!parts.length) { fail(wait, T("هذا الملف صور بلا نص قابل للقراءة، فلا أستطيع بناء جلسة منه.")); return; }
+        wait.remove();
+        sessionStep({ file: file, parts: parts, k: 0, missed: [], wrong: [], right: 0, total: 0 });
+      }, function () { setBusy(false); fail(wait, T("تعذّرت قراءة الملف.")); });
+    }
+    function sessionStep(ss) {
+      if (busy) return;
+      var n = ss.k + 1, of = ss.parts.length, pages = ss.parts[ss.k];
+      var head = T("الجزء") + " " + n + " " + T("من") + " " + of + " · " + (pages.length > 1 ? T("الصفحات") + " " + pages[0].p + " " + T("إلى") + " " + pages[pages.length - 1].p : T("الصفحة") + " " + pages[0].p); // «1–3» تنقلب في سطر عربي
+      var wait = add("ai-bot ai-pending", head + "…");
+      setBusy(true); toEnd(true);
+      fetch("api/assistant/ask", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "session", question: "", lang: lang(), explain: explainLang(), courseName: ss.file.course, lectureTitle: ss.file.title, pages: pages, part: { n: n, of: of }, missed: ss.missed.slice(-4) })
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }, function () { return { ok: false, j: {} }; }); })
+        .then(function (res) {
+          setBusy(false);
+          wait.classList.remove("ai-pending");
+          if (res.j && res.j.quota) setQuota(res.j.quota);
+          if (!res.ok || !res.j.explain) {
+            if (res.j && res.j.error === "quota") { fail(wait, res.j.message); limitAsk(wait, res.j); return; }
+            wait._retry = function () { if (wait.parentNode) wait.remove(); sessionStep(ss); };
+            fail(wait, (res.j && res.j.message) || T("حدث خطأ، حاول مرة أخرى."));
+            return;
+          }
+          wait.textContent = "";
+          wait.appendChild(el("p", "ai-sheet-h", head));
+          if (res.j.title) { var tt = el("p", "ai-sheet-h", String(res.j.title)); tt.dir = "auto"; wait.appendChild(tt); } // العنوان الإنجليزي في سطر وحده
+          var body = el("div", "ai-body"); wait.appendChild(body); render(body, String(res.j.explain));
+          var qb = add("ai-bot");
+          showItems(qb, "quiz", res.j.items, ss.file.url, { course: ss.file.courseId, noSave: true, onAnswer: function (it, right) {
+            ss.total++; if (right) ss.right++; else { ss.missed.push(it.q); ss.wrong.push(it); }
+          } });
+          var row = el("div", "ai-save");
+          if (n < of) {
+            var go = el("button", "btn btn-primary btn-sm", T("الجزء التالي") + " (" + (n + 1) + " " + T("من") + " " + of + ")"); go.type = "button";
+            go.addEventListener("click", function () { if (busy) return; row.remove(); ss.k++; sessionStep(ss); });
+            row.appendChild(go);
+          }
+          var end = el("button", n < of ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm", T("أنهِ الجلسة")); end.type = "button";
+          end.addEventListener("click", function () { if (busy) return; row.remove(); sessionEnd(ss); });
+          row.appendChild(end);
+          qb.appendChild(row);
+          toEnd();
+        }).catch(function () { setBusy(false); wait.classList.remove("ai-pending"); wait._retry = function () { if (wait.parentNode) wait.remove(); sessionStep(ss); }; fail(wait, T("تعذّر الاتصال. حاول مرة أخرى.")); });
+    }
+    function sessionEnd(ss) {
+      var b = add("ai-bot");
+      b.appendChild(el("p", "ai-sheet-h", T("انتهت جلسة المذاكرة")));
+      b.appendChild(el("p", "ai-p", T("الأجزاء") + ": " + (ss.k + 1) + " " + T("من") + " " + ss.parts.length + " · " + T("أجبت صحيحاً عن") + " " + ss.right + " " + T("من") + " " + ss.total));
+      if (ss.wrong.length) {
+        b.appendChild(el("p", "ai-p", T("هذه الأسئلة التي أخطأت فيها، أجب عنها مرة أخرى:")));
+        showItems(add("ai-bot"), "quiz", ss.wrong.slice(), ss.file.url, { review: true, course: ss.file.courseId, noSave: true });
+      } else if (ss.total) b.appendChild(el("p", "ai-p", T("لم تخطئ في أي سؤال في هذه الجلسة.")));
+      var row = el("div", "ai-save"), mb = el("button", "btn btn-secondary btn-sm", T("راجع كل أخطائي")); mb.type = "button";
+      mb.addEventListener("click", reviewMistakes); row.appendChild(mb);
+      add("ai-bot").appendChild(row);
+      toEnd();
     }
     function reviewMistakes() {
       if (busy) return;
@@ -1251,6 +1339,7 @@
               c.classList.add(i === it.correct ? "is-right" : "is-wrong");
               why.hidden = false;
               noteAnswer(it, i === it.correct, fileRef, course);
+              if (extra.onAnswer) extra.onAnswer(it, i === it.correct);
               answered++; if (i === it.correct) right++;
               if (answered === total) {
                 score.hidden = false; score.textContent = "";
@@ -1269,7 +1358,7 @@
         box.appendChild(c);
       });
       if (mode !== "cards") box.appendChild(score);
-      if (fileNow && fileNow.url) {
+      if (fileNow && fileNow.url && !extra.noSave) {
         var row = el("div", "ai-save");
         var sv = el("button", "btn btn-primary btn-sm", T("احفظها في أدوات الدراسة لهذا الملف")); sv.type = "button";
         var openA = el("a", "btn btn-secondary btn-sm", T("افتح الملف في القارئ"));
