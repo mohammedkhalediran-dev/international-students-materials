@@ -239,6 +239,14 @@ export function mcqLetter(text) {
   return m ? m[1] : null;
 }
 export const gradeMcq = (text, key) => mcqLetter(text) === key;
+// الحرف في سطر وحده أو «B)» في أول سطر، بعد سطر أو سطرين من الحساب؛ وإلا «الجواب/الخيار الصحيح B»
+export function trapLetter(text) {
+  const lines = String(text || "").slice(0, 1500).replace(/[*_`#>]/g, " ").split("\n").map((l) => l.trim()).filter(Boolean);
+  for (const l of lines.slice(0, 8)) { const m = l.match(/^\(?([A-E])(?:\s*[).:\u2013\u2014-]|$)/); if (m) return m[1]; }
+  const t = lines.join("\n");
+  const m = t.match(/(?:correct (?:answer|option)|answer)\s*(?:is|:)?\s*\(?([A-E])(?![A-Za-z])/i) || t.match(/(?:الخيار الصحيح|الجواب الصحيح|الإجابة الصحيحة|الجواب|الإجابة)[^A-Za-z]{0,12}\(?([A-E])(?![A-Za-z])/);
+  return m ? m[1] : mcqLetter(text);
+}
 // هل أجاب النموذج المطلوب نفسه؟ (Gemini يعيد اسم الإصدار لا الاسم المختصر، فنقارن العائلة: lite أو لا)
 export function servedMatches(tg, a) {
   if (!a || !a.via || a.via !== tg.provider) return false;
@@ -293,6 +301,7 @@ export async function medRunList(env, level) {
   if (level === "all") return all;
   if (level === "arterms") return AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }));
   if (level === "dir") return DIR_SET.map((x) => ({ ...x, level: "dir" }));
+  if (level === "trap") return TRAP_SET.map((x) => ({ ...x, level: "trap" }));
   const hard = all.filter((x) => x.level === "hard"), ar = hard.filter((x) => /\(Arabic\)/.test(x.area));
   return [...ar, ...hard.filter((x) => !ar.includes(x)), ...all.filter((x) => x.lecture)];
 }
@@ -308,14 +317,14 @@ export async function runMedTarget(env, user, o, id) {
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" }))];
+  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" })), ...TRAP_SET.map((x) => ({ ...x, level: "trap" }))];
   const qi = o.q == null || o.q === "" ? null : Number(o.q);
   const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
   if (o.qid && !byId) return { ok: false, error: "bad_question" };
   const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
   const items = [];
   for (const m of list) {
-    const a = m.open ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
+    const a = m.level === "trap" ? await askOnce(envT, user, m.q, o, { kmode: m.lec ? "source" : "both" }) : m.open ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
     const matched = servedMatches(tg, a);
     const why = a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null;
     const row = { id: m.id, area: m.area, level: m.level || "lecture", key: m.key || null, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why, a: a.text.slice(0, 1200) };
@@ -330,7 +339,11 @@ export async function runMedTarget(env, user, o, id) {
       const samePage = a.sources.some((s) => s.courseId === m.expect.course && s.number === m.expect.number && (m.expect.page == null || s.page == null || Math.abs(s.page - m.expect.page) <= 1));
       Object.assign(row, { lecture: true, term: m.term, cited, samePage, correct: matched && cited && a.text.toLowerCase().includes(m.term) });
     } else {
-      row.letter = mcqLetter(a.text); row.correct = matched && row.letter === m.key;
+      // أسئلة «الأصعب»: يُصحَّح الحرف أينما جاء في أول الجواب (الخطوة الحاسمة تسبقه الآن)، وسؤال المحاضرة يحتاج مصدراً من مادته
+      row.letter = m.level === "trap" ? trapLetter(a.text) : mcqLetter(a.text);
+      if (m.lec) row.cited = a.sources.some((s) => s.courseId === m.course);
+      row.correct = matched && row.letter === m.key && (!m.lec || row.cited);
+      if (m.level === "trap") Object.assign(row, { src: m.src, key_why: m.why, a: a.text.slice(0, 2000) });
     }
     items.push(row);
   }

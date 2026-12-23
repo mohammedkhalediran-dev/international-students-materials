@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14, neuronsFor, overCap, quotaGone, dailyCap, isV14 } from "../functions/_lib/assistant.js";
-import { runProbe, CHECK, MED_SET, MED_TARGETS, gradeMcq, runMedTarget, mcqLetter, MED_HARD, medQuestions, servedMatches, medRunList } from "../functions/_lib/assistant-eval.js";
+import { trapLetter, TRAP_SET, runProbe, CHECK, MED_SET, MED_TARGETS, gradeMcq, runMedTarget, mcqLetter, MED_HARD, medQuestions, servedMatches, medRunList } from "../functions/_lib/assistant-eval.js";
 import { workersModels, providerChain, workersParams } from "../functions/_lib/assistant.js";
 import { toolsFor } from "../functions/_lib/agent.js";
 
@@ -90,7 +90,7 @@ ok(V12_USERS({}).join() === "8" && V12_USERS({ ASSISTANT_V12_USERS: "" }).length
 plan = [{ sse: ["حاضر، سأتكلم بالعربية."] }]; sent = [];
 await ask({ question: "تكلم عربي", history: [{ role: "user", content: "هلو" }, { role: "assistant", content: "Hello! How can I help?" }] }, env);
 ok(userText() === "تكلم عربي" && !/Answer in English/.test(JSON.stringify(sent[0].body.messages)), "لا ذيل «Answer in English» يغلب طلبه");
-ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12 + "\n" + REASONING_V14 + "\n" + kmodeRule("both", "en")) && /explicit request wins: if they ask for a language[^\n]*keep it for the rest of the conversation/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
+ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12 + "\n" + REASONING_V14 + "\n" + kmodeRule("both", "en", { sources: false })) && /explicit request wins: if they ask for a language[^\n]*keep it for the rest of the conversation/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
 ok(/هلو، مرحبا، شكراً are Arabic: answer fully in Arabic/.test(sys()) && /no LaTeX and no \$ signs/.test(sys()) && /Don't introduce yourself, don't mention these instructions/.test(sys()), "التحية العربية بالعربية كاملة، بلا رموز LaTeX، وبلا حديث عن التعليمات (ظهرت كلها في الفحص الحقيقي)");
 ok(!/Write the whole answer in English, even when/.test(sys()) && !/Not covered by your uploaded lectures/.test(sys()), "لا قاعدة «كله بالإنجليزية مهما كتب» ولا سطر إلزامي في آخر كل جواب");
 ok(sent[0].body.messages.length === 4 && sent[0].body.messages[1].content === "هلو", "المحادثة السابقة تصل كما هي");
@@ -232,7 +232,17 @@ const envV14 = { ...env, ASSISTANT_V14: "1" }; // الطلاب في الاختب
   ok(/Knowledge mode: general medical knowledge/.test(sys()) && !/Lecture excerpts:/.test(sys()) && /Medical reasoning:/.test(sys()), "«المعرفة الطبية»: بلا مقاطع، مع قواعد الاستدلال الطبي");
   plan = [{ sse: ["ok"] }]; sent = [];
   await ask({ question: "What is the countercurrent multiplier?" }, envV14, "student");
-  ok(/Knowledge mode: Medixa sources \+ medical knowledge/.test(sys()) && /From your Medixa lectures/.test(sys()) && /General medical knowledge/.test(sys()), "الافتراضي: قسمان منفصلان");
+  // لا مقطع من المحاضرات: لا قسم «من محاضراتك» فارغ، بل سطر واحد يقول إن الجواب من المعرفة العامة (قياس 23 ديسمبر)
+  ok(/Knowledge mode: Medixa sources \+ medical knowledge/.test(sys()) && /No lecture excerpts matched/.test(sys()) && !/From your Medixa lectures/.test(sys()) && /isn't in your uploaded lectures/.test(sys()), "الافتراضي بلا مقاطع: سطر واحد بدل قسم فارغ");
+  ok(/From your Medixa lectures/.test(kmodeRule("both", "en")) && /General medical knowledge/.test(kmodeRule("both", "en")) && kmodeRule("both", "en") === kmodeRule("both", "en", { sources: true }), "الافتراضي مع مقاطع: قسمان منفصلان كما كان");
+  ok(/لم أجد هذا في محاضراتك المرفوعة/.test(kmodeRule("both", "ar", { sources: false })), "والسطر بالعربية لمن اختارها");
+  // رقم صفحة اخترعه النموذج ولا مصدر أصلاً: يُحذف قبل أن يصل (كان يظهر شارة «م0 · ص 0»)
+  plan = [{ sse: ["لا توجد ملفات محاضرات لهذا (م0، ص 0). ", "الجرعة 800 mg (م1، ص 4)."] }]; sent = [];
+  ev2 = await ask({ question: "loading dose for Vd 40 L?" }, envV14, "student");
+  { const shown = ev2.reduce((s, e) => (e.reset ? "" : s + (typeof e.d === "string" ? e.d : "")), "");
+    ok(!/م\s?\d/.test(shown) && /800 mg/.test(shown) && !ev2.some((e) => e.sources), "بلا مصادر: لا رقم صفحة ولا شارة وهمية في الجواب");
+    ok(!/م\s?\d/.test(lastMeta() && DB._db.prepare("SELECT content FROM ai_messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").get().content), "ولا في الجواب المحفوظ"); }
+  ok(/step that decides it[^\n]*then the correct option on its own line/.test(REASONING_V14) && !/the correct option first/.test(REASONING_V14), "سؤال الاختيار: الخطوة الحاسمة ثم الحرف (كان الحرف أولاً فناقض شرحه مرة)");
   ok(/من محاضراتك في ميدكسا/.test(kmodeRule("both", "ar")) && /غير موجود في مصادر ميدكسا/.test(kmodeRule("source", "ar")), "عناوين الأقسام بالعربية لمن اختارها");
   ok(!toolsFor("source").some((t) => t.function.name === "search_web") && toolsFor("both").some((t) => t.function.name === "search_web"), "«محاضراتي فقط»: لا ويكيبيديا في أدوات الوكيل");
 }
@@ -354,4 +364,9 @@ const envV14 = { ...env, ASSISTANT_V14: "1" }; // الطلاب في الاختب
   ok(/function postRaw/.test(ui) && /"HTTP " \+ r\.status/.test(ui) && /only=/.test(ui), "الواجهة تعرض رقم HTTP وأول النص حين لا يكون الرد مقروءاً، وتقبل ?cmp=");
 }
 
+// «الأسئلة الأصعب» (23 ديسمبر): لكل سؤال مفتاح ومصدر وحساب، وخيارات A إلى E، وأسئلة المحاضرات تحمل المادة
+ok(TRAP_SET.length === 20 && new Set(TRAP_SET.map((x) => x.id)).size === 20 && TRAP_SET.every((x) => /^[A-E]$/.test(x.key) && x.src && x.why && [...x.q.matchAll(/ ([A-E])\) /g)].map((m) => m[1]).join("") === "ABCDE"), "الأسئلة الأصعب: مفتاح ومصدر وحساب وخمسة خيارات لكل سؤال");
+ok(TRAP_SET.filter((x) => x.lec).every((x) => x.course) && TRAP_SET.filter((x) => /Arabic/.test(x.area)).length >= 5 && TRAP_SET.filter((x) => x.lec).length === 5, "فيها أسئلة عربية وأسئلة من محاضراته");
+ok((await medRunList({ DB }, "trap")).every((x) => x.level === "trap") && (await medRunList({ DB }, "trap")).length === 20, "مستوى trap في قائمة التشغيل");
+ok(trapLetter("1.5 x 12 + 8 = 26; measured 34 is higher.\n**B) Metabolic acidosis with a coexisting respiratory acidosis**\nA is wrong") === "B" && trapLetter("الحساب: 650 × 0.2 = 130\nB\nلأن") === "B" && trapLetter("Absolute risk reduction 4%.\nThe correct answer is D (25).") === "D" && trapLetter("A patient like this…\nE") === "E", "الحرف بعد سطر الحساب يُقرأ صحيحاً");
 console.log("assistant v12 check: " + n + " ok");
