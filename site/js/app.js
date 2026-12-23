@@ -494,9 +494,13 @@
     menuBtn.appendChild(MS.icon("menu", 22));
     if (!document.querySelector(".mobile-dock")) {
       var dock = MS.el("nav", "mobile-dock"); dock.setAttribute("aria-label", I18N.t("التنقل الرئيسي"));
-      [["home","الرئيسية","index.html"],["quill","دفتري","dafter.html"],["search","بحث","workspace.html?view=search"],["chat","الدردشة","chat.html"],["tools","أدوات الدراسة","workspace.html?view=planner"]].forEach(function(it){
-        var a=MS.el("a");a.href=it[2];a.appendChild(MS.icon(it[0],22));a.appendChild(MS.el("span","",it[1]));
-        if(location.pathname.replace(/\.html$/,"").endsWith("/"+it[2].split("?")[0].replace(".html","")) && (it[2].includes("?") ? location.search===it[2].slice(it[2].indexOf("?")) : !it[2].includes("#"))) a.setAttribute("aria-current","page");
+// الزران الثالث والخامس يفتحان لوحة من js/quick.js؛ والرابط بديل إن لم يعمل
+      var here = (location.pathname.split("/").pop() || "index").replace(/\.html$/, ""), hv = new URLSearchParams(location.search).get("view");
+      [["home","الرئيسية","index.html",here==="index"],["quill","دفتري","dafter.html",here==="dafter"],["spark","ابحث واسأل","assistant.html",here==="workspace"&&(!hv||hv==="search"),"ask"],["chat","الدردشة","chat.html",here==="chat"||here==="dm"],
+       ["tools","أدوات الدراسة","workspace.html?view=tools",here==="exams"||here==="grades"||(here==="workspace"&&["tools","planner","questions","favorites","results"].indexOf(hv)>=0),"tools"]].forEach(function(it){
+        var a=MS.el("a",it[4]==="ask"?"is-ask":"");a.href=it[2];a.appendChild(MS.icon(it[0],20));a.appendChild(MS.el("span","",it[1]));
+        if(it[3])a.setAttribute("aria-current","page");
+        if(it[4])a.addEventListener("click",function(e){if(!MS.quick||e.ctrlKey||e.metaKey)return;e.preventDefault();MS.quick[it[4]]();});
         dock.appendChild(a);
       });document.body.appendChild(dock);
     }

@@ -19,6 +19,7 @@
     favorites:["المفضلة وقائمة المراجعة","Favorites and review list","علاقه‌مندی‌ها و مرور"],
     lectures:["مكتبة المحاضرات","Lecture library","کتابخانه درس‌ها"],
     professors:["الأساتذة","Professors","استادان"],
+    tools:["أدوات الدراسة","Study tools","ابزارهای مطالعه"],
     planner:["خطّط لدراستك","Plan your study","برنامه‌ریزی مطالعه"],
     questions:["بنك الأسئلة","Question bank","بانک سؤال"],
     results:["نتائج التدريب","Practice results","نتایج تمرین"],

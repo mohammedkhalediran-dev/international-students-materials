@@ -1,0 +1,60 @@
+# python3 -I tests/home_dock_browser.py [مجلد اللقطات] — الرئيسية المختصرة، الشريط السفلي، لوحة «ابحث واسأل»، وأدوات الدراسة
+import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import guest_mode  # noqa: E402
+import subprocess, sys, time, json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT = Path(__file__).resolve().parent.parent
+PORT = 8944; B = f"http://localhost:{PORT}/"; OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+srv = subprocess.Popen(["node", "--no-warnings", str(ROOT / "tests/dev_server.mjs"), str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL)
+fails = []; errs = []
+def ok(c, m):
+    print(("PASS " if c else "FAIL ") + m, flush=True)
+    if not c: fails.append(m)
+def shot(p, n):
+    if OUT: time.sleep(.7); p.screenshot(path=OUT / (n + ".png"))
+try:
+    time.sleep(1.5)
+    with sync_playwright() as p:
+        br = p.chromium.launch(executable_path="/opt/pw-browsers/chromium")
+        def page(w, h, lang="ar", theme="dark", touch=True):
+            c = br.new_context(viewport={"width": w, "height": h}, has_touch=touch, service_workers="block"); c.set_default_timeout(6000)
+            c.add_init_script(f"try{{localStorage.setItem('ms.sem','3');localStorage.setItem('ms.lang',JSON.stringify('{lang}'));localStorage.setItem('ms.theme',JSON.stringify('{theme}'))}}catch(e){{}}")
+            c.route("**/api/tools/config", lambda r: r.fulfill(json={"speedAnatomy": {"url": "anatomy/", "available": True}}))
+            g = c.new_page(); g.on("pageerror", lambda e: errs.append(f"{lang}{w}: {e}")); return g
+        H = lambda g, s: g.locator(s).first.evaluate("e => Math.round(e.getBoundingClientRect().height)")
+        flat = lambda g: g.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        v = page(393, 852); v.goto(B + "index.html"); v.wait_for_selector("#speedAnatomyCard:not([hidden])"); v.wait_for_selector(".mobile-dock a")
+        # بيانات كافية لاختبار الصف الأفقي
+        v.evaluate("""() => { const l = document.getElementById('latestList'), k = l.querySelector('.latest-item'); if (!k) return; const T = ['session 1 English. Dr(Azizi)', 'مستند ممسوح ضوئيًا 3', 'آداب پزشکی جلسه وانكليسي ١،٢. Dr(Ramezani)', 'A']; for (let i = l.children.length; i < 6; i++) { const c = k.cloneNode(true); c.querySelector('.latest-name').textContent = T[i % 4]; l.appendChild(c); } }""")
+        shot(v, "hd_home"); ok(flat(v), "بلا تمرير أفقي للصفحة")
+        ok(H(v, "#latest") <= 190, f"أحدث المحاضرات قصيرة ({H(v, '#latest')})"); ok(v.evaluate("(l => l.scrollWidth > l.clientWidth)(document.getElementById('latestList'))"), "تُسحب أفقياً")
+        ok(H(v, ".mobile-dock") <= 54 and H(v, ".footer") <= 60, f"الشريط {H(v, '.mobile-dock')} والتذييل {H(v, '.footer')}")
+        ok(v.locator(".tool-tile").count() == 1 and v.is_visible("#speedAnatomyCard") and v.is_hidden("#aiLaunch"), "بقي المختبر وحده في الرئيسية")
+        ok(v.locator(".mobile-dock a[aria-current]").count() == 1, "الرئيسية مميّزة")
+        v.evaluate("scrollTo(0, 9e9)"); shot(v, "hd_home2")
+        ok(v.evaluate("document.querySelector('.footer').getBoundingClientRect().bottom <= document.querySelector('.mobile-dock').getBoundingClientRect().top + 1"), "التذييل لا يختفي خلف الشريط")
+        # ابحث واسأل
+        v.locator(".mobile-dock .is-ask").tap(); v.wait_for_selector(".q-ask-panel[open]"); ok(v.evaluate("document.activeElement.className") == "q-in", "الحقل جاهز للكتابة"); shot(v, "hd_ask0")
+        v.fill(".q-in", "مناع"); ok(v.locator(".q-row[href*='medical-immunology']").count() >= 1, "المادة تظهر أثناء الكتابة"); shot(v, "hd_ask1")
+        v.keyboard.press("Enter"); ok(v.is_visible(".q-ask-panel"), "اسم مادة: النتائج تبقى"); v.tap(".q-x"); ok(v.is_hidden(".q-ask-panel"), "تُغلق")
+        sent = []; v.context.route("**/api/assistant*", lambda r: (sent.append(r.request.post_data or ""), r.fulfill(status=200, json={"ok": True, "answer": "جواب", "items": []}))[1])
+        v.locator(".mobile-dock .is-ask").tap(); v.fill(".q-in", "ما الفرق بين IgG و IgM؟"); v.keyboard.press("Enter"); v.wait_for_url("**/assistant.html*"); time.sleep(1.5)
+        ok(sum("IgG" in x for x in sent) == 1 or "IgG" in v.inner_text("#aiRoot"), "السؤال وصل إلى المساعد"); shot(v, "hd_asked")
+        n = len(sent); v.reload(); time.sleep(1.2); ok(not any("IgG" in x for x in sent[n:]), "لا يُعاد إرساله")
+        # الأدوات
+        v.goto(B + "dafter.html"); v.locator(".mobile-dock a").last.tap(); v.wait_for_selector(".q-sheet[open]"); ok(v.locator(".q-tool").count() == 6, "ست أدوات"); shot(v, "hd_tools")
+        v.locator(".q-tool").first.tap(); v.wait_for_url("**view=planner"); ok("أدوات" in v.inner_text(".mobile-dock a[aria-current]"), "الأدوات مميّزة في صفحاتها")
+        v.goto(B + "index.html#tools"); v.wait_for_url("**view=tools"); ok(v.locator(".tool-tile").count() == 6 and "أدوات الدراسة" in v.inner_text("#viewTitle"), "صفحة الأدوات والرابط القديم")
+        for u in ("chat.html", "semester.html?id=3", "exams.html"):
+            v.goto(B + u); time.sleep(.4); ok(flat(v), u + ": بلا تمرير أفقي")
+        for lang, w, th in (("en", 360, "light"), ("fa", 393, "light")):
+            g = page(w, 780, lang, th); g.goto(B + "index.html"); g.wait_for_selector(".mobile-dock a"); time.sleep(.5); shot(g, "hd_" + lang)
+            ok(flat(g) and g.evaluate("[...document.querySelectorAll('.mobile-dock a')].every(a => a.scrollWidth <= a.clientWidth + 1)"), lang + ": الأسماء داخل أزرارها")
+            g.locator(".mobile-dock .is-ask").tap(); t = g.inner_text(".q-ask-panel"); g.tap(".q-x"); g.locator(".mobile-dock a").last.tap(); t += g.inner_text(".q-sheet")
+            ok(lang == "fa" or not any("\u0600" <= ch <= "\u06ff" for ch in t), lang + ": مترجمة"); shot(g, "hd_tools_" + lang)
+        for w, h in ((820, 1180), (1280, 800)):
+            d = page(w, h, theme="light"); d.goto(B + "index.html"); d.wait_for_selector("#speedAnatomyCard:not([hidden])"); shot(d, f"hd_{w}")
+            ok(flat(d) and d.is_visible("#aiLaunch") and d.is_visible("#speedAnatomyCard"), f"{w}: المساعد والمختبر ظاهران"); d.locator("#lab").scroll_into_view_if_needed(); shot(d, f"hd_{w}b")
+        errs = [e for e in errs if "gis" not in e and "Transition was" not in e]; ok(not errs, "بلا أخطاء في الصفحة " + " | ".join(errs)); br.close()
+finally: srv.terminate()
+print("ALL OK" if not fails else f"{len(fails)} FAILED"); sys.exit(bool(fails))

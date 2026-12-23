@@ -23,8 +23,19 @@ html[data-theme="dark"] .semester-tile.is-current .badge { background:var(--colo
 .resume-copy h3 { font-family:Inter,var(--font-body); font-size:var(--text-md); }
 .resume-copy p { color:var(--color-muted); margin-block:var(--space-2); }
 .resume-copy .bar { max-width:400px; }
-#latestList .latest-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-html[dir="rtl"] #latestList .latest-name { text-align:right; }
+/* أحدث المحاضرات في الرئيسية: بطاقات صغيرة، شبكة على الشاشات الواسعة وصف أفقي يُسحب على الهاتف */
+.latest-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-3); }
+.latest-rail .empty { grid-column:1 / -1; }
+.latest-rail .latest-item { display:flex; flex-direction:column; flex-wrap:nowrap; align-items:stretch; justify-content:flex-start; gap:var(--space-2); min-width:0; min-height:0; padding:var(--space-3); border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface); }
+.latest-top { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
+.latest-rail .pdf-icon { width:auto; height:20px; padding-inline:6px; font-size:10px; }
+.latest-rail .latest-sub { flex:1; min-width:0; margin:0; font-size:var(--text-xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.latest-rail .latest-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:var(--text-sm); }
+html[dir="rtl"] .latest-rail .latest-name { text-align:right; }
+.home-duo { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-4); }
+.home-duo .lab-card { grid-column:auto; }
+.home-duo .lab-card[hidden] { display:none; }
+.home-duo .ai-launch { max-width:none; }
 .latest-stack { display:grid; gap:var(--space-3); }
 .latest-stack .latest-item { border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface); }
 .pdf-icon { display:grid; place-items:center; flex:none; background:var(--color-danger-soft); color:var(--color-danger); width:var(--control-h); height:var(--control-h); font-family:Inter,sans-serif; font-size:var(--text-xs); font-weight:700; border-radius:var(--radius-sm); }
@@ -144,6 +155,12 @@ html[dir=ltr] .semester-tile>div { padding-left:0; padding-right:var(--space-6);
  .resume-copy h3 { font-size:var(--text-sm); }
  .resume-card>.btn { width:100%; }
  .tool-tiles { grid-template-columns:1fr; gap:var(--space-3); }
+ .latest-rail { display:flex; margin-inline:calc(-1 * var(--gutter,var(--space-4))); padding-inline:var(--gutter,var(--space-4)); padding-block:2px; overflow-x:auto; scroll-snap-type:x proximity; scroll-padding-inline:var(--gutter,var(--space-4)); scrollbar-width:none; }
+ .latest-rail::-webkit-scrollbar { display:none; }
+ .latest-rail .latest-item { flex:0 0 44%; scroll-snap-align:start; }
+ .latest-rail .empty { flex:1; }
+ .home-duo { grid-template-columns:1fr; }
+ .home-duo .ai-launch { display:none; }
  .tool-tile { padding:var(--space-4); }
  .workspace-heading { min-height:145px; margin-bottom:var(--space-4); }
  .workspace-heading>div { max-width:78%; }
