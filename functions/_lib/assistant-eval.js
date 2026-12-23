@@ -430,3 +430,62 @@ export async function runRetrievalCheck(env, { only = null } = {}) {
   }
   return { ok: true, passed: rows.filter((r) => r.ok).length, total: rows.length, rows };
 }
+
+/* ---------- مقارنة العمق (المشرف فقط، 23 ديسمبر بعد «شرحه سطحي»): هل الضعف في قواعدنا أم في النموذج؟ ----------
+   السؤالان من محادثات محمد نفسه على محاضرة Renal Tubular Reabsorption and Secretion. لكل نموذج طريقتان:
+   rules = طريق الطالب نفسه (تعليماتنا كاملة، وأول 3000 حرف من الصفحة 1 كما ترسلها الواجهة)
+   plain = تعليمات قصيرة ونص المحاضرة كله حتى 12000 حرف، بلا قواعدنا.
+   كل تشغيل طلب واحد (أو طلبان للسؤال الثاني) من الحصة المجانية، ولا يُخصم من حصة أي طالب. النتيجة كاملة في ai_eval_runs (kind = depth). */
+export const DEPTH_CASE = { course: "physiology-kidney", number: 3, courseName: "Physiology of Kidney", lectureTitle: "Renal Tubular Reabsorption and Secretion" };
+export const DEPTH_QS = [
+  { id: "page1", turns: ["اشرح لي الصفحة 1"] },
+  { id: "again", turns: ["اشرح لي الصفحة 1", "اعد الشرح"] }
+];
+export const PLAIN_PROMPT = "You are an excellent medical physiology tutor. A medical student studying for an English-language exam asks about the lecture below. Explain in Arabic, keeping each medical term in English. Teach in real depth: the mechanism and why it happens, the numbers and what they mean, the clinical relevance, and what exams ask. Use the lecture text below.";
+async function lecturePages(env, c) {
+  const rows = (await env.DB.prepare("SELECT f.page AS p, f.body AS t FROM kb_fts f JOIN kb_docs d ON d.doc_id = f.doc_id WHERE d.course_id = ? AND d.number = ? AND d.kind = 'lecture' ORDER BY CAST(f.page AS INT), f.rowid").bind(c.course, c.number).all()).results || [];
+  const by = new Map();
+  for (const r of rows) { const p = Number(r.p) || 0; by.set(p, (by.get(p) ? by.get(p) + " " : "") + String(r.t || "")); }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([p, t]) => ({ p, t }));
+}
+export async function runDepth(env, user, o, { target, variant, qid, streamChain }) {
+  const tg = MED_TARGETS.find((x) => x.id === target);
+  const q = DEPTH_QS.find((x) => x.id === qid);
+  if (!tg || !q || !["rules", "plain"].includes(variant)) return { ok: false, error: "bad_request" };
+  if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, skipped: "no GEMINI_API_KEY" };
+  if (tg.provider === "workers" && !env.AI) return { ok: true, skipped: "no Workers AI binding" };
+  if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, skipped: "no GROQ_API_KEY" };
+  const envT = tg.provider === "workers" ? { ...env, AI_PROVIDERS: "workers", CF_AI_MODEL: tg.model, CF_AI_STRICT: "1" }
+    : tg.provider === "gemini" ? { ...env, WORKERS_CHAT: "0", AI_PROVIDERS: "gemini", GEMINI_MODEL: tg.model, GEMINI_LITE_MODEL: tg.model }
+    : { ...env, WORKERS_CHAT: "0", AI_PROVIDERS: tg.provider, GROQ_MODEL: tg.model, GROQ_FALLBACK_MODEL: tg.model };
+  // حد يومي يحمي حصة الطلاب المجانية: DEPTH_DAILY تشغيلاً في اليوم (افتراضياً 10)، كل تشغيل طلب أو طلبان
+  const cap = Number(env.DEPTH_DAILY) > 0 ? Number(env.DEPTH_DAILY) : 10;
+  const day0 = new Date(new Date(o.now).toISOString().slice(0, 10) + "T00:00:00Z").getTime();
+  const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_eval_runs WHERE kind = 'depth' AND created_at >= ?").bind(day0).first().catch(() => null);
+  if (Number((done && done.n) || 0) >= cap) return { ok: false, error: "depth_cap", message: "بلغت مقارنة العمق حدها اليومي (" + cap + " تشغيلات)، حفاظاً على حصة الطلاب. تعود غداً." };
+  const pages = await lecturePages(env, DEPTH_CASE);
+  if (!pages.length) return { ok: false, error: "lecture_not_indexed" };
+  const page1 = pages.filter((x) => x.p === 1).map((x) => ({ p: 1, t: x.t.slice(0, 3000) }));
+  const turns = [];
+  let history = [];
+  for (const text of q.turns) {
+    let a;
+    if (variant === "rules") {
+      a = await askOnce(envT, user, text, o, { explain: "ar", kmode: "both", pages: page1, courseName: DEPTH_CASE.courseName, lectureTitle: DEPTH_CASE.lectureTitle, history });
+    } else {
+      const full = pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n").slice(0, 12000);
+      const t0 = Date.now();
+      a = { text: "", error: null, model: null };
+      try {
+        const r = await streamChain(envT, [{ role: "system", content: PLAIN_PROMPT + "\n\nLecture: " + DEPTH_CASE.lectureTitle + "\n" + full }, ...history, { role: "user", content: text }], 6000, o.fetch || fetch, () => {}, () => {}, { v12: true, v14: true });
+        a.text = r.text || ""; a.model = r.model || tg.model;
+      } catch (e) { a.error = String((e && e.message) || e).slice(0, 160); }
+      a.ms = Date.now() - t0;
+    }
+    turns.push({ q: text, a: a.text, ms: a.ms, model: a.model || null, via: a.via || null, error: a.error || null });
+    history = [...history, { role: "user", content: text }, { role: "assistant", content: a.text }];
+  }
+  const result = { ok: true, target: tg.id, model: tg.model, variant, qid, turns, at: o.now };
+  try { await env.DB.prepare("INSERT INTO ai_eval_runs(user_id, kind, result, created_at) VALUES(?,?,?,?)").bind(user.id, "depth", JSON.stringify(result).slice(0, 60000), o.now).run(); } catch { /* الجدول غير موجود */ }
+  return result;
+}

@@ -781,6 +781,7 @@
       menu.appendChild(el("div", "ai-menu-h", T("أدوات المشرف")));
       menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
       menuItem("gauge", "افحص المساعد على النماذج الحقيقية", "للمشرف: كل نموذج، ثم 7 محادثات مثل محادثات الطلاب", runRealCheck);
+      menuItem("gauge", "قارن عمق الشرح", "للمشرف: «اشرح لي الصفحة 1» على النموذج الخفيف، وأقوى النماذج المجانية بتعليماتنا وبتعليمات قصيرة (5 طلبات، لا تُخصم من الحصة)", runDepth);
       menuItem("search", "افحص البحث في المحاضرات", "للمشرف: 9 أسئلة من محاضراتك، هل تأتي الصفحة الصحيحة بين أول 3 نتائج؟ (لا يستهلك حصة الطلاب)", runRetrieval);
       menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: أسئلة سهلة وصعبة وعربية ومن محاضراتك، على كل نموذج مجاني", runMedCompare);
       menuItem("book", "اقرأ الملفات المصوّرة", "للمشرف: ملف ملف، تراجع النص ثم تحفظه أو تستبعده", runOcr);
@@ -1129,6 +1130,26 @@
         }, function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); });
       }
       draw();
+    }
+    /* مقارنة العمق (المشرف): السؤال نفسه من محادثاتك على ثلاث حالات، كل تشغيل طلب واحد، والنتيجة كاملة هنا وفي الخادم */
+    var DEPTH_PLAN = [["gemini-lite", "rules", "النموذج الخفيف كما هو الآن"], ["workers-gpt-oss-120b", "rules", "gpt-oss-120b بتعليماتنا"], ["workers-gpt-oss-120b", "plain", "gpt-oss-120b بتعليمات قصيرة والمحاضرة كاملة"], ["gemini-flash", "rules", "Gemini Flash بتعليماتنا"], ["gemini-flash", "plain", "Gemini Flash بتعليمات قصيرة والمحاضرة كاملة"]];
+    function runDepth() {
+      if (busy) return;
+      showHero(false); setBusy(true);
+      var i = 0;
+      function next() {
+        if (i >= DEPTH_PLAN.length) { setBusy(false); toEnd(); return; }
+        var d = DEPTH_PLAN[i++], b = add("ai-bot", T("أسأل") + " " + d[2] + "…");
+        postRaw("api/assistant/eval?set=depth&qid=page1&target=" + encodeURIComponent(d[0]) + "&variant=" + d[1]).then(function (j) {
+          b.textContent = "";
+          var t = j.turns && j.turns[0];
+          b.appendChild(el("p", "ai-sheet-h", d[2] + (t ? " · " + sec(t.ms) + (t.model ? " · " + t.model : "") : "")));
+          if (!j.ok || !t) { fail(b, j.message || j.skipped || j.error || T("حدث خطأ، حاول مرة أخرى.")); return; }
+          if (t.error) { fail(b, t.error); return; }
+          var body = el("div", "ai-body"); b.appendChild(body); render(body, t.a || "");
+        }).catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); }).then(function () { toEnd(); next(); });
+      }
+      next();
     }
     function runRealCheck() {
       if (busy) return;
