@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-ly188";
+var V = "medixa-tb189";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -30,11 +30,12 @@ var SHELL = [
   "css/studio-annotations.css?v=ink2",
   "css/studio-compact.css?v=crs163",
   "css/studio-extras.css?v=ai141",
-  "css/studio-objects.css?v=ink2",
+  "css/studio-objects.css?v=tb189",
   "css/studio-search.css?v=ink2",
   "css/studio-settings.css?v=nw65b",
   "css/studio-textactions.css?v=nw65c",
-  "css/studio.css?v=nav142",
+  "css/studio-textbox.css?v=tb189",
+  "css/studio.css?v=tb189",
   "css/study-mode-v5.css",
   "css/study-suite-v85.css",
   "css/style.css?v=ly188",
@@ -87,7 +88,7 @@ var SHELL = [
   "js/studio-assistant.js?v=ai141",
   "js/studio-compact.js?v=nw65b",
   "js/studio-core.js?v=compact2",
-  "js/studio-ink.js?v=nav142",
+  "js/studio-ink.js?v=tb189",
   "js/studio-laser.js?v=nw65b",
   "js/studio-panels.js?v=compact1",
   "js/studio-reader.js?v=nav142",
@@ -96,9 +97,10 @@ var SHELL = [
   "js/studio-smart.js?v=nav142",
   "js/studio-split.js?v=studio4",
   "js/studio-tabs.js?v=crs163",
+  "js/studio-textbox.js?v=tb189",
   "js/studio-timer.js?v=nw65b",
   "js/studio-toolbar.js?v=nw65b",
-  "js/studio-tools.js?v=compact2",
+  "js/studio-tools.js?v=tb189",
   "js/study-backup-v87.js?v=step40",
   "js/study-dock-v91.js?v=step58",
   "js/study-enhancements.js",

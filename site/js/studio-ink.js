@@ -368,26 +368,46 @@
     ctx.save(); ctx.beginPath(); ctx.rect(x, y, bw, bh); ctx.clip();
     if (s.tool === 'sticky') { ctx.fillStyle = s.fill || '#fff3a3'; ctx.shadowColor = 'rgba(0,0,0,.2)'; ctx.shadowBlur = 6; ctx.fillRect(x, y, bw, bh); ctx.shadowBlur = 0; }
     ctx.fillStyle = s.color || '#18334b';
-    const size = (s.size || 18) * w / 800; ctx.font = fontOf(s, size); ctx.textBaseline = 'top';
-    const rtl = /[֐-ࣿ]/.test(s.text); ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = rtl ? 'right' : 'left';
-    const pad = size * 0.4; let ty = y + pad;
-    for (const para of String(s.text).split('\n')) {
-      let line = '';
-      for (const word of para.split(/\s+/)) {
-        const t = line ? line + ' ' + word : word;
-        if (ctx.measureText(t).width > bw - pad * 2 && line) { ctx.fillText(line, rtl ? x + bw - pad : x + pad, ty); ty += size * 1.35; line = word; } else line = t;
-      }
-      ctx.fillText(line, rtl ? x + bw - pad : x + pad, ty); ty += size * 1.35;
-    }
+    const k = w / 800, u = s.size || 18, size = u * k, pad = size * 0.4, rtl = /[\u0590-\u08ff]/.test(s.text), al = s.al || (rtl ? 'r' : 'l');
+    /* wrapped at the reference size (page = 800 units), like fitTextHeight: the same lines at every zoom, on export too */
+    ctx.font = fontOf(s, u); const lines = textLines(ctx, s.text, (b[2] - b[0]) * 800 - u * 0.8);
+    ctx.font = fontOf(s, size); ctx.textBaseline = 'top'; ctx.direction = rtl ? 'rtl' : 'ltr'; ctx.textAlign = al === 'c' ? 'center' : al === 'r' ? 'right' : 'left';
+    const tx = al === 'c' ? x + bw / 2 : al === 'r' ? x + bw - pad : x + pad; let ty = y + pad;
+    for (const line of lines) { ctx.fillText(line, tx, ty); ty += size * 1.35; }
     ctx.restore();
   }
+  /* Lines of a text at a width (current ctx.font): spaces are kept, a word longer than the line is broken. */
+  function textLines(ctx, text, max) {
+    const out = [], wide = t => ctx.measureText(t).width > max + 0.01, end = t => t.replace(/\s+$/, '');
+    for (const para of String(text).split('\n')) {
+      let line = '';
+      for (let tok of para.match(/\s+|\S+/g) || []) {
+        if (/^\s/.test(tok) || !wide(line + tok)) { line += tok; continue; }
+        if (end(line)) out.push(end(line)); line = '';
+        if (wide(tok)) { let part = ''; for (const ch of tok) { if (part && wide(part + ch)) { out.push(part); part = ch; } else part += ch; } tok = part; }
+        line = tok;
+      }
+      out.push(end(line));
+    }
+    return out;
+  }
+  const textCtx = () => (textCtx.c || (textCtx.c = document.createElement('canvas').getContext('2d')));
   /* Height (normalized) a text needs at the box width, so notes grow with their content. */
   function fitTextHeight(s, pg) {
-    const cv = fitTextHeight.cv || (fitTextHeight.cv = document.createElement('canvas')), ctx = cv.getContext('2d'), W = 800, H = 800 * pg.cssH / pg.cssW;
-    const size = s.size || 18, pad = size * 0.4, bw = (s.w || 0.28) * W; ctx.font = fontOf(s, size);
-    let lines = 0;
-    for (const para of String(s.text).split('\n')) { let line = ''; lines++; for (const word of para.split(/\s+/)) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > bw - pad * 2 && line) { lines++; line = word; } else line = t; } }
-    return Math.max(0.04, (pad * 2 + lines * size * 1.35) / H);
+    const ctx = textCtx(), size = s.size || 18; ctx.font = fontOf(s, size);
+    return Math.max(0.02, (size * 0.8 + textLines(ctx, s.text, (s.w || 0.28) * 800 - size * 0.8).length * size * 1.35) / (800 * pg.cssH / pg.cssW));
+  }
+  /* Width (normalized) of the longest line without wrapping. */
+  function textWidth(s) {
+    const ctx = textCtx(), size = s.size || 18; ctx.font = fontOf(s, size); let w = 0;
+    for (const p of String(s.text).split('\n')) w = Math.max(w, ctx.measureText(p).width);
+    return (w + size * 1.05) / 800;
+  }
+  /* The editor is HTML, the saved note is canvas: how far the HTML baseline must move so nothing jumps on saving. */
+  function textShift(s, size) {
+    const ctx = textCtx(); ctx.font = fontOf(s, size); ctx.textBaseline = 'alphabetic'; const a = ctx.measureText('x'); ctx.textBaseline = 'top'; const t = ctx.measureText('x'); ctx.textBaseline = 'alphabetic';
+    if (!(a.fontBoundingBoxAscent > 0)) return 0;
+    return (a.fontBoundingBoxAscent - t.fontBoundingBoxAscent) - ((size * 1.35 - a.fontBoundingBoxAscent - a.fontBoundingBoxDescent) / 2 + a.fontBoundingBoxAscent);
   }
   /* Images: pixels come from the asset store (decoded once, LRU-cached); until then a calm placeholder is drawn. */
   const pendingAssets = new Set();
@@ -1261,7 +1281,7 @@
     ctx.save(); ctx.globalCompositeOperation = 'multiply'; drawHighlights(ctx, list, w, h); ctx.restore();
   }
   const api = {
-    S, C, init, draftKeys, setPageActive, pageOrder, addBlank, removeBlank, moveBlank, detachPage, setSources(n) { S.nSources = n; }, marginReport, setMargins, marginsOf, needExt, saveLayout, registerTool(n, t) { TOOLS[n] = t; }, addItem, removeItems, clearPage, patchItem, reorder, commit, fitTextHeight, rebuildIndexPage, setState, banner,
+    S, C, init, draftKeys, setPageActive, pageOrder, addBlank, removeBlank, moveBlank, detachPage, setSources(n) { S.nSources = n; }, marginReport, setMargins, marginsOf, needExt, saveLayout, registerTool(n, t) { TOOLS[n] = t; }, addItem, removeItems, clearPage, patchItem, reorder, commit, fitTextHeight, textWidth, textShift, textFont: fontOf, rebuildIndexPage, setState, banner,
     page: n => S.pages.get(n), bakeHighlights, ready, attachPage, setTool, undo, redo, flush, mergeAndSave, recoverDraft, exportPdf, on, emit, markDirty, rebuildAll, invalidate, paint, idx, rebuildIndex, drawStroke, drawTextBox, aspect, downloadJson,
     style: tool => S.styles[GROUPS[tool] || tool] || null, setStyle, input: () => S.input, setInput, penMode, markPen,
     gesture: { get state() { return G.state; }, get pointers() { return [...G.ptrs.values()].map(r => ({ id: r.id, type: r.type, role: r.role })); }, get penSeen() { return penSeenAt; }, get native() { return G.native; }, forgetPen() { penSeenAt = 0; syncNative(); wr(PEN_SEEN_KEY, 0); emit('input', S.input); } },

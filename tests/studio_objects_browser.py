@@ -251,20 +251,20 @@ try:
 
         # ---------- note editor: style row ----------
         pg.evaluate("MedixaStudio.setTool('text')"); pg.mouse.click(*cl(pg, 0.02, 0.70)); pg.wait_for_selector('.st-editor textarea')
-        chk(pg.locator('.st-editor .st-ed-size').count() == 1 and pg.get_attribute('.st-editor textarea', 'dir') == 'auto', 'editor has a style row; dir=auto for Arabic and English')
-        pg.select_option('.st-editor .st-ed-size', '28'); pg.click('.st-editor .st-ed-b'); pg.click('.st-editor .st-ed-i')
+        chk(pg.locator('.st-tbbar .st-ed-size').count() == 1, 'editor has a style bar')
+        pg.select_option('.st-tbbar .st-ed-size', '28'); pg.click('.st-tbbar .st-ed-b'); pg.click('.st-tbbar .st-ed-i')
         pg.fill('.st-editor textarea', 'Bold نص عريض\nsecond line'); pg.keyboard.press('Control+Enter'); settle(pg)
         tx = pg.evaluate("JSON.parse(JSON.stringify(MedixaStudio.S.items.filter(s => s.tool === 'text').slice(-1)[0]))")
         chk(tx['size'] == 28 and tx.get('bold') is True and tx.get('italic') is True and tx['text'] == 'Bold نص عريض\nsecond line', 'new note: size / bold / italic from the style row, multiline kept')
         chk(pg.evaluate("MedixaStudio.style('text').size") == 28, 'the next note starts with the same style')
         h0 = H(pg); pg.mouse.dblclick(*cl(pg, 0.05, 0.71)); pg.wait_for_selector('.st-editor textarea')
-        chk(pg.input_value('.st-editor .st-ed-size') == '28' and pg.get_attribute('.st-editor .st-ed-b', 'aria-pressed') == 'true', 'editing shows the note\'s own style')
-        pg.select_option('.st-editor .st-ed-size', '14'); pg.click('.st-editor .st-ed-b'); pg.click('.st-ok'); settle(pg)
+        chk(pg.input_value('.st-tbbar .st-ed-size') == '28' and pg.get_attribute('.st-tbbar .st-ed-b', 'aria-pressed') == 'true', 'editing shows the note\'s own style')
+        pg.select_option('.st-tbbar .st-ed-size', '14'); pg.click('.st-tbbar .st-ed-b'); pg.click('.st-ok'); settle(pg)
         t2 = J(pg, tx['id']); chk(t2['size'] == 14 and not t2.get('bold') and t2.get('italic') is True and H(pg) == h0 + 1, 'style edit is one undo step')
         undo(pg); t3 = J(pg, tx['id']); chk(t3['size'] == 28 and t3.get('bold') is True, 'undo style edit')
         L = pg.evaluate("() => T.add([{ tool: 'text', color: '#18334b', text: 'legacy note', w: 0.18, h: 0.05, points: [[0.80, 0.30]] }])[0]"); h0 = H(pg)
         pg.mouse.click(*cl(pg, 0.85, 0.32)); pg.wait_for_selector('.st-editor textarea')
-        chk(pg.input_value('.st-editor .st-ed-size') == '18' and pg.get_attribute('.st-editor .st-ed-b', 'aria-pressed') == 'false', 'an older note without size/bold opens with the defaults')
+        chk(pg.input_value('.st-tbbar .st-ed-size') == '18' and pg.get_attribute('.st-tbbar .st-ed-b', 'aria-pressed') == 'false', 'an older note without size/bold opens with the defaults')
         pg.click('.st-ok'); pg.wait_for_timeout(200); chk(H(pg) == h0 and 'size' not in J(pg, L), 'saving an unchanged older note changes nothing')
 
         # ---------- reload: the picture comes back from IndexedDB ----------

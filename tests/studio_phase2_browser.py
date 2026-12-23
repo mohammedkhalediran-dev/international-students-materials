@@ -105,7 +105,7 @@ try:
         v.evaluate("()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}")
         res = v.evaluate("""async (arr) => { const doc = await pdfjsLib.getDocument({data:new Uint8Array(arr)}).promise, out=[];
           for (const n of [3,4]) { const pgx=await doc.getPage(n), vp=pgx.getViewport({scale:1}); const c=document.createElement('canvas'); c.width=Math.ceil(vp.width); c.height=Math.ceil(vp.height); await pgx.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
-            const d=c.getContext('2d').getImageData(Math.round(0.3*vp.width),Math.round(0.3*vp.height),Math.round(0.28*vp.width),Math.round(0.08*vp.height)).data; let dark=0; for(let i=0;i<d.length;i+=4) if(d[i]<90&&d[i+1]<90&&d[i+2]<120) dark++; out.push(dark); } return out; }""", list(data))
+            const d=c.getContext('2d').getImageData(Math.round(0.03*vp.width),Math.round(0.27*vp.height),Math.round(0.28*vp.width),Math.round(0.08*vp.height)).data; let dark=0; for(let i=0;i<d.length;i+=4) if(d[i]<90&&d[i+1]<90&&d[i+2]<120) dark++; out.push(dark); } return out; }""", list(data))
         chk(all(d > 40 for d in res), f'exported text is upright and positioned on rotated/cropped pages ({res} dark px)')
         v.close()
         # ---------- Zoom Writing ----------

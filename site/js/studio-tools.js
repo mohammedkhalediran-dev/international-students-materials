@@ -1,6 +1,6 @@
 /* MEDIXA Study Studio — advanced annotation tools on top of the single ink engine:
    selection (freeform lasso or rectangle; move / resize / rotate / restyle / copy / paste / z-order / duplicate / delete),
-   pictures (insert, paste, drop, flip, rotate, crop, opacity), text + sticky notes with a style row, Zoom Writing.
+   pictures (insert, paste, drop, flip, rotate, crop, opacity), Zoom Writing. Text and sticky notes: studio-textbox.js.
    All geometry stays in canonical page coordinates; nothing here keeps a second copy of the document.
    Angles are radians (clockwise), as stored by studio-core; the UI only ever shows degrees. */
 (function () {
@@ -163,7 +163,7 @@
     let sx = h === 'n' || h === 's' ? 1 : Math.max(0.05, Math.abs(p[0] - ax) / ow);
     let sy = h === 'e' || h === 'w' ? 1 : Math.max(0.05, Math.abs(p[1] - ay) / oh);
     const one = D.orig.size === 1 ? [...D.orig.values()][0] : null;
-    if (h.length === 2 && !(one && !['pen', 'highlight', 'image'].includes(one.tool) && !e.shiftKey)) sx = sy = Math.max(sx, sy);   /* corner handles keep proportions */
+    if (h.length === 2 && !(one && !['pen', 'highlight', 'image', 'text', 'sticky'].includes(one.tool) && !e.shiftKey)) sx = sy = Math.max(sx, sy);   /* corner handles keep proportions */
     live(pg, { sx, sy, cx: ax, cy: ay });
   }
   /* Live preview: the selection is hidden from the committed ink layer once (S.skip) and drawn on the page's live
@@ -171,8 +171,15 @@
   function live(pg, m) {
     const D = drag; m = Object.assign({}, m, bounds(pg));
     if (!D.live) { D.live = new Map(); D.out = new Map(); S.skip = new Set(D.orig.keys()); pg.dirty = true; }
-    for (const [id, o] of D.orig) { const t = C.transformStroke(o, m); D.out.set(id, t); D.live.set(id, Object.assign({}, o, t)); }
+    for (const [id, o] of D.orig) { const t = noteSize(pg, o, C.transformStroke(o, m), m); D.out.set(id, t); D.live.set(id, Object.assign({}, o, t)); }
     M.paint(pg);
+  }
+  /* a note's height always follows its text: a corner scales the font with the box, a side only rewraps it */
+  function noteSize(pg, o, t, m) {
+    if ((o.tool !== 'text' && o.tool !== 'sticky') || (m.sx === undefined && m.sy === undefined)) return t;
+    if (m.sx === m.sy) { t.size = C.clamp(Math.round((o.size || 18) * m.sx * 2) / 2, 6, 96); t.w = (o.w || 0.28) * t.size / (o.size || 18); }
+    else if (o.aw) t.aw = null;
+    t.h = M.fitTextHeight(Object.assign({}, o, t), pg); return t;
   }
   function finishTransform(pg, cancelled) {
     const D = drag; drag = null; S.skip = null;
@@ -610,7 +617,7 @@
     if (mod && key === 'c') { if (sel.ids.length && !textSel()) { e.preventDefault(); copy(); } return; }
     if (mod) return;
     const step = e.shiftKey ? 10 : 1;
-    if (e.key === 'Escape') { if (crop) cropCancel(); else { clearSel(); closeEditor(true); } }
+    if (e.key === 'Escape') { if (crop) cropCancel(); else clearSel(); }
     else if (e.key === 'Enter' && crop) { e.preventDefault(); cropApply(); }
     else if (crop) return;
     else if (e.key === 'Delete' || e.key === 'Backspace') { if (sel.ids.length) { e.preventDefault(); del(); } }
@@ -621,100 +628,7 @@
   });
   M.on('tool', t => {
     if (t !== 'lasso') { if (drag && drag.orig) { const pg = M.page(drag.page); if (pg) finishTransform(pg, true); } drag = null; crop = null; if (sel.ids.length) clearSel(); }
-    updateBar(); if (t !== 'text' && t !== 'sticky') closeEditor(false);
-  });
-
-  /* =============================== text + sticky notes =============================== */
-  let editor = null;
-  const FILLS = ['#fff3a3', '#cdeff0', '#ffd9de', '#dcf3c6'];
-  const TSIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 40];
-  function textAt(pg, p) {
-    const list = S.items.filter(s => s && s.page === pg.n && (s.tool === 'text' || s.tool === 'sticky') && C.validStroke(s));
-    for (let i = list.length - 1; i >= 0; i--) { const b = C.bounds(list[i]); if (inside(b, p)) return list[i]; }
-    return null;
-  }
-  function closeEditor(cancel) {
-    if (!editor) return;
-    const ed = editor; editor = null;
-    if (!cancel && ed.commit) ed.commit();
-    ed.el.remove();
-  }
-  function openEditor(pg, p, tool, existing) {
-    closeEditor(false);
-    const el = document.createElement('div'); el.className = 'st-editor'; el.dataset.kind = tool;
-    const ta = document.createElement('textarea'); ta.maxLength = C.LIMITS.text; ta.dir = 'auto'; ta.rows = 3; ta.setAttribute('aria-label', tool === 'sticky' ? 'نص الملاحظة اللاصقة' : 'نص التعليق'); ta.value = existing ? existing.text : '';
-    const w = existing ? existing.w : 0.28, def = M.style('text') || {};
-    /* look of the note: its own values, or the text tool's current style for a new one (older notes: defaults) */
-    const look = existing ? { size: existing.size || 18, bold: !!existing.bold, italic: !!existing.italic, color: existing.color || '#18334b' }
-      : { size: C.clamp(def.size || 18, 6, 96), bold: !!def.bold, italic: !!def.italic, color: HEX6.test(def.color || '') ? def.color : '#18334b' };
-    const x0 = existing ? C.bounds(existing)[0] : C.clamp(p[0], -pg.ext.l, 1 + pg.ext.r - w), y0 = existing ? C.bounds(existing)[1] : C.clamp(p[1], -pg.ext.t, 0.9 + pg.ext.b);
-    const kx = 1 + pg.ext.l + pg.ext.r, ky = 1 + pg.ext.t + pg.ext.b;
-    el.style.left = ((x0 + pg.ext.l) / kx * 100) + '%'; el.style.top = ((y0 + pg.ext.t) / ky * 100) + '%'; el.style.width = (w / kx * 100) + '%';
-    const restyle = () => { ta.style.fontSize = (look.size * pg.cssW / 800) + 'px'; ta.style.fontWeight = look.bold ? '700' : ''; ta.style.fontStyle = look.italic ? 'italic' : ''; ta.style.color = look.color; };
-    /* style row: size, bold, italic, colour */
-    const sr = document.createElement('div'); sr.className = 'st-editor-style'; sr.setAttribute('role', 'group'); sr.setAttribute('aria-label', 'تنسيق النص');
-    const sz = document.createElement('select'); sz.className = 'st-ed-size'; sz.setAttribute('aria-label', 'حجم الخط');
-    for (const v of [...new Set(TSIZES.concat(look.size))].sort((a, b) => a - b)) { const o = document.createElement('option'); o.value = v; o.textContent = v; sz.append(o); }
-    sz.value = String(look.size); sz.addEventListener('change', () => { look.size = +sz.value; restyle(); });
-    const tog = (cls, label, ch, prop) => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'st-ed-tog ' + cls; b.textContent = ch; b.setAttribute('aria-label', label); b.title = label; b.setAttribute('aria-pressed', String(look[prop]));
-      b.addEventListener('click', () => { look[prop] = !look[prop]; b.setAttribute('aria-pressed', String(look[prop])); restyle(); }); return b;
-    };
-    const col = document.createElement('input'); col.type = 'color'; col.className = 'st-ed-color'; col.value = look.color; col.setAttribute('aria-label', 'لون النص'); col.title = 'لون النص';
-    col.addEventListener('input', () => { look.color = col.value; restyle(); });
-    sr.append(sz, tog('st-ed-b', 'عريض', 'B', 'bold'), tog('st-ed-i', 'مائل', 'I', 'italic'), col);
-    restyle();
-    const row = document.createElement('div'); row.className = 'st-editor-row';
-    let fill = existing && existing.fill || FILLS[0];
-    if (tool === 'sticky') for (const f of FILLS) { const b = document.createElement('button'); b.type = 'button'; b.className = 'st-fill'; b.dataset.fill = f; b.setAttribute('aria-label', 'لون الملاحظة'); b.style.background = f; b.onclick = () => { fill = f; ta.style.background = f; }; row.append(b); }
-    if (tool === 'sticky') ta.style.background = fill;
-    const okb = document.createElement('button'); okb.type = 'button'; okb.className = 'st-ok'; okb.textContent = 'حفظ'; okb.onclick = () => closeEditor(false);
-    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'إلغاء'; cancel.onclick = () => closeEditor(true);
-    row.append(okb, cancel);
-    if (existing) { const d = document.createElement('button'); d.type = 'button'; d.className = 'st-del'; d.textContent = 'حذف'; d.onclick = () => { editor = null; el.remove(); M.commit(M.removeItems([existing.id])); }; row.append(d); }
-    el.append(sr, ta, row); pg.wrap.append(el);
-    { const r = sr.getBoundingClientRect(), wr = pg.wrap.getBoundingClientRect(); let dx = 0;   /* a narrow note: the style row stays on one line, inside the page */
-      if (r.right > wr.right) dx = wr.right - r.right; if (r.left + dx < wr.left) dx = wr.left - r.left; if (dx) sr.style.transform = 'translateX(' + Math.round(dx) + 'px)'; }
-    ta.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); closeEditor(true); } else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); closeEditor(false); } });
-    editor = { el, ta, pg, look, commit() {
-      const text = ta.value.replace(/\s+$/g, '');
-      if (existing) {
-        const cur = byId(existing.id) || existing;
-        if (!text) { M.commit(M.removeItems([existing.id])); return; }
-        const props = {};
-        if (text !== cur.text) props.text = text;
-        if (tool === 'sticky' && fill !== cur.fill) props.fill = fill;
-        if (look.size !== (cur.size || 18)) props.size = look.size;
-        if (look.bold !== !!cur.bold) props.bold = look.bold;
-        if (look.italic !== !!cur.italic) props.italic = look.italic;
-        if (look.color !== (cur.color || '#18334b')) props.color = look.color;
-        if (!Object.keys(props).length) return;
-        record(editOps([cur], s => { props.h = M.fitTextHeight(Object.assign({}, s, props), pg); return props; }));
-        return;
-      }
-      if (!text) return;
-      const s = { id: C.newId(), v: 2, rev: 1, page: pg.n, tool, color: look.color, width: 3, text, size: look.size, w, h: 0.1, points: [[x0, y0]] };
-      if (look.bold) s.bold = true; if (look.italic) s.italic = true;
-      if (tool === 'sticky') s.fill = fill;
-      s.h = M.fitTextHeight(s, pg); if (y0 + s.h > 1 + pg.ext.b) s.points = [[x0, Math.max(-pg.ext.t, 1 + pg.ext.b - s.h)]];
-      M.commit([M.addItem(s)]);
-      M.setStyle('text', { size: look.size, bold: look.bold, italic: look.italic, color: look.color });   /* the next note starts like this one */
-    } };
-    setTimeout(() => ta.focus({ preventScroll: true }), 0);
-  }
-  for (const t of ['text', 'sticky']) M.registerTool(t, {
-    down(pg, e, p) {
-      if (editor && editor.pg === pg && editor.el.contains(e.target)) return false;
-      const hit = textAt(pg, p); openEditor(pg, p, hit ? hit.tool : t, hit);
-      return false;
-    }, move() {}, up() {}
-  });
-  /* double tap / double click on text with any tool reopens it for editing */
-  addEventListener('dblclick', ev => {
-    const c = ev.target.closest && ev.target.closest('canvas.ink'); if (!c) return;
-    const pg = [...S.pages.values()].find(x => x.ink === c); if (!pg) return;
-    const r = c.getBoundingClientRect(), x = pg.ext, p = [(ev.clientX - r.left) / r.width * (1 + x.l + x.r) - x.l, (ev.clientY - r.top) / r.height * (1 + x.t + x.b) - x.t], hit = textAt(pg, p);
-    if (hit) openEditor(pg, p, hit.tool, hit);
+    updateBar();
   });
 
   /* =============================== Zoom Writing =============================== */
