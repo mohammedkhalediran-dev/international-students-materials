@@ -12,6 +12,7 @@
 |---|---|---|
 | `ASSISTANT_V14` | 0 | `1` opens the new engine (three modes, medical reasoning, daily caps, quota message) to every student |
 | `ASSISTANT_V14_USERS` | (empty) | Account ids that get the new engine before everyone, e.g. `8,12` |
+| `KB_OCR` | 0 | `1` lets Gemini Flash-Lite read lecture PDFs that have no text layer (one free request per file, counted in `ai_usage` as `ocr:`). Needs `GEMINI_API_KEY`. Files up to 14 MB. Untested on Cloudflare: CPU time for encoding large files is unmeasured |
 | `ASSISTANT_V12` | 1 | `0` returns students to the old assistant (redeploy to apply) |
 | `AI_PROVIDERS` | gemini,groq,openrouter,workers | Provider order |
 | `GEMINI_ORDER` | (text: Lite first) | `main` puts Flash first |

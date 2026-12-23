@@ -18,14 +18,14 @@ Updated: 23 Dec 2026. Percentages are per success criterion, counted only for wh
 | 2. Multi-step medical reasoning | Rules added on branch; not yet measured on real models | 40 |
 | 3. Several suitable models | Gemini + Workers AI live; per-task choice pending measurement | 50 |
 | 4. Node registry, health, failover | Chain, cooldowns, caps, metering, nodes view (branch) | 60 |
-| 5. Understanding lecture files | PDF only; Word/PowerPoint not indexed | 50 |
+| 5. Understanding lecture files | The site accepts PDF uploads only (`core.mjs` checks `%PDF-`), so Word/PowerPoint is not needed. Live index (23 Dec, D1 aggregate): 12 lecture files searchable with page numbers on every chunk (462 chunks, 0 without a page), 4 waiting, **21 with no text layer** (scanned slides; psychology, Persian literature, hormones and others). Built on branch: Gemini Flash-Lite reads those pages, one free request per file, off until `KB_OCR=1` | 45 |
 | 6. Three knowledge modes | Built and tested with mocks (branch) | 70 |
 | 7. Platform data integration | Timetable, exams, courses, lectures, mistakes | 70 |
 | 8. Student permissions | Server-side checks, own data only | 80 |
 | 9. Professional chat UI | Live; mode button added on branch | 75 |
-| 10. Medical and security tests | Unit tests 63 checks; real medical comparison not run yet | 35 |
+| 10. Medical and security tests | Unit tests: assistant 70, index 39, plus a student-unchanged test; real medical comparison not run yet | 40 |
 | 11. Monitoring of performance and nodes | `ai_usage` + `/api/assistant/nodes` (branch) | 50 |
-| 12. Trial version to test | Needs a preview with real models or a release | 20 |
+| 12. Trial version to test | Branch is admin-only (`ASSISTANT_V14`), so it can be released for the admin alone; waits for his yes | 30 |
 
 Overall: about 58%.
 
@@ -35,7 +35,10 @@ Overall: about 58%.
 
 ## Needs Mohammed
 
-1. A preview with real models: in Cloudflare Pages → Settings → Bindings / Variables, for the **Preview** environment add the same `DB` (D1), `LECTURES` (KV), `AI` (Workers AI) bindings and the `GEMINI_API_KEY` secret. Free; previews then use the same free allowance as students.
-2. Which Cloudflare plan the account is on (Workers Free or Paid). On Paid, Workers AI above 10,000 neurons/day is billed; the new cap stops before that.
-3. Optional: a free Groq account and its key, added by him in Cloudflare (`GROQ_API_KEY`).
-4. Which provider leads for students once the comparison has run (his message named Workers AI; Gemini Flash-Lite is much faster today).
+1. A yes to merge PR 62 with the new engine for his account only (students unchanged). Then the model comparison runs on the live site.
+2. Which Cloudflare plan the account is on (Workers Free or Paid): Cloudflare dashboard → Workers & Pages → Plans. Not readable from here without a sign-in.
+3. Later, his yes to `KB_OCR=1`: it makes the 21 scanned lecture files searchable for every student (about 21 free Gemini requests once). This changes what students' answers can cite, so it is his decision.
+4. Optional: a free Groq account and its key, added by him in Cloudflare (`GROQ_API_KEY`).
+5. Which provider leads for students once the comparison has run.
+
+Preview environment: do not bind the live database (see DEPLOYMENT).
