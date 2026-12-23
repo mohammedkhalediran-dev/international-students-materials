@@ -51,7 +51,13 @@ try:
         if tn != 'eraser': chk(g.evaluate("(() => { const a = document.querySelector('#st-toolset .ts-sw').getBoundingClientRect(), b = document.querySelector('#st-toolset').getBoundingClientRect(); return a.bottom < b.bottom && a.top > b.top; })()"), f'{tn}: colours visible at once')
         g.keyboard.press('Escape')
     # التحديد
-    tool(g, 'lasso'); chk(g.locator('#studio-selbar input[type=checkbox]').count() == 0 and g.inner_text('#sel-types').strip() == 'يحدد الكل', 'lasso bar without checkboxes'); g.click('#sel-types'); g.wait_for_timeout(200); chk(g.is_visible('#st-toolset'), 'it opens the lasso settings'); g.click('#ts-lasso-type-img'); shot(g, 'lasso'); g.keyboard.press('Escape'); g.wait_for_timeout(100); chk('4' in g.inner_text('#sel-types'), 'the bar says what is limited'); shot(g, 'lasso_bar'); ctx.close()
+    tool(g, 'lasso'); chk(g.locator('#studio-selbar input[type=checkbox]').count() == 0 and g.inner_text('#sel-types').strip() == 'يحدد الكل', 'lasso bar without checkboxes'); g.click('#sel-types'); g.wait_for_timeout(200); chk(g.is_visible('#st-toolset'), 'it opens the lasso settings'); g.click('#ts-lasso-type-img'); shot(g, 'lasso'); g.keyboard.press('Escape'); g.wait_for_timeout(100); chk('4' in g.inner_text('#sel-types'), 'the bar says what is limited'); shot(g, 'lasso_bar')
+    # شريط العناصر المحددة: صف قصير، والباقي لوحة
+    tool(g, 'lasso'); g.evaluate("MedixaStudio.selection.selectAll()"); g.wait_for_timeout(150); chk(g.evaluate("[...document.querySelectorAll('#studio-selbar .sel-b')].filter(e => e.offsetParent).length") <= 7 and not g.is_visible('#sel-front'), 'selection bar is one short row')
+    g.click('#sel-more'); chk(g.is_visible('#sel-front') and g.is_visible('#sel-cut') and not g.is_visible('#sel-width'), '«more» opens the rest'); g.click('#sel-props'); chk(g.is_visible('#sel-width') and not g.is_visible('#sel-front') and g.locator('#studio-selbar .sel-sw').count() >= 8, 'colour panel replaces it'); g.click('#studio-selbar .sel-sw[data-color="#7c4dff"]'); chk(any(x['color'] == '#7c4dff' for x in items(g)), 'recolours the selection'); undo(g); g.click('#sel-clear')
+    # الرسالة لا تغطي شريط النص المحدد
+    g.evaluate("MedixaStudio.commit(MedixaStudio.removeItems(MedixaStudio.S.items.map(x => x.id))); localStorage.removeItem('medixa.studio.selhint')"); tool(g, 'select'); up = g.is_visible('#studio-banner'); g.mouse.click(*at(g, L['u1'] - w * .03, mv)); g.wait_for_timeout(400); chk(up and not g.is_visible('#studio-banner'), 'the hint leaves once text is selected')
+    ctx.close()
     # الهاتف
     ctx = new_context(br, {URL: 'mixed.pdf'}, viewport={'width': 440, 'height': 894}, has_touch=True, is_mobile=True, service_workers='block'); g = load(ctx, errs)
     for tn in ('pen', 'eraser', 'lasso', 'text', 'rectangle', 'select'):

@@ -46,6 +46,8 @@
     list: '<path d="M5 7h14M5 11h14M5 15h14M5 19h14"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6h.01"/>',
     solid: '<path d="M3 12h18"/>',
+    lasso: '<path d="M7 21a5 5 0 0 1-2-4"/><path d="M3.3 13.500A6.8 6.8 0 0 1 2 10c0-4.400 4.500-7.500 10-7.500s10 3.100 10 7.500-4.500 7.500-10 7.500a12 12 0 0 1-5-1"/><circle cx="5" cy="15.500" r="2"/>',
+    selrect: '<rect x="3.500" y="5" width="17" height="14" rx="1.500" stroke-dasharray="3 2.600"/>',
     dashed: '<path d="M3 12h4M10 12h4M17 12h4"/>',
     dotted: '<path d="M4 12h.01M9 12h.01M14 12h.01M19 12h.01" stroke-width="3"/>',
     tipFlat: '<path d="M18 6H6v12h12"/>',
@@ -75,6 +77,7 @@
   const COLORS = [['#168c8c', 'تركوازي'], ['#e43d56', 'أحمر'], ['#2f6fed', 'أزرق'], ['#f2c230', 'أصفر']];
   const PEN_COLORS = [['#18334b', 'كحلي'], ['#e43d56', 'أحمر'], ['#2f6fed', 'أزرق'], ['#168c8c', 'تركوازي'], ['#1f9d6a', 'أخضر'], ['#f2c230', 'أصفر'], ['#e67e22', 'برتقالي'], ['#7c4dff', 'بنفسجي'], ['#5b7382', 'رمادي']];
   const MARKERS = [['#f2c230', 'أصفر'], ['#7bd88f', 'أخضر'], ['#6fb1ff', 'أزرق'], ['#ff8fa3', 'وردي'], ['#ffb347', 'برتقالي'], ['#c39bff', 'بنفسجي'], ['#5ce1e6', 'فيروزي'], ['#d4fc79', 'ليموني']];
+  M.palettes = { pen: PEN_COLORS, marker: MARKERS };   /* the selection bar and the saved-highlight popover use the same colours */
   const INKS = [['#18334b', 'كحلي'], ['#e43d56', 'أحمر'], ['#2f6fed', 'أزرق'], ['#168c8c', 'تركوازي'], ['#1f9d6a', 'أخضر'], ['#7c4dff', 'بنفسجي']];
   const SIZES = [[2, 'خط رفيع'], [3, 'خط متوسط'], [6, 'خط عريض']];
   const QUICK_COLORS = [['#18334b', 'كحلي'], ['#e43d56', 'أحمر'], ['#2f6fed', 'أزرق'], ['#e67e22', 'برتقالي'], ['#7c4dff', 'بنفسجي']];
@@ -636,24 +639,17 @@
       fill(Math.round(sty().size || 18)); row.append(lab, sel, B, It); sec('النص').append(row);
       sec('اللون').append(colors(INKS));
     } else if (g === 'lasso') {
-      sec('طريقة التحديد').append(seg('طريقة التحديد', 'smode', [['free', 'تحديد حر', 'ارسم حول ما تريد'], ['rect', 'تحديد مستطيل', 'اسحب مستطيلاً حوله']], selMode, setSelMode));
-      if (M.selection && typeof M.selection.hitMode === 'function') {
-        sec('حساسية التحديد').append(seg('حساسية التحديد', 'hitmode', [
-          ['inside', 'احتواء العنصر', 'نصف العنصر داخل التحديد'],
-          ['touch', 'بمجرد اللمس', 'أي تقاطع مع خط التحديد']
-        ], () => M.selection.hitMode(), v => { M.selection.setHitMode(v); refreshSet(); }));
-      }
+      ts.append(
+        crow('شكل التحديد', iconSeg('شكل التحديد', 'smode', [['free', I.lasso, 'حر'], ['rect', I.selrect, 'مستطيل']], selMode, setSelMode), { sub: () => selMode() === 'rect' ? 'اسحب مستطيلاً حوله' : 'ارسم حول ما تريد' }));
+      if (M.selection && typeof M.selection.hitMode === 'function')
+        ts.append(sw('ts-lasso-touch', 'يحدد كل ما يلمسه الخط', () => M.selection.hitMode() === 'touch', v => { M.selection.setHitMode(v ? 'touch' : 'inside'); refreshSet(); },
+          'مُطفأ: يُحدَّد العنصر إذا كان نصفه على الأقل داخل ما رسمته.'));
       if (M.selection && M.selection.types) {
-        const tSec = sec('العناصر القابلة للتحديد');
-        for (const [k, label] of [['ink', 'الكتابة الحرة (القلم)'], ['hl', 'التظليل (الحر والنصي)'], ['shape', 'الأشكال والخطوط'], ['text', 'النصوص والملاحظات'], ['img', 'الصور المضافة']]) {
-          tSec.append(toggle('ts-lasso-type-' + k, label, () => !!M.selection.types[k], v => {
-            if (M.selection.setType) M.selection.setType(k, v);
-            else M.selection.types[k] = v;
-            refreshSet();
-          }));
-        }
+        ts.append(hr(), txt('p', 'ts-h', 'ما يحدده'));
+        for (const [k, label] of [['ink', 'الكتابة'], ['hl', 'التظليل'], ['shape', 'الأشكال والخطوط'], ['text', 'النصوص والملاحظات'], ['img', 'الصور']])
+          ts.append(sw('ts-lasso-type-' + k, label, () => !!M.selection.types[k], v => { if (M.selection.setType) M.selection.setType(k, v); else M.selection.types[k] = v; refreshSet(); }));
       }
-      const actSec = sec('إجراءات سريعة');
+      const actSec = sec('');
       const selAllBtn = btn('st-row-btn', 'تحديد كل عناصر هذه الصفحة', 'تحديد كل عناصر هذه الصفحة', 'ts-lasso-all');
       selAllBtn.onclick = () => { closePops(); if (M.selection && M.selection.selectAll) M.selection.selectAll(); };
       actSec.append(selAllBtn);

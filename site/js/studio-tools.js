@@ -511,38 +511,38 @@
     const gm = B.mode = group('sel-mode', 'طريقة التحديد');
     B.free = mk(gm, 'sel-mode-free', 'تحديد حر', IC.free, () => setMode('free'), 'حر');
     B.rect = mk(gm, 'sel-mode-rect', 'تحديد بمستطيل', IC.rect, () => setMode('rect'), 'مستطيل');
+    /* one short row: colour · duplicate · copy · paste · crop · delete · more; the rest opens as a panel of the bar */
     const ga = B.acts = group('sel-acts', 'إجراءات');
-    B.copy = mk(ga, 'sel-copy', 'نسخ', IC.copy, () => copy());
-    B.cut = mk(ga, 'sel-cut', 'قص', '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/>', () => cut());
-    B.paste = mk(ga, 'sel-paste', 'لصق', IC.paste, () => paste());
-    B.dup = mk(ga, 'sel-dup', 'تكرار', IC.dup, () => duplicate());
-    B.rotAny = mk(ga, 'sel-rot-any', 'تدوير 90°', IC.rot, () => rotate90(), '90°');
-    B.fliphAny = mk(ga, 'sel-fliph-any', 'قلب أفقي', IC.fx, () => flip('x'), '');
-    B.front = mk(ga, 'sel-front', 'إلى الأمام', IC.front, () => zorder(true));
-    B.back = mk(ga, 'sel-back', 'إلى الخلف', IC.back, () => zorder(false));
-    B.del = mk(ga, 'sel-del', 'حذف', IC.del, () => del());
-    const gi = B.img = group('sel-img', 'الصورة');
-    mk(gi, 'sel-fliph', 'قلب أفقي', IC.fx, () => flip('x'));
-    mk(gi, 'sel-flipv', 'قلب عمودي', IC.fy, () => flip('y'));
-    mk(gi, 'sel-rot90', 'تدوير 90°', IC.rot, () => rotate90(), 'تدوير \u206690°\u2069');
-    mk(gi, 'sel-crop', 'قص الصورة', IC.crop, () => cropStart(), 'قص');
-    B.uncrop = mk(gi, 'sel-uncrop', 'إعادة الصورة كاملة', IC.full, () => uncrop(), 'الصورة كاملة');
+    B.props = mk(ga, 'sel-props', 'اللون والسُمك والشفافية', '', () => togglePan('style'), ''); B.props.innerHTML = '<span class="sel-dot"></span>';
+    B.dup = mk(ga, 'sel-dup', 'تكرار', IC.dup, () => duplicate(), '');
+    B.copy = mk(ga, 'sel-copy', 'نسخ', IC.copy, () => copy(), '');
+    B.paste = mk(ga, 'sel-paste', 'لصق', IC.paste, () => paste(), '');
+    B.cropB = mk(ga, 'sel-crop', 'قص الصورة', IC.crop, () => cropStart(), '');
+    B.del = mk(ga, 'sel-del', 'حذف', IC.del, () => del(), '');
+    B.more = mk(ga, 'sel-more', 'إجراءات أخرى', '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>', () => togglePan('more'), '');
+    const gm2 = B.morePan = group('sel-pan sel-morepan', 'إجراءات أخرى');
+    mk(gm2, 'sel-front', 'إلى الأمام', IC.front, () => zorder(true));
+    mk(gm2, 'sel-back', 'إلى الخلف', IC.back, () => zorder(false));
+    mk(gm2, 'sel-rot90', 'تدوير 90°', IC.rot, () => rotate90(), 'تدوير \u206690°\u2069');
+    mk(gm2, 'sel-fliph', 'قلب أفقي', IC.fx, () => flip('x'));
+    mk(gm2, 'sel-flipv', 'قلب عمودي', IC.fy, () => flip('y'));
+    mk(gm2, 'sel-cut', 'نقل إلى صفحة أخرى (قص ثم لصق)', '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/>', () => cut(), 'قص');
+    B.uncrop = mk(gm2, 'sel-uncrop', 'إعادة الصورة كاملة', IC.full, () => uncrop(), 'الصورة كاملة');
     const gc = B.crop = group('sel-cropping', 'قص الصورة');
     const hint = document.createElement('span'); hint.className = 'sel-hint'; hint.textContent = 'اسحب الزوايا لاختيار الجزء الظاهر'; gc.append(hint);
     mk(gc, 'sel-crop-ok', 'تطبيق القص', IC.done, () => cropApply(), 'تم');
     mk(gc, 'sel-crop-cancel', 'إلغاء القص', IC.clear, () => cropCancel(), 'إلغاء');
-    const gs = B.style = group('sel-style', 'تنسيق المحدد');
+    const gs = B.style = group('sel-pan sel-style', 'تنسيق المحدد');
     B.colors = document.createElement('div'); B.colors.className = 'sel-colors'; gs.append(B.colors);
-    for (const [c, n] of SWATCHES) { const b = document.createElement('button'); b.type = 'button'; b.className = 'sel-sw'; b.dataset.color = c; b.title = n; b.setAttribute('aria-label', 'اللون ' + n); b.style.setProperty('--sw', c); b.addEventListener('click', () => applyStyle({ color: c })); B.colors.append(b); }
     const cl = document.createElement('label'); cl.className = 'sel-custom'; cl.title = 'لون آخر';
     B.color = document.createElement('input'); B.color.type = 'color'; B.color.id = 'sel-color'; B.color.value = '#e43d56'; B.color.setAttribute('aria-label', 'لون آخر للمحدد');
     B.color.addEventListener('input', () => previewStyle({ color: B.color.value })); B.color.addEventListener('change', () => applyStyle({ color: B.color.value }));
-    cl.append(B.color); B.colors.append(cl);
+    cl.append(B.color); B.colors.append(cl); B.customL = cl;
     const range = (id, label, min, max, step, toProps) => {
       const l = document.createElement('label'); l.className = 'sel-range'; const t = document.createElement('span'); t.textContent = label;
-      const i = document.createElement('input'); i.type = 'range'; i.id = id; i.min = min; i.max = max; i.step = step; i.setAttribute('aria-label', label);
-      i.addEventListener('input', () => previewStyle(toProps(+i.value))); i.addEventListener('change', () => applyStyle(toProps(+i.value)));
-      l.append(t, i); gs.append(l); return l;
+      const i = document.createElement('input'), o = document.createElement('output'); i.type = 'range'; i.id = id; i.min = min; i.max = max; i.step = step; i.setAttribute('aria-label', label);
+      i.addEventListener('input', () => { o.textContent = id === 'sel-op' ? i.value + '%' : i.value; previewStyle(toProps(+i.value)); }); i.addEventListener('change', () => applyStyle(toProps(+i.value)));
+      l.append(t, i, o); gs.append(l); return l;
     };
     B.widthL = range('sel-width', 'السُمك', 1, 20, 0.5, v => ({ width: v })); B.width = B.widthL.querySelector('input');
     B.opL = range('sel-op', 'الشفافية', 10, 100, 5, v => ({ op: v / 100 })); B.op = B.opL.querySelector('input');
@@ -551,26 +551,40 @@
     B.clear = mk(bar, 'sel-clear', 'إلغاء التحديد', IC.clear, () => clearSel(), '');
     document.body.append(bar); return bar;
   }
+  let pan = null, panKey = '', palKey = '';
+  function togglePan(k) { pan = pan === k ? null : k; updateBar(); }
+  /* pen colours for writing, marker colours when only highlights are selected */
+  function paintSwatches(marker) {
+    const k = marker ? 'marker' : 'pen'; if (k === palKey) return; palKey = k;
+    B.colors.querySelectorAll('.sel-sw').forEach(x => x.remove());
+    for (const [c, n] of ((M.palettes && M.palettes[k]) || SWATCHES)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'sel-sw'; b.dataset.color = c; b.title = n; b.setAttribute('aria-label', 'اللون ' + n); b.style.setProperty('--sw', c); b.addEventListener('click', () => applyStyle({ color: c })); B.colors.insertBefore(b, B.customL); }
+  }
   function updateBar() {
-    const b = ensureBar(), items = selItems(), has = items.length > 0;
+    const b = ensureBar(), items = selItems(), has = items.length > 0, key = sel.ids.join();
+    if (key !== panKey || crop) { panKey = key; pan = null; }
     b.classList.toggle('open', S.tool === 'lasso' || has); b.classList.toggle('has-sel', has); b.classList.toggle('cropping', !!crop);
     for (const [m, el] of [['free', B.free], ['rect', B.rect]]) el.setAttribute('aria-pressed', String(selMode === m));
     const on = Object.keys(types).filter(k => types[k]).length; B.what.lastChild.textContent = on === 5 ? 'يحدد الكل' : on ? 'يحدد ' + on + ' من 5' : 'لا شيء محدد'; B.what.classList.toggle('is-part', on !== 5);
     const img = oneImage(), mov = items.some(movable);
-    B.mode.hidden = has || !!crop; B.style.hidden = !has || !!crop; B.acts.hidden = !!crop || !(has || (clip && clip.items.length));
-    B.colors.hidden = !items.some(canColor); B.widthL.hidden = !items.some(canWidth); B.opL.hidden = !items.some(canOp);
-    for (const el of [B.copy, B.cut, B.dup, B.front, B.back]) if (el) el.hidden = !mov;
-    if (B.rotAny) B.rotAny.hidden = !mov || !!img;
-    if (B.fliphAny) B.fliphAny.hidden = !mov || !!img;
+    const col = items.some(canColor), wid = items.some(canWidth), ops = items.some(canOp);
+    B.mode.hidden = has || !!crop; B.acts.hidden = !!crop || !(has || (clip && clip.items.length));
+    B.colors.hidden = !col; B.widthL.hidden = !wid; B.opL.hidden = !ops;
+    B.props.hidden = !has || !(col || wid || ops); B.copy.hidden = B.dup.hidden = B.more.hidden = !mov;
+    if (pan === 'more' && !mov || !has) pan = null;
+    B.style.hidden = pan !== 'style'; B.morePan.hidden = pan !== 'more';
+    B.props.setAttribute('aria-expanded', String(pan === 'style')); B.more.setAttribute('aria-expanded', String(pan === 'more'));
     B.del.hidden = !has; B.paste.hidden = !(clip && clip.items.length);
-    B.img.hidden = !img || !!crop; B.uncrop.hidden = !(img && img.crop); B.crop.hidden = !crop;
+    B.cropB.hidden = !img; B.uncrop.hidden = !(img && img.crop); B.crop.hidden = !crop;
     B.types.hidden = has; B.clear.hidden = !has || !!crop;
     if (has && !preview) {                                       /* sliders and swatches show the first item's look */
-      const f = items[0], w = items.find(canWidth), o = items.find(canOp);
+      paintSwatches(items.every(x => x.tool === 'highlight' || x.tool === 'texthl'));
+      const f = items.find(canColor) || items[0], w = items.find(canWidth), o = items.find(canOp);
       if (w) B.width.value = w.width || 3; if (o) B.op.value = Math.round((o.op || defOp(o)) * 100);
       if (f.color && HEX6.test(f.color)) B.color.value = f.color;
+      B.props.classList.toggle('no-color', !col); B.props.firstChild.style.setProperty('--sw', col && f.color || 'transparent');
       for (const sw of B.colors.querySelectorAll('.sel-sw')) sw.setAttribute('aria-pressed', String(!!f.color && sw.dataset.color.toLowerCase() === f.color.toLowerCase()));
     }
+    for (const l of [B.widthL, B.opL]) { const i = l.querySelector('input'); l.lastChild.textContent = l === B.opL ? i.value + '%' : i.value; }
     placeSelBar();
   }
   function placeSelBar() {
@@ -590,7 +604,8 @@
     const bw = bar.offsetWidth || 420, bh = bar.offsetHeight || 52;
     const minTop = document.body.classList.contains('st-compact') ? 74 : 124, maxBot = innerHeight - 76;
     let y = boxTop - bh - 14;
-    if (y < minTop) y = boxBot + 14;
+    const above = y >= minTop; if (!above) y = boxBot + 14;
+    bar.classList.toggle('is-above', above);
     if (y + bh > maxBot) y = Math.max(minTop, Math.min(maxBot - bh, boxTop + 12));
     const x = Math.max(12, Math.min(innerWidth - bw - 12, Math.round(boxCx - bw / 2)));
     bar.style.top = Math.round(y) + 'px';

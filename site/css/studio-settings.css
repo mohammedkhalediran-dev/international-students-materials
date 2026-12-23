@@ -2,7 +2,7 @@
    section of «الإعدادات», switches, and night mode for the toolbar's popovers. Loaded after studio.css.
    The pen / brush / highlighter sheets are Notewise sheets (طلب محمد 3 و6، 2026-10-21): light, compact one-line rows,
    blue accent like the bar's active tool; night mode uses Notewise's dark values. --ts-teal* stay for the other sheets. */
-#studio-toolbar{--ts-bg:#fff;--ts-ink:#1f2328;--ts-muted:#6b7280;--ts-line:#eceef1;--ts-line2:#dfe3e8;--ts-pill:#f1f3f5;--ts-acc:#2f6fed;--ts-acc-soft:#e3edfd;--ts-acc-track:#c9dafa;--ts-dot:#cfd5dc;--ts-ring:#c9ced5;--ts-off-bg:#eceef1;--ts-off-b:#7a818b;--ts-soft:#f3f8f9;--ts-teal:#168c8c;--ts-teal-2:#0f6b6b;--ts-teal-soft:#e3f3f1;--ts-off:#c3d1d8}
+#studio-toolbar{--ts-bg:#fff;--ts-ink:#1f2328;--ts-muted:#6b7280;--ts-line:#eceef1;--ts-line2:#dfe3e8;--ts-pill:#f1f3f5;--ts-acc:#2f6fed;--ts-acc-soft:#e3edfd;--ts-acc-track:#c9dafa;--ts-dot:#cfd5dc;--ts-ring:#c9ced5;--ts-off-bg:#eceef1;--ts-off-b:#7a818b;--ts-soft:#f3f8f9;--ts-teal:#2f6fed;--ts-teal-2:#2457c5;--ts-teal-soft:#e3edfd;--ts-off:#c3d1d8}
 
 /* the active tool shows a small chevron: tap it again for its settings (old layout and phones; the Notewise bar has none) */
 #studio-toolbar .st-btn.st-has-set{position:relative}
@@ -72,7 +72,7 @@
 #studio-toolbar .st-pop .st-check{justify-content:space-between;flex-direction:row-reverse;gap:12px;padding-inline:2px;color:var(--ts-ink)}
 #studio-toolbar .st-pop .st-check input[type=checkbox]{flex:0 0 auto;width:40px;height:24px;margin:0;border-radius:12px;cursor:pointer;-webkit-appearance:none;appearance:none;background:radial-gradient(circle at calc(100% - 12px) 50%,#fff 0 8.5px,transparent 9.5px),var(--ts-off);transition:background-color .15s}
 #studio-toolbar .st-pop .st-check input[type=checkbox]:checked{background:radial-gradient(circle at 12px 50%,#fff 0 8.5px,transparent 9.5px),var(--ts-teal)}
-#studio-toolbar .st-pop .st-check input[type=checkbox]:focus-visible{outline:3px solid #7ad0d0;outline-offset:2px}
+#studio-toolbar .st-pop .st-check input[type=checkbox]:focus-visible{outline:3px solid #9dbdf8;outline-offset:2px}
 #studio-toolbar .st-pop .st-check input:disabled{opacity:.45;cursor:default}
 #studio-toolbar .st-pop .st-check:has(input:disabled),.ts-off{color:var(--ts-muted)}
 

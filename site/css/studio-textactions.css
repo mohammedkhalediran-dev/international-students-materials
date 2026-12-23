@@ -69,13 +69,13 @@ body.medixa-dark .st-seltools,body.medixa-dark .st-sel-menu{border-color:#5a595d
 
 /* saved highlight popover */
 .st-ta-pop{width:min(300px,calc(100vw - 24px));padding:10px 12px 12px}
-.st-hp-colors{display:flex;gap:4px;margin-bottom:6px}
+.st-hp-colors{display:grid;grid-template-columns:repeat(5,44px);justify-content:space-between;gap:2px;margin-bottom:6px}
 .st-hp-sw{width:44px;height:44px;padding:0;border:0;border-radius:10px;background:transparent;cursor:pointer}
 .st-hp-sw::before{content:"";display:block;width:26px;height:26px;margin:auto;border-radius:50%;background:var(--c,#f2c230);box-shadow:0 0 0 1px #12304a26}
 .st-hp-sw:hover{background:#eef6f7}
-.st-hp-sw[aria-pressed=true]::before{box-shadow:0 0 0 2px #fff,0 0 0 4px #168c8c}
+.st-hp-sw[aria-pressed=true]::before{box-shadow:0 0 0 2px #fff,0 0 0 4px #2f6fed}
 .st-hp-op{display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:6px;color:#3d5566;font-size:13px}
-.st-hp-op input{flex:1 1 auto;min-width:0;height:44px;margin:0;accent-color:#168c8c}
+.st-hp-op input{flex:1 1 auto;min-width:0;height:44px;margin:0;accent-color:#2f6fed}
 .st-hp-opv{flex:0 0 3.2em;color:#18334b;font:600 13px system-ui;text-align:center;font-variant-numeric:tabular-nums}
 .st-hp-acts{display:flex;flex-wrap:wrap;gap:4px;padding-top:8px;border-top:1px solid #dbe5ea}
 .st-ta-pop .st-sel-btn{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;padding:0 10px;border:1px solid #dbe5ea;border-radius:10px;background:#fff;color:#18334b;font:600 13px system-ui,"Noto Naskh Arabic",sans-serif;cursor:pointer}
