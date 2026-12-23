@@ -1,0 +1,39 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>flow</title><meta name="robots" content="noindex"><style>body{font:14px/1.5 monospace;margin:8px;direction:ltr}iframe{position:fixed;right:0;top:0;border:1px solid}b{color:#b00}</style></head><body><pre id="o"></pre><iframe id="f" inert></iframe>
+<script>
+var P=new URLSearchParams(location.search),W=+(P.get('w')||440),H=+(P.get('h')||900),f=document.getElementById('f'),o=document.getElementById('o'),n=0,bad=0;
+f.style.width=W+'px';f.style.height=H+'px';
+function ok(c,t){n++;if(!c)bad++;o.insertAdjacentHTML('beforeend',(c?'ok   ':'<b>FAIL</b> ')+t+'\n')}
+function wait(fn,ms){var t0=Date.now();return new Promise(function(r){(function w(){var v=null;try{v=fn()}catch(e){}if(v||Date.now()-t0>(ms||6000))r(v);else setTimeout(w,50)})()})}
+function rest(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function D(){return f.contentDocument}function q(s){return D().querySelector(s)}
+var k=0;async function load(u){var before=f.contentDocument;f.src=(u||'index.html').replace(/(#|$)/,'?r='+(++k)+'$1');await wait(function(){return f.contentDocument!==before&&f.contentDocument.readyState==='complete'&&f.contentWindow.MS&&f.contentWindow.MS.tour},9000);await rest(300)}
+function set(o){['ms.tour','ms.sem','ms.authed','ms.lang','ms.reducedMotion'].forEach(function(x){localStorage.removeItem(x)});sessionStorage.removeItem('ms.tour.at');sessionStorage.removeItem('ms.sem.asked');localStorage.setItem('ms.guest','1');for(var x in o)localStorage.setItem(x,JSON.stringify(o[x]))}
+var tour=function(){return q('dialog.tour[open]')},picker=function(){return q('#myCourseDialog[open]')},title=function(){return q('.tr-title').textContent};
+(async function(){
+ var errs=[];
+ set({});await load();f.contentWindow.addEventListener('error',function(e){errs.push(e.message)});
+ ok(await wait(tour),'new visitor: tour opens by itself');ok(!picker(),'course question is not on top of it');
+ ok(D().activeElement===q('.tr-title'),'focus on the title');
+ var seen=[title()];for(var i=0;i<7;i++){q('.tr-next').click();await rest(120);seen.push(title());var s=q('.tr-scene:not(.is-gone)');if(i<6)ok(!!s&&s.children.length>0,'step '+(i+2)+' has a scene, dock key '+(q('.tr-dock .is-here')?q('.tr-dock .is-here').textContent.trim():'none'))}
+ ok(new Set(seen).size===8,'8 different steps');ok(D().querySelectorAll('.tr-map a').length===12&&!q('.tr-map').hidden,'last step lists 12 places');
+ await rest(400);ok(D().querySelectorAll('.tr-scene').length===0,'old scenes removed');
+ ok(q('.tr-next').textContent==='اختر كورسك','last button asks for the course');
+ q('.tr-prev').click();ok(title()===seen[6],'back works');q('.tr-next').click();q('.tr-next').click();
+ ok(await wait(function(){return !tour()&&picker()}),'end: tour closed, course question opens');ok(localStorage.getItem('ms.tour')==='1','remembered');
+ await load();await rest(900);ok(!tour(),'next visit: does not open again');
+ set({});await load();await wait(tour);q('.tr-next').click();q('.tr-skip').click();ok(!tour()&&picker(),'skip closes it at once, then the course question');
+ set({'ms.sem':3});await load();await wait(tour);D().querySelector('dialog.tour').dispatchEvent(new (f.contentWindow.Event)('cancel',{cancelable:true}));ok(!tour()&&!picker(),'Escape closes; course already known: no question');
+ q('.mm-cta').click();ok(await wait(tour),'banner button reopens it');ok(title()===seen[0],'from the first step');
+ var ke=function(x){tour().dispatchEvent(new (f.contentWindow.KeyboardEvent)('keydown',{key:x,bubbles:true}))};ke('ArrowLeft');ok(title()===seen[1],'left arrow = next in Arabic');ke('ArrowRight');ok(title()===seen[0],'right arrow = back');
+ var T=f.contentWindow;function sw(x0,x1){var mk=function(x){return new T.Touch({identifier:1,target:tour(),clientX:x,clientY:300})};tour().dispatchEvent(new T.TouchEvent('touchstart',{touches:[mk(x0)],changedTouches:[mk(x0)],bubbles:true}));tour().dispatchEvent(new T.TouchEvent('touchend',{touches:[],changedTouches:[mk(x1)],bubbles:true}))}
+ try{sw(100,260);ok(title()===seen[1],'swipe right = next in Arabic');sw(260,100);ok(title()===seen[0],'swipe left = back')}catch(e){ok(false,'swipe '+e.message)}
+ for(i=0;i<7;i++)q('.tr-next').click();ok(q('.tr-next').textContent==='ابدأ من دفتري','course known: last button goes to the notebook');q('.tr-skip').click();
+ q('#menuBtn').click();await rest(200);q('.sidebar a[data-nav="tour"]').click();ok(await wait(tour),'menu item reopens it');q('.tr-skip').click();
+ set({'ms.sem':3,'ms.tour':1});await load('index.html#tour');ok(await wait(tour),'link from another page (#tour) opens it');q('.tr-skip').click();ok(f.contentWindow.location.hash==='','address cleaned after closing');
+ set({'ms.sem':3});await load();await wait(tour);q('.tr-next').click();q('.tr-next').click();ok(!q('.tr-login').hidden,'visitor sees what needs an account: '+q('.tr-login').textContent);
+ var a=q('.tr-dock .is-here')||q('.tr-map a');a.addEventListener('click',function(e){e.preventDefault()});a.click();ok(localStorage.getItem('ms.tour')==='1','opening a place from the tour counts as seen');
+ set({'ms.sem':3,'ms.reducedMotion':true});await load();await wait(tour);q('.tr-next').click();await rest(100);ok(q('.tr-scene:not(.is-gone)').classList.contains('b4')&&q('.tr-scene:not(.is-gone)').classList.contains('is-still'),'reduced motion: finished scene, no animation');
+ for(var L of ['en','fa']){set({'ms.sem':3,'ms.lang':L});await load();await wait(tour);var t=[],cut=[];for(i=0;i<8;i++){t.push(title());await rest(60);var c=q('.tr-copy'),nx=q('.tr-nav').getBoundingClientRect();if(nx.bottom>H)cut.push(i);if(c.scrollHeight>c.clientHeight+2&&i<7)cut.push('c'+i);q('.tr-stage').querySelectorAll('.tr-scene:not(.is-gone) b,.tr-scene:not(.is-gone) p').forEach(function(z){if(z.scrollWidth>z.clientWidth+2&&z.clientWidth)cut.push(i+z.textContent)});if(i<7)q('.tr-next').click()}ok(new Set(t).size===8&&(L!=='en'||!/[\u0600-\u06ff]/.test(t.join(''))),L+': 8 steps, button "'+q('.mm-cta-text').textContent+'"');ok(!cut.length,L+': nothing cut '+cut.join(','))}
+ ok(!errs.length,'no script errors '+errs.join());o.insertAdjacentHTML('beforeend','\n'+W+'x'+H+': '+(n-bad)+'/'+n+(bad?' FAILED':' ALL OK'));document.title='DONE';set({});
+})();
+</script></body></html>

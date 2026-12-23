@@ -1,0 +1,18 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>tour check</title><meta name="robots" content="noindex">
+<style>body{margin:0;background:#777;font:12px sans-serif}#g{display:flex;flex-wrap:wrap;gap:8px;padding:8px}.c{position:relative;overflow:hidden;background:#000}.c iframe{border:0;position:absolute;left:0;top:0;transform-origin:0 0}</style></head><body><div id="g" inert></div>
+<script>
+var P=new URLSearchParams(location.search),n=function(k,d){return +(P.get(k)||d)},L=function(k,d){return (P.get(k)||d).split(',')};
+localStorage.setItem('ms.guest','1');localStorage.removeItem('ms.authed');localStorage.setItem('ms.bannerMotion','off');
+if(P.get('sem'))localStorage.setItem('ms.sem',P.get('sem'));else localStorage.removeItem('ms.sem');
+var w=n('w',440),h=n('h',900),k=n('k',.5),jobs=[];
+L('lg','ar').forEach(function(lg){L('th','light').forEach(function(th){L('s','0,1,2,3,4,5,6,7').forEach(function(s){jobs.push([lg,th,+s])})})});
+(async function(){for(var i=0;i<jobs.length;i++){await new Promise(function(done){var j=jobs[i];
+ localStorage.setItem('ms.lang',JSON.stringify(j[0]));localStorage.setItem('ms.theme',JSON.stringify(j[1]));localStorage.removeItem('ms.tour');sessionStorage.setItem('ms.tour.at',j[2]);
+ var c=document.createElement('div');c.className='c';c.style.width=w*k+'px';c.style.height=h*k+'px';
+ var f=document.createElement('iframe');f.style.width=w+'px';f.style.height=h+'px';f.style.transform='scale('+k+')';
+ var t0=Date.now();f.onload=function(){(function wait(){var D=f.contentDocument;if(D.querySelector('.tour[open] .tr-title')&&D.querySelector('.tr-title').textContent||Date.now()-t0>9000){
+   if(P.get('f'))setTimeout(function(){var z=D.querySelector('.tr-scene');if(z){var W=f.contentWindow;for(var q=0;q<30000;q++)W.clearTimeout(q);z.classList.add('is-still');for(q=1;q<=(P.get('f')>1?+P.get('f'):6);q++)z.classList.add('b'+q)}},900);if(P.get('u')){D.querySelector('.tr-login').hidden=true}
+   var q=D.querySelector('.tr-copy'),bad=[];if(q&&q.scrollHeight>q.clientHeight+1)bad.push('copy');var st=D.querySelector('.tr-stage');c.title=JSON.stringify([j,st&&st.clientHeight,getComputedStyle(st).getPropertyValue('--k'),bad]);done()}else setTimeout(wait,60)})()};
+ f.src='index.html?demo='+i;c.append(f);document.getElementById('g').append(c)})}
+ setTimeout(function(){document.title='READY '+[].map.call(document.querySelectorAll('.c'),function(c){return c.title}).join(' ')},n('wait',6000))})();
+</script></body></html>
