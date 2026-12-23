@@ -161,7 +161,7 @@
   /* غلاف: ما يضيفه الطالب (دفتر أو PDF) بشكل كتاب قائم، فيتميز عن بطاقات محاضرات الجامعة */
   function cover(o) {
     var a = el("article", "daf-nb" + (o.cls || "")), md = el("div", "daf-cv"), ft = el("div", "daf-foot"), info = el("div", "daf-info"), c = !st.c && o.course ? byId(o.course) : null;
-    a.appendChild(hit(o)); o.fill(md); a.appendChild(md); a.appendChild(el("i", "daf-ledge")); if (o.below) a.appendChild(o.below);
+    a.appendChild(hit(o)); o.fill(md); a.appendChild(md); if (o.below) a.appendChild(o.below);
     if (c) { var k = el("strong", "", nameOf(c)); k.setAttribute("data-i18n-skip", ""); info.appendChild(k); }
     o.info.forEach(function (t) { if (t) info.appendChild(el("span", "", t)); });
     ft.appendChild(info); ft.appendChild(dots(o)); a.appendChild(ft); return a;
@@ -300,13 +300,16 @@
     if (o.external) { a.target = "_blank"; a.rel = "noopener"; }
     return a;
   }
-  /* المادة كتاب على الرف: غلاف بلونها واسمها وصورتها، وتحت الرف سطر واحد. المفضلة شريط قماشي في أعلى الغلاف */
+  /* المادة كتاب مستقل: اسمها وعدد محاضراتها وصورتها كلها داخل غلافها، فلا تختلط بجارتها. المفضلة شريط قماشي في أعلى الغلاف.
+     لونها ثابت، ويتغير فقط إن جاورت كتاباً باللون نفسه (hues = ألوان الكتب الثلاثة السابقة) */
+  var hues = [];
   function courseBook(o) {
-    var a = el("article", "daf-nb is-course hue-" + o.hue + (o.empty ? " is-empty" : "") + (o.fav ? " is-fav" : "")), md = el("div", "daf-cv");
-    a.appendChild(hit(o)); md.appendChild(title(o.title, true));
+    var hue = o.hue; while (hues.indexOf(hue) >= 0) hue = (hue + 1) % 6; hues = [hue].concat(hues).slice(0, 3);
+    var a = el("article", "daf-nb is-course hue-" + hue + (o.empty ? " is-empty" : "") + (o.fav ? " is-fav" : "")), md = el("div", "daf-cv");
+    a.appendChild(hit(o)); md.appendChild(title(o.title, true)); md.appendChild(el("p", "daf-label", o.info));
     if (o.image) { var im = new Image(); im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = o.image; md.appendChild(im); } else md.appendChild(MS.icon(o.icon || "book", 44));
     if (o.fav) md.appendChild(el("i", "daf-ribbon"));
-    a.appendChild(md); a.appendChild(el("i", "daf-ledge")); a.appendChild(el("p", "daf-label", o.info)); return a;
+    a.appendChild(md); return a;
   }
   /* نوع الملف من اسمه الذي كتبه الرافع: زينة تساعد العين فقط، والاسم مكتوب دائماً */
   var GLYPH = { slides: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5"/><path d="M12 16v4M8.5 20h7"/>', text: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 12.5h6M10 16h6"/>' };
@@ -537,8 +540,8 @@
       if (!subj) { if (!searching) sec.appendChild(privateNote()); sec.appendChild(grid("daf-shelf", sortItems(part, sort))); return; }
       if (st.filter === "fav" && !searching) { part = part.filter(function (i) { return i.tags.indexOf("fav") !== -1; }); }
       if (!part.length) { sec.appendChild(el("p", "daf-hint", L("لا مواد في المفضلة بعد. افتح مادة وأضفها من زر ⋯.", "No favorites yet. Open a subject and add it from the ⋯ menu.", "هنوز درسی در علاقه‌مندی‌ها نیست. درسی را باز کن و از دکمه ⋯ اضافه کن."))); return; }
-      // ما فيه محاضرات أولاً، وما لم يُرفع له شيء بعده باهتاً على الرف نفسه
-      sec.appendChild(grid("daf-shelf", sortItems(part.filter(function (i) { return !i.empty; }), sort).concat(sortItems(part.filter(function (i) { return i.empty; }), "name"))));
+      // ما فيه محاضرات أولاً، وما لم يُرفع له شيء بعده باهتاً بعدها
+      hues = []; sec.appendChild(grid("daf-shelf is-books", sortItems(part.filter(function (i) { return !i.empty; }), sort).concat(sortItems(part.filter(function (i) { return i.empty; }), "name"))));
     }
   }
 

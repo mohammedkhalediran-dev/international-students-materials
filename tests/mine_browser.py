@@ -25,6 +25,13 @@ try:
     files = lambda g: g.locator('.is-file .daf-name').all_inner_texts()
     tab = lambda g, t: g.click('.daf-tabs button:has-text("%s")' % t)   # الملفات والدفاتر تبويبان في الرئيسية (crs166)
     nbs = lambda g: g.locator('.is-book .daf-name').all_inner_texts()
+    def own(g):   # كل تبويب يعرض نوعه فقط: نفتح الاثنين ونجمع ما فيهما
+        out = []
+        for t, f in (('ملفاتي', files), ('دفاتري', nbs)):
+            b = g.locator('.daf-tabs button:has-text("%s")' % t)
+            if b.count(): b.click(); g.wait_for_timeout(250)
+            out.append(f(g) if b.count() else [])
+        return out
     g = device(393)
     g.goto(B + 'dafter.html'); g.wait_for_timeout(900); g.click('#dfAdd'); chk(g.locator('#dfMenu a[href*="login"]').count() == 1, 'guest is asked to sign in'); g.keyboard.press('Escape'); shot(g, 'guest')
     login(g, 'ali'); g.click('#dfAdd'); g.click('#dfMenu button:has-text("دفتر")'); g.fill('#dfName', 'دفتر علي'); g.click('#dfForm .btn-primary'); g.wait_for_url('**/pdf-notes.html*'); g.wait_for_timeout(500)
@@ -43,9 +50,9 @@ try:
     login(g, 'sara'); chk(files(g) == [] and nbs(g) == [], 'Sara sees none of Ali things: %s %s' % (files(g), nbs(g))); shot(g, 'sara')
     r = g.evaluate("async u => { const id = new URL(u).searchParams.get('file'); return (await fetch('/' + id)).status; }", furl); chk(r == 404, 'Sara cannot open Ali file by its link: %s' % r)
     g.goto(B + 'files-none') ; login(g, 'ali')   # دخول علي بلا خروج سارة
-    g.wait_for_timeout(800); chk(files(g) == ['ملخص الكيمياء'] and nbs(g) == ['دفتر علي'], 'Ali gets everything back: %s %s' % (files(g), nbs(g))); chk(g.evaluate(drafts) == 1, 'and his draft')
+    g.wait_for_timeout(800); x = own(g); chk(x == [['ملخص الكيمياء'], ['دفتر علي']], 'Ali gets everything back: %s' % x); chk(g.evaluate(drafts) == 1, 'and his draft')
     g.goto(furl); g.wait_for_timeout(2500); chk('A1' in g.evaluate("MedixaStudio.getItems().map(x => x.id).join()"), 'and his handwriting')
-    d = device(1280, 'dark'); login(d, 'ali'); d.wait_for_timeout(1500); chk(files(d) == ['ملخص الكيمياء'] and nbs(d) == ['دفتر علي'], 'second device: %s %s' % (files(d), nbs(d))); shot(d, 'desk')
+    d = device(1280, 'dark'); login(d, 'ali'); d.wait_for_timeout(1500); x = own(d); chk(x == [['ملخص الكيمياء'], ['دفتر علي']], 'second device: %s' % x); shot(d, 'desk')
     d.goto(furl); d.wait_for_timeout(5000); chk('A1' in d.evaluate("MedixaStudio.getItems().map(x => x.id).join()"), 'handwriting on the second device')
     d.goto(B + 'dafter.html'); d.wait_for_timeout(1200); tab(d, 'ملفاتي'); d.click('.is-file .daf-dots'); shot(d, 'menu'); d.click('#dfMenu button >> nth=0'); d.fill('#dfName', 'ملخص جديد'); d.click('#dfForm .btn-primary'); d.wait_for_timeout(500); chk(files(d) == ['ملخص جديد'], 'rename')
     d.on('dialog', lambda x: x.accept()); d.locator('.is-file .daf-dots').scroll_into_view_if_needed(); d.wait_for_timeout(900); d.click('.is-file .daf-dots'); d.click('#dfMenu .is-danger'); d.wait_for_timeout(700); chk(files(d) == [], 'delete')
@@ -59,13 +66,13 @@ try:
     chk(g.evaluate('document.documentElement.scrollWidth-innerWidth') == 0, 'no overflow in the subject')
     g.goto(B + 'dafter.html#s=anatomy-urogenital'); g.wait_for_timeout(900); chk(nbs(g) == [] and g.locator('.is-file').count() == 0, 'other subjects do not show them')
     g.goto(B + 'dafter.html'); g.wait_for_timeout(1300); shot(g, 'home'); tab(g, 'دفاتري'); chk(sorted(nbs(g)) == sorted(['دفتر علي', 'ملخص المناعة']), 'home lists all notebooks')
-    d.goto(B + 'dafter.html'); d.wait_for_timeout(1500); shot(d, 'desk2'); chk(d.locator('.is-book').count() == 2, 'second device has both notebooks')
+    d.goto(B + 'dafter.html'); d.wait_for_timeout(1500); shot(d, 'desk2'); chk(len(own(d)[1]) == 2, 'second device has both notebooks')
     old = g.locator('.is-book', has_text='دفتر علي'); old.locator('.daf-dots').scroll_into_view_if_needed(); g.wait_for_timeout(300); old.locator('.daf-dots').click(); shot(g, 'nbmenu'); g.click('#dfMenu button:has-text("نقل إلى مادة")'); g.wait_for_timeout(200); shot(g, 'move'); g.locator('#dfMenu button').nth(2).click(); g.wait_for_timeout(700)
     chk(g.evaluate("JSON.parse(localStorage['medixa.notebooks.v1']).filter(n => n.course).length") == 2, 'notebook moved to a subject')
     old.locator('.daf-dots').scroll_into_view_if_needed(); g.wait_for_timeout(300); old.locator('.daf-dots').click(); g.click('#dfMenu button:has-text("إعادة التسمية")'); g.fill('#dfName', 'دفتر آخر'); g.click('#dfForm .btn-primary'); g.wait_for_timeout(700); chk('دفتر آخر' in nbs(g), 'notebook renamed')
     g.on('dialog', lambda x: x.accept()); x = g.locator('.is-book', has_text='ملخص المناعة').locator('.daf-dots'); x.scroll_into_view_if_needed(); g.wait_for_timeout(300); x.click(); g.click('#dfMenu button:has-text("حذف الدفتر")'); g.wait_for_timeout(800); chk(nbs(g) == ['دفتر آخر'], 'notebook deleted: %s' % nbs(g))
     nid = nurl.split('%3A')[-1]; chk(g.evaluate("i => Object.keys(localStorage).filter(k => k.includes(i)).length + (localStorage['medixa.studio.tabs.v1'] || '').includes(i)", nid) == 0, 'its writing and tab are gone from the device')
-    d.goto(B + 'dafter.html'); d.wait_for_timeout(1500); chk(nbs(d) == ['دفتر آخر'], 'gone and renamed on the second device: %s' % nbs(d))
+    d.goto(B + 'dafter.html'); d.wait_for_timeout(1500); x = own(d)[1]; chk(x == ['دفتر آخر'], 'gone and renamed on the second device: %s' % x)
     g.goto(nurl); g.wait_for_timeout(3500); chk('N1' not in g.evaluate("MedixaStudio.getItems().map(x => x.id).join()"), 'its writing is gone from the account')
     e = br.new_context(viewport={'width': 393, 'height': 850}, service_workers='block'); e.add_init_script("localStorage.setItem('ms.sem','3'); localStorage.setItem('ms.guest','1'); localStorage.setItem('ms.theme', '\"dark\"'); localStorage.setItem('medixa.notebooks.v1', JSON.stringify([{id:'nabc123',title:'محمد',created:Date.now()},{id:'nzzz999',title:'2',created:Date.now()-9e4}]))")
     h = e.new_page(); h.on('dialog', lambda x: x.accept()); h.goto(B + 'dafter.html'); h.wait_for_timeout(1300); shot(h, 'guest_dark'); tab(h, 'دفاتري'); h.locator('.is-book .daf-dots').first.click(); h.click('#dfMenu .is-danger'); h.wait_for_timeout(400); chk(nbs(h) == ['2'], 'guest can delete too: %s' % nbs(h))
