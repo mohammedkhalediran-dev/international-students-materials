@@ -134,7 +134,8 @@ html[dir="rtl"] .daf-menu-name { text-align: right; }
 :root[data-theme="dark"] .is-course.hue-0 { --c1: #0f4346; --c2: #176166; } :root[data-theme="dark"] .is-course.hue-1 { --c1: #1d3557; --c2: #294b7a; } :root[data-theme="dark"] .is-course.hue-2 { --c1: #4a3018; --c2: #6b4722; } :root[data-theme="dark"] .is-course.hue-3 { --c1: #352a58; --c2: #4c3d7d; } :root[data-theme="dark"] .is-course.hue-4 { --c1: #174330; --c2: #226146; } :root[data-theme="dark"] .is-course.hue-5 { --c1: #4c2436; --c2: #6d354e; }
 .is-course .daf-cv { display: flex; flex-direction: column; gap: var(--space-1); aspect-ratio: 0.72; padding: var(--space-3) var(--space-2) var(--space-1); padding-inline-start: calc(7% + var(--space-2)); border: 0; background: linear-gradient(200deg, var(--c2), var(--c1)); }
 .is-course .daf-cv::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 7%; background: rgba(0, 0, 0, .2); }
-.is-course .daf-name { flex: none; font-size: var(--text-sm); -webkit-line-clamp: 4; }
+.is-course .daf-name { flex: none; font-size: var(--text-sm); -webkit-line-clamp: 4; text-wrap: balance; }
+.is-course .daf-name[lang="en"] { font-size: var(--text-xs); hyphens: auto; -webkit-hyphens: auto; }
 .is-course .daf-cv > img { flex: 1; width: 100%; height: 0; min-height: 0; object-fit: contain; object-position: center bottom; }
 .is-course .daf-cv > .ico { margin: auto; color: var(--color-heading); }
 .is-course.is-empty .daf-cv > * { opacity: .6; }
@@ -146,7 +147,7 @@ html[dir="rtl"] .daf-menu-name { text-align: right; }
 .daf-lecs { display: grid; gap: var(--space-6) var(--space-7); align-items: start; margin-top: var(--space-2); }
 .daf-lec { min-width: 0; }
 .daf-lec-top { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); border-radius: var(--radius-md); }
-.daf-no { flex: none; display: grid; place-items: center; min-width: 30px; height: 30px; padding-inline: var(--space-1); border-radius: var(--radius-sm); background: var(--color-surface-alt); color: var(--color-secondary-ink); font-size: var(--text-sm); font-weight: 700; }
+.daf-no { flex: none; display: grid; place-items: center; min-width: 30px; height: 30px; padding-inline: var(--space-1); border-radius: var(--radius-sm); background: var(--color-secondary-soft); color: var(--color-secondary-ink); font-size: var(--text-sm); font-weight: 700; }
 .daf-lec-main { flex: 1; min-width: 0; display: grid; padding-top: 2px; }
 .daf-lec .daf-name { display: block; overflow: visible; text-wrap: pretty; }
 .daf-pages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--space-3); margin-top: var(--space-3); }
