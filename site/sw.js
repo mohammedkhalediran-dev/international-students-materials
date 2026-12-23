@@ -199,7 +199,7 @@ self.addEventListener("install", function (e) {
       // الملف الثابت المحفوظ سابقاً لا يُنزَّل مرة ثانية (رقم الإصدار في رابطه)
       return (isStatic ? stat.match(u) : Promise.resolve(null)).then(function (hit) {
         if (hit) return null;
-        return fetch(u, { cache: isStatic ? "default" : "reload" }).then(function (res) {
+        return fetch(u, { cache: isStatic ? "no-cache" : "reload" }).then(function (res) { // no-cache: never pin a copy the browser kept from mid-deploy
           return res.status === 200 ? clean(res).then(function (r) { return (isStatic ? stat : pages).put(u, r); }) : null;
         }).catch(function () {});
       });
