@@ -175,3 +175,23 @@ html body.st-compact #mx-dock:not(.st-dock-open)>#st-compact-dock-close{display:
 html body.st-compact #mx-dock.st-dock-open>#st-compact-dock-close{order:-1;min-width:44px;background:var(--reader-hover);color:var(--reader-text);border:0;border-radius:12px}
 
 body.st-compact #studio-selbar{border-radius:20px;box-shadow:0 10px 30px #18273a24;border-color:var(--reader-line);background:var(--reader-surface);color:var(--reader-text);z-index:19}
+
+/* ---- «ملفات المحاضرة»: the other files of this lecture, above the first page and in the documents menu (studio-tabs.js) ---- */
+.st-sibs{direction:rtl;max-width:760px;margin:0 auto;padding:calc(var(--reader-reserve) + 4px) 12px 0}
+body.st-compact.st-has-sibs main#pages,body.st-compact.st-has-sibs.medixa-focus main#pages{padding-top:12px}
+/* tablets: the drawing bar, its quick bar and the page arrows float here; a constant reserve, so hiding a bar never moves the page */
+@media(min-width:721px){.st-sibs{padding:calc(var(--reader-reserve) + 48px) 56px 0}}
+.st-sibs-h{display:block;margin:0 2px 8px;font:600 13px/1.4 system-ui;color:var(--reader-text)}
+.st-sibs-row{display:flex;flex-wrap:wrap;gap:8px}
+.st-sib{display:inline-flex;flex-direction:column;justify-content:center;min-height:44px;max-width:100%;padding:4px 14px;border-radius:14px;background:var(--nw-pill);color:var(--nw-ink);box-shadow:var(--nw-shadow);font:600 14px/1.35 system-ui;text-decoration:none;overflow-wrap:anywhere}
+.st-sib small{font-size:12px;font-weight:400;color:var(--nw-chip-ink)}
+.st-sib[aria-current]{background:var(--nw-on);color:var(--nw-on-ink);cursor:default}
+.st-sib[aria-current] small{color:inherit}
+@media(hover:hover){.st-sib:not([aria-current]):hover{background:var(--nw-hover)}}
+.st-sibs-menu{margin-top:12px;padding-top:10px;border-top:1px solid var(--reader-line)}
+.st-sibs-menu .st-sibs-row{flex-direction:column;gap:4px}
+.st-sibs-menu .st-sib{box-shadow:none;background:var(--reader-hover);border-radius:10px}
+.st-sibs-menu .st-sib[aria-current]{background:var(--nw-on)}
+body.st-split-on:not(.st-split-narrow) .st-sibs{margin-inline-end:var(--st-split-w,40vw)}
+@media(min-width:1100px){body.st-pages-open .st-sibs{margin-inline-start:208px}body.st-notes-open .st-sibs{margin-inline-end:288px}}
+@media print{.st-sibs{display:none}}
