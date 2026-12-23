@@ -182,6 +182,7 @@
       if (asked) return;
       armed = true;
       var once = function () {
+        if (document.documentElement.classList.contains("tour-open")) return; // لا نافذة إذن فوق الجولة: عند أول لمسة بعدها
         document.removeEventListener("pointerup", once, true);
         try { localStorage.setItem("ms.push.asked", "1"); } catch (e) { /* لا شيء */ }
         enable();
@@ -237,11 +238,14 @@
     api("GET", "key").then(function (r) { serverKey = r.status === 200 && r.data.ready ? r.data.publicKey : null; refresh(); });
   }
   paintPush();
-  // أول زيارة للرئيسية بلا كورس: نسأل مرة في الجلسة، ثم نفتح صفحة الكورس المختار
-  var home = /(^|\/)(index\.html)?$/.test(location.pathname) && !location.hash;
-  var asked = false; try { asked = sessionStorage.getItem("ms.sem.asked") === "1"; } catch (e) { /* لا شيء */ }
-  if (home && !mySem() && !asked) {
+  // أول زيارة للرئيسية بلا كورس: نسأل مرة في الجلسة، ثم نفتح صفحة الكورس المختار.
+  // إن كانت الجولة ستُعرض (js/tour.js) ننتظر نهايتها، فلا نافذة فوق نافذة. ومن أعاد الجولة بلا كورس يُسأل بعدها.
+  function askCourse() {
     try { sessionStorage.setItem("ms.sem.asked", "1"); } catch (e) { /* لا شيء */ }
     picker({ go: true });
   }
+  var home = /(^|\/)(index(\.html)?)?$/.test(location.pathname);
+  var asked = false; try { asked = sessionStorage.getItem("ms.sem.asked") === "1"; } catch (e) { /* لا شيء */ }
+  if (home) document.addEventListener("ms:tour-end", function () { if (!mySem()) askCourse(); });
+  if (home && !location.hash && !mySem() && !asked && !(MS.tour && MS.tour.pending)) askCourse();
 })();

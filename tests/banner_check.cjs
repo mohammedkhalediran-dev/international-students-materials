@@ -1,4 +1,4 @@
-// بانر الرئيسية: الدماغ فوق كل البطاقات بلا عمق ثلاثي الأبعاد، والزر الرئيسي حسب تسجيل الدخول.
+// بانر الرئيسية: الدماغ فوق كل البطاقات بلا عمق ثلاثي الأبعاد، والزر الرئيسي يفتح الجولة.
 const assert = require('node:assert'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
 const root = path.join(__dirname, '..', 'site');
 const css = fs.readFileSync(path.join(root, 'css/medical-banner.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -25,15 +25,9 @@ function run({ user, authed, lang }) {
   ctx.window = ctx; vm.createContext(ctx); vm.runInContext(js, ctx);
   return { cta: el('.mm-cta'), text: el('.mm-cta-text'), brain: el('.mm-brain'), api: ctx.MedixaBanner, session(u) { current = u; if (!u) delete store['ms.authed']; on['ms:user']({ detail: u }); } };
 }
-let r = run({ user: null, lang: 'ar' });
-assert(!('href' in r.cta.attrs), 'visitor keeps the link written in the page');
-assert(/class="mm-cta" href="#semesters"><span class="mm-cta-text">استكشف الكورسات</.test(html));
+const r = run({ user: null, lang: 'ar' });
 r.session({ name: 'Sara' });
-assert.strictEqual(r.cta.attrs.href, 'dafter.html'); assert.strictEqual(r.text.textContent, 'أكمل دراستك');
-r = run({ user: null, authed: true, lang: 'en' });
-assert.strictEqual(r.text.textContent, 'Continue studying', 'signed-in device shows it at once');
-r.session(null);
-assert.strictEqual(r.cta.attrs.href, '#semesters', 'ended session goes back to the visitor button');
-assert.strictEqual(run({ user: { name: 'x' }, lang: 'fa' }).text.textContent, 'ادامهٔ مطالعه');
+assert(!('href' in r.cta.attrs), 'the main button is the same for everyone: the tour (js/tour.js)');
+assert(/class="mm-cta" href="#tour"><span class="mm-cta-text">جولة في المنصة</.test(html));
 for (let t = 0; t <= 1.0001; t += .01) { r.api.seek(t); assert(!/NaN|undefined/.test(r.brain.style.transform) && r.brain.style.visibility === '', 'brain visible at ' + t.toFixed(2)); }
-console.log('PASS banner: brain on top at every moment, main button follows sign-in');
+console.log('PASS banner: brain on top at every moment, main button opens the tour');
