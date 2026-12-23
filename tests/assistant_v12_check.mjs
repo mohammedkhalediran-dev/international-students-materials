@@ -4,13 +4,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14 } from "../functions/_lib/assistant.js";
+import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14, neuronsFor, overCap, quotaGone, dailyCap } from "../functions/_lib/assistant.js";
 import { runProbe, CHECK } from "../functions/_lib/assistant-eval.js";
 import { toolsFor } from "../functions/_lib/agent.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec", "0031_ai_conv_pin", "0036_ai_eval_runs", "0039_ai_cooldown"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec", "0031_ai_conv_pin", "0036_ai_eval_runs", "0039_ai_cooldown", "0040_ai_usage"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
 
 // ---- كلمات بحدودها
 ok(TOOL_INTENT.test("give me an explanation of the nephron") && !TOOL_INTENT_V12.test("give me an explanation of the nephron"), "«explanation» لم تعد تشغّل الوكيل (كانت تحوي plan)");
@@ -188,6 +188,29 @@ ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.fil
   ok(/Knowledge mode: Medixa sources \+ medical knowledge/.test(sys()) && /From your Medixa lectures/.test(sys()) && /General medical knowledge/.test(sys()), "الافتراضي: قسمان منفصلان");
   ok(/من محاضراتك في ميدكسا/.test(kmodeRule("both", "ar")) && /غير موجود في مصادر ميدكسا/.test(kmodeRule("source", "ar")), "عناوين الأقسام بالعربية لمن اختارها");
   ok(!toolsFor("source").some((t) => t.function.name === "search_web") && toolsFor("both").some((t) => t.function.name === "search_web"), "«محاضراتي فقط»: لا ويكيبيديا في أدوات الوكيل");
+}
+
+// حدود يومية لكل مزوّد ومراقبة: لا تجاوز للحصص المجانية، ورسالة واضحة حين تنتهي
+{
+  clearCool();
+  DB._db.exec("DELETE FROM ai_usage");
+  plan = [{ sse: ["one"] }]; sent = [];
+  await ask({ question: "What is renin?" }, env, "student");
+  const u = DB._db.prepare("SELECT provider, model, requests, errors, tokens_in, tokens_out FROM ai_usage").all();
+  ok(u.length === 1 && u[0].provider === "gemini" && u[0].requests === 1 && u[0].errors === 0 && u[0].tokens_in > 100 && u[0].tokens_out >= 1, "كل طلب يُسجّل: المزوّد والنموذج والكلمات التقديرية");
+  ok(Math.round(neuronsFor("@cf/openai/gpt-oss-120b", 3000, 800)) === 150 && dailyCap({}, "workers").neurons === 7000 && dailyCap({ GEMINI_DAILY_CAP: "5" }, "gemini").requests === 5, "حساب neurons لـ Workers AI والحدود قابلة للتغيير");
+  DB._db.prepare("UPDATE ai_usage SET requests = 450").run();
+  plan = [{ sse: ["should not be used"] }]; sent = [];
+  let ev3 = await ask({ question: "What is renin?" }, env, "student");
+  ok(!sent.some((x) => /generativelanguage/.test(x.url)) && ev3.find((e) => e.done) && lastMeta().via === "workers", "Gemini بلغ حده اليومي ← يُتخطّى مباشرة إلى Workers");
+  ok(overCap(env, "gemini", new Map([["gemini", { requests: 450 }]])) && !overCap(env, "gemini", new Map([["gemini", { requests: 10 }]])), "الحد اليومي يُحترم");
+  ok(quotaGone([{ why: "skipped: daily cap 450/450 requests" }, { status: 429, why: "HTTP 429 quota" }]) && !quotaGone([{ why: "no first byte in 30s" }]), "كل المزوّدين انتهت حصتهم ← رسالة «انتهت الحصة المجانية»");
+  const r = await handleAssistant(new Request("https://m.test/api/assistant/nodes"), env, { currentUser: async () => ({ id: 1, role: "admin" }), now: () => Date.now() });
+  const nj = await r.json();
+  ok(nj.ok && nj.nodes.some((n) => n.provider === "gemini") && nj.usage.some((x) => x.provider === "gemini" && x.avg_ms != null), "المشرف يرى كل عقدة: الطلبات والأخطاء ومتوسط الزمن والحد");
+  const rs = await handleAssistant(new Request("https://m.test/api/assistant/nodes"), env, { currentUser: async () => ({ id: 2, role: "student" }), now: () => t });
+  ok(rs.status === 403, "والطالب لا يراها");
+  DB._db.exec("DELETE FROM ai_usage");
 }
 
 console.log("assistant v12 check: " + n + " ok");

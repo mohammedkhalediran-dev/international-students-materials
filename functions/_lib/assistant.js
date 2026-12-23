@@ -503,6 +503,46 @@ async function streamOneV12(p, env, messages, maxTokens, fetchImpl, emit, info) 
 }
 const attLine = (a) => [a.model, a.status ? "HTTP " + a.status : null, a.head != null ? "head " + a.head + "ms" : null, a.first != null ? "first " + a.first + "ms" : null, a.why].filter(Boolean).join(" · ");
 
+/* ---------- حدود يومية ومراقبة لكل مزوّد (ميزانية صفر) ----------
+   الحصص المجانية (من صفحات المزوّدين، 23 ديسمبر 2026): Workers AI ‏10,000 neuron يومياً (تتجدد 00:00 UTC، وفي الخطة المجانية
+   يُرفض الطلب بعدها ولا يُحاسَب، أما Workers Paid فيُحاسَب فوقها)؛ Gemini المجاني حدود يومية لكل نموذج (Flash نحو 20 طلباً)؛
+   Groq المجاني نحو 100 طلب يومياً لـ gpt-oss-120b. نتوقف قبل الحد بهامش، فلا فاتورة ولا انتظار لطلب سيُرفض. */
+export const dayUTC = (now) => new Date(now).toISOString().slice(0, 10);
+// neurons لكل مليون كلمة (دخل، خرج) من صفحة أسعار Workers AI
+const NEURONS = { "@cf/openai/gpt-oss-120b": [31818, 68182], "@cf/openai/gpt-oss-20b": [18182, 27273], "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [26668, 204805], "@cf/meta/llama-4-scout-17b-16e-instruct": [24545, 77273], "@cf/meta/llama-3.1-8b-instruct-fp8": [13778, 26128], "@cf/meta/llama-3.1-8b-instruct-fp8-fast": [4119, 34868], "@cf/qwen/qwen3-30b-a3b-fp8": [4625, 30475], "@cf/google/gemma-4-26b-a4b-it": [9091, 27273] };
+export const neuronsFor = (model, tin, tout) => { const r = NEURONS[model] || [31818, 204805]; return (tin * r[0] + tout * r[1]) / 1e6; }; // نموذج غير معروف: الأغلى احتياطاً
+export const estTokens = (x) => Math.ceil(String(typeof x === "string" ? x : JSON.stringify(x || "")).length / 4);
+export function dailyCap(env, provider) {
+  const n = (k, d) => (Number(env[k]) >= 0 && env[k] != null && env[k] !== "" ? Number(env[k]) : d);
+  if (provider === "workers") return { neurons: n("WORKERS_AI_DAILY_NEURONS", 7000) }; // يبقى نحو 3000 للبحث بالمعنى وقراءة الملفات
+  if (provider === "gemini") return { requests: n("GEMINI_DAILY_CAP", 450) };
+  if (provider === "groq") return { requests: n("GROQ_DAILY_CAP", 90) };
+  return { requests: n(provider.toUpperCase() + "_DAILY_CAP", 50) };
+}
+export async function loadUsage(env, now) {
+  const m = new Map();
+  try { for (const r of (await env.DB.prepare("SELECT provider, SUM(requests) AS requests, SUM(errors) AS errors, SUM(neurons) AS neurons, SUM(ms_total) AS ms FROM ai_usage WHERE day = ? GROUP BY provider").bind(dayUTC(now)).all()).results || []) m.set(r.provider, r); } catch { /* الجدول لم يُنشأ بعد */ }
+  return m;
+}
+export function overCap(env, provider, usage) {
+  const u = usage.get(provider), cap = dailyCap(env, provider);
+  if (!u) return false;
+  if (cap.requests != null && u.requests >= cap.requests) return "daily cap " + u.requests + "/" + cap.requests + " requests";
+  if (cap.neurons != null && u.neurons >= cap.neurons) return "daily cap " + Math.round(u.neurons) + "/" + cap.neurons + " neurons";
+  return false;
+}
+export async function recordUsage(env, now, provider, a, tin, tout) {
+  if (!env.DB || !a || !a.model || /^skipped/.test(a.why || "")) return;
+  const ok = !a.why && (a.status == null || a.status === 200);
+  const model = a.served || a.model, neurons = provider === "workers" ? neuronsFor(model, tin, ok ? tout : 0) : 0;
+  try {
+    await env.DB.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,?,?,1,?,?,?,?,?) ON CONFLICT(day, provider, model) DO UPDATE SET requests = requests + 1, errors = errors + excluded.errors, ms_total = ms_total + excluded.ms_total, tokens_in = tokens_in + excluded.tokens_in, tokens_out = tokens_out + excluded.tokens_out, neurons = neurons + excluded.neurons")
+      .bind(dayUTC(now), provider, String(model).slice(0, 80), ok ? 0 : 1, Math.round(a.ms || 0), tin, ok ? tout : 0, neurons).run();
+  } catch { /* الجدول لم يُنشأ بعد */ }
+}
+// كل المزوّدين انتهت حصتهم أو في انتظار تجددها: رسالة واضحة بدل «حاول بعد قليل»
+export const quotaGone = (attempts) => Array.isArray(attempts) && attempts.length > 0 && attempts.every((a) => /^skipped|daily cap|HTTP 429|429/.test(String(a.why || "") + (a.status === 429 ? " 429" : "")));
+
 // يجرّب المزوّدين بالترتيب. إن انقطع مزوّد بعد أن بدأ يكتب نرسل reset ونبدأ من جديد مع التالي.
 // مزوّدون يفهمون الصور: Gemini، ونماذج Groq البصرية، وWorkers AI (llama-4-scout).
 export function visionCapable(p) {
@@ -515,17 +555,21 @@ export async function streamChain(env, messages, maxTokens, fetchImpl, emit, res
   let last = new Error(vision ? "no_vision_provider" : "no_provider");
   const fails = []; // لماذا لم يُجب كل مزوّد قبل الذي أجاب (يُحفظ مع الرسالة للتشخيص)
   if (v12) {
-    const attempts = [], cd = env.DB ? await loadCooldown(env, Date.now()) : new Map();
+    const attempts = [], cd = env.DB ? await loadCooldown(env, Date.now()) : new Map(), usage = env.DB ? await loadUsage(env, Date.now()) : new Map();
+    const tin = estTokens(messages);
     for (const p0 of providerChain(env)) {
       if (vision && !visionCapable(p0)) continue;
       const p = vision ? { ...p0, vision: true } : p0;
-      let started = false; const info = { attempts: [], cd, fast: fast && !vision };
+      const capped = overCap(env, p.name, usage);
+      if (capped) { attempts.push({ provider: p.name, model: p.model || p.name, why: "skipped: " + capped }); continue; }
+      let started = false, out = ""; const info = { attempts: [], cd, fast: fast && !vision };
       try {
-        const text = await streamOneV12(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); }, info);
+        const text = await streamOneV12(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; out += d; emit(d); }, info);
+        for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, estTokens(a === info.attempts[info.attempts.length - 1] ? text || out : ""));
         attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a })));
         if (text && text.trim()) return { text, via: p.name, model: info.model || null, cut: !!info.cut, fails: attempts.slice(0, -1).map((a) => a.provider + ": " + attLine(a)), attempts };
         last = new Error(p.name + " empty");
-      } catch (e) { attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a }))); last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
+      } catch (e) { for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, 0); attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a }))); last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
       if (started) reset();
     }
     last.attempts = attempts;
@@ -805,6 +849,15 @@ export async function handleAssistant(req, env, opts = {}) {
   const user = await (opts.currentUser || currentUser)(req, env, now);
   if (!user) return fail("unauthorized", 401, "سجّل الدخول لاستخدام المساعد.");
 
+  // مراقبة «العقد» (المشرف فقط): كل مزوّد ونموذج اليوم — الطلبات والأخطاء ومتوسط الزمن والاستهلاك والحد اليومي والتوقف المؤقت
+  if (p === "/api/assistant/nodes" && req.method === "GET") {
+    if (user.role !== "admin") return fail("forbidden", 403);
+    let rows = [];
+    try { rows = (await env.DB.prepare("SELECT provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons FROM ai_usage WHERE day = ? ORDER BY provider, model").bind(dayUTC(now)).all()).results || []; } catch { /* الجدول لم يُنشأ بعد */ }
+    const cd = await loadCooldown(env, now);
+    const nodes = providerChain(env).map((x) => ({ provider: x.name, models: x.name === "workers" ? [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b"] : [x.model, x.lite].filter(Boolean), cap: dailyCap(env, x.name) }));
+    return json({ ok: true, day: dayUTC(now), nodes, usage: rows.map((r) => ({ ...r, avg_ms: r.requests ? Math.round(r.ms_total / r.requests) : null })), cooldown: [...cd.values()].map((c) => ({ ...c, until: new Date(c.until).toISOString() })) });
+  }
   // «ذاكرة» المساعد: حالة الفهرس وتسريعه (المشرف فقط)
   if (p === "/api/assistant/kb" || p === "/api/assistant/kb/sync") {
     if (user.role !== "admin") return fail("forbidden", 403);
@@ -1008,7 +1061,8 @@ export async function handleAssistant(req, env, opts = {}) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         if (evalRun && e && e.attempts) send({ attempts: e.attempts });
         await refund().catch(() => null);
-        send({ error: "ai_failed", message: "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
+        const gone = quotaGone(e && e.attempts);
+        send({ error: gone ? "ai_quota" : "ai_failed", message: gone ? "انتهت الحصة المجانية للمساعد لهذا اليوم، ويعود حين تتجدد بعد ساعات. الموقع والمحاضرات والملفات تعمل كالعادة." : "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
       } finally { clearInterval(beat); await w.close().catch(() => null); }
     })();
     if (opts.waitUntil) opts.waitUntil(run);
