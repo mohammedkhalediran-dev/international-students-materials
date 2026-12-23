@@ -26,7 +26,7 @@ ok_pptx = pptx('Lecture 4 - Immunity.pptx', ['Innate immunity page 1', 'Innate i
 short_pptx = pptx('Lecture 5 - More.pptx', ['Innate immunity page 1', 'page 2', 'page 3'])
 lost = pptx('Lecture 6 - Lost.pptx', ['alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey', 'x'])
 GIS = "window.google={accounts:{oauth2:{initTokenClient:function(o){return{requestAccessToken:function(){o.callback({access_token:'t'})}}}}}};"
-seen = []
+seen = []; mode = {'export': 'ok', 'upload': 'ok'}
 try:
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path='/opt/pw-browsers/chromium')
@@ -38,10 +38,17 @@ try:
             req = route.request; seen.append(req.method + ' ' + req.url.split('googleapis.com/')[1].split('?')[0])
             h = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'location'}
             if req.method == 'OPTIONS': return route.fulfill(status=204, headers=h)
+            if req.method == 'POST' and mode['upload'] == 'full': return route.fulfill(status=403, headers=h, json={'error': {'errors': [{'reason': 'storageQuotaExceeded'}]}})
             if req.method == 'POST': return route.fulfill(status=200, headers={**h, 'location': 'https://www.googleapis.com/put/1'}, body='')
             if req.method == 'PUT': return route.fulfill(status=200, headers=h, json={'id': 'f1'})
             if req.method == 'DELETE': return route.fulfill(status=204, headers=h)
-            route.fulfill(status=200, headers={**h, 'content-type': 'application/pdf'}, body=open(export, 'rb').read())
+            pdf = dict(status=200, headers={**h, 'content-type': 'application/pdf'}, body=open(export, 'rb').read())
+            if '/export?' in req.url and mode['export'] != 'ok':
+                return route.fulfill(status=403, headers=h, json={'error': {'errors': [{'reason': 'exportSizeLimitExceeded'}]}})
+            if 'fields=exportLinks' in req.url:
+                links = {'application/pdf': 'https://www.googleapis.com/big/1'} if mode['export'] == 'link' else {}
+                return route.fulfill(status=200, headers=h, json={'exportLinks': links})
+            route.fulfill(**pdf)
         p.route('https://www.googleapis.com/**', drive)
         p.goto(BASE + 'upload.html'); p.wait_for_timeout(400)
         p.fill('#code', 'test-code-sara'); p.click('#loginBtn'); p.wait_for_selector('#appArea:not([hidden])')
@@ -51,6 +58,12 @@ try:
             try: p.wait_for_function("([i,w]) => ((document.querySelectorAll('#queue .up-row-status')[i]||{}).textContent||'').includes(w)", arg=[i, word], timeout=20000)
             except Exception: print('  status:', status(i))
             return word in status(i)
+
+        # العربي من PDF تنقلب حروفه المدمجة، ولا يُعد ضياعاً؛ والكلمة المفقودة فعلاً تُذكر
+        cov = p.evaluate("MSConvert.coverage('الانقباض والانبساط البطين الأيسر', 'االنقباض واالنبساط البطني األيسر')")
+        chk(cov['ratio'] == 1, 'الحروف المدمجة المقلوبة مقبولة: ' + json.dumps(cov, ensure_ascii=False))
+        cov = p.evaluate("MSConvert.coverage('الانقباض الهرمونات', 'االنقباض فقط')")
+        chk(cov['missing'] == ['الهرمونات'], 'الكلمة المفقودة تُكتشف: ' + json.dumps(cov, ensure_ascii=False))
 
         # صورتان تصيران ملفاً واحداً
         pics = []
@@ -85,6 +98,18 @@ try:
         chk(settled(3, 'ناقصة'), 'صفحات أقل من الشرائح: مرفوض')
         p.set_input_files('#file', lost)
         chk(settled(4, 'ضاع'), 'نص ضائع: مرفوض')
+
+        # حد Google (10 ميغا) ومساحة ممتلئة: رابط التصدير، وإلا رسالة واضحة
+        def extra(i, name, export_mode, upload_mode, word):
+            mode.update(export=export_mode, upload=upload_mode)
+            p.set_input_files('#file', pptx(name, ['Innate immunity page 1', 'Innate immunity page 2']))
+            chk(settled(i, word), name + ': ' + word)
+            row = p.locator('#queue .up-row').nth(i); row.locator('button', has_text='إزالة').click()
+            mode.update(export='ok', upload='ok')
+        n = p.locator('#queue .up-row').count()
+        extra(n, 'Lecture 7 - Big.pptx', 'link', 'ok', 'راجع الصفحات')
+        extra(n, 'Lecture 8 - Huge.pptx', 'none', 'ok', 'أكبر من 10 ميغا')
+        extra(n, 'Lecture 9 - Full.pptx', 'ok', 'full', 'ممتلئة')
 
         p.click('#send'); p.wait_for_timeout(300)
         p.wait_for_function("document.querySelectorAll('#queue .up-row').length === 3", timeout=30000)
