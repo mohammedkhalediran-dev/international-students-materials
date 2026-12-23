@@ -47,6 +47,15 @@ try:
         v.goto(B + "index.html#tools"); v.wait_for_url("**view=tools"); ok(v.locator(".tool-tile").count() == 6 and "أدوات الدراسة" in v.inner_text("#viewTitle"), "صفحة الأدوات والرابط القديم")
         for u in ("chat.html", "semester.html?id=3", "exams.html"):
             v.goto(B + u); time.sleep(.4); ok(flat(v), u + ": بلا تمرير أفقي")
+        # هاتف كبير بحساب مسجّل وجدول فارغ (مقاس هاتف محمد 440×894 بلا شريط الحالة): كل الرئيسية تقريباً في شاشة واحدة
+        g = page(440, 894); q = g.context.request; hd = {"content-type": "application/json", "origin": B[:-1]}
+        tok = q.get(B + "__test/token?email=m@x.com&sub=m&name=Mona").text(); assert q.post(B + "api/auth/google", data=json.dumps({"credential": tok}), headers=hd).ok
+        q.put(B + "api/sync", data=json.dumps({"items": {"ms.sem": {"v": 3, "t": int(time.time() * 1000)}}}), headers=hd)
+        g.goto(B + "index.html"); g.wait_for_selector("#ttHome.is-empty:not([hidden])"); g.wait_for_selector("#speedAnatomyCard:not([hidden])"); time.sleep(.6); shot(g, "hd_440")
+        ok(H(g, "#ttHome .tt-panel") <= 66 and flat(g), f"الجدول الفارغ سطر واحد ({H(g, '#ttHome .tt-panel')})")
+        ok(g.evaluate("document.getElementById('speedAnatomyCard').getBoundingClientRect().bottom <= document.querySelector('.mobile-dock').getBoundingClientRect().top + 8"), "المختبر ظاهر في الشاشة الأولى")
+        ok(g.get_by_role("button", name="إخفاء الجدول").count() == 1 and g.get_by_role("link", name="عرض الأسبوع كامل").count() == 1, "الزران بأسمائهما لقارئ الشاشة")
+        g.tap("#ttHide"); ok(g.is_visible(".tt-restore"), "الإخفاء والاسترجاع")
         for lang, w, th in (("en", 360, "light"), ("fa", 393, "light")):
             g = page(w, 780, lang, th); g.goto(B + "index.html"); g.wait_for_selector(".mobile-dock a"); time.sleep(.5); shot(g, "hd_" + lang)
             ok(flat(g) and g.evaluate("[...document.querySelectorAll('.mobile-dock a')].every(a => a.scrollWidth <= a.clientWidth + 1)"), lang + ": الأسماء داخل أزرارها")
