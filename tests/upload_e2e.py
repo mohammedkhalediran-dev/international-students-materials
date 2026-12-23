@@ -16,15 +16,15 @@ def chk(c, m):
     else: fails.append(m); print('FAIL', m)
 
 tmp = tempfile.mkdtemp()
+def make(path, pages, extra=0):
+    subprocess.run(['node', os.path.join(HERE, 'make_pdf.cjs'), path, str(pages), str(extra or '')], check=True)
+    return os.path.getsize(path)
 pdf = os.path.join(tmp, 'Lecture 2 - Innate Immunity Slides.pdf')
-size = 5 * 1024 * 1024 + 777
-with open(pdf, 'wb') as f:
-    f.write(b'%PDF-1.7\n' + os.urandom(size - 9))
+size = make(pdf, 3, 5 * 1024 * 1024)
 pdf2 = os.path.join(tmp, 'Lecture 2 handout.pdf')
-with open(pdf2, 'wb') as f:
-    f.write(b'%PDF-1.7\n' + os.urandom(3000))
-txt = os.path.join(tmp, 'notes.txt')
-with open(txt, 'w') as f: f.write('not a pdf')
+make(pdf2, 1)
+txt = os.path.join(tmp, 'archive.zip')
+with open(txt, 'w') as f: f.write('not a document')
 CID = 'medical-immunology'
 
 try:
@@ -68,6 +68,8 @@ try:
         chk(rows.nth(1).locator('.r-title').input_value() == 'Innate Immunity', 'الملف الثاني يأخذ عنوان المحاضرة نفسها')
         # حقل ناقص يمنع الرفع
         rows.nth(1).locator('.r-label').fill('')
+        p.wait_for_selector('#send:not([disabled])')
+        p.wait_for_function("document.querySelectorAll('#queue .up-row-status').length === 2 && [].every.call(document.querySelectorAll('#queue .up-row-status'), e => e.textContent.indexOf('سليم') === 0)", timeout=30000)
         p.click('#send'); p.wait_for_timeout(200)
         chk(p.locator('#queue .up-row.is-error').count() == 1, 'الصف الناقص يُظلَّل')
         rows.nth(1).locator('.r-label').fill('Handout')
