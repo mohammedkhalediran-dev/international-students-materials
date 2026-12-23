@@ -108,7 +108,10 @@ html[dir="rtl"] .daf-back .ico { transform: scaleX(-1); }
 .daf-lec-main { flex: 1; min-width: 0; align-self: center; }
 .daf-lec .daf-name { display: block; overflow: visible; text-wrap: pretty; }
 .daf-kicker { display: block; color: var(--color-secondary-ink); font-size: var(--text-xs); font-weight: 600; }
-.daf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); margin-top: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); }
+.daf-meta { display: flex; align-items: flex-start; gap: 0 var(--space-2); margin-top: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); }
+.daf-meta .ico { flex: none; padding-top: 2px; }
+.daf-meta bdi { min-width: 0; overflow-wrap: anywhere; }
+.daf-meta bdi:last-child:not(:first-child) { flex: none; }
 .daf-meta .ico svg { display: block; width: 16px; height: 16px; }
 .daf-check { position: relative; z-index: 2; flex: none; display: grid; place-items: center; width: var(--control-h); height: var(--control-h); margin-block-start: calc(-1 * var(--space-2)); margin-inline-end: calc(-1 * var(--space-2)); border: 0; border-radius: 50%; background: none; color: transparent; cursor: pointer; }
 .daf-check .ico { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--color-muted); border-radius: 50%; transition: background var(--ease), border-color var(--ease), color var(--ease); }
