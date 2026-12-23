@@ -470,7 +470,7 @@
     main.appendChild(jump);
     function jumpShow() { jump.hidden = app.classList.contains("ai-empty") || nearEnd(); }
     jump.addEventListener("click", function () { scroller.scrollTop = scroller.scrollHeight; jumpShow(); });
-    function setQuota(q) { if (!q) return; note.textContent = T("المتبقي اليوم:") + " " + q.remaining + " / " + q.limit; note.classList.toggle("is-quota", q.remaining <= 5); }
+    function setQuota(q) { if (!q) return; if (q.open) { note.textContent = T("أسئلتك اليوم بلا حد شخصي"); note.classList.remove("is-quota"); return; } note.textContent = T("المتبقي اليوم:") + " " + q.remaining + " / " + q.limit; note.classList.toggle("is-quota", q.remaining <= 5); }
     function hasLecture() { return !!(current || opts.context); }
     function showHero(on) { hero.hidden = !on; starters.hidden = !on; app.classList.toggle("ai-empty", on); if (on) drawRecent(); }
     /* آخر المحادثات في شاشة البداية: تكمل من حيث توقفت بضغطة */
@@ -730,6 +730,60 @@
       menuItem("search", "افحص البحث في المحاضرات", "للمشرف: 9 أسئلة من محاضراتك، هل تأتي الصفحة الصحيحة بين أول 3 نتائج؟ (لا يستهلك حصة الطلاب)", runRetrieval);
       menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: أسئلة سهلة وصعبة وعربية ومن محاضراتك، على كل نموذج مجاني", runMedCompare);
       menuItem("book", "اقرأ الملفات المصوّرة", "للمشرف: ملف ملف، تراجع النص ثم تحفظه أو تستبعده", runOcr);
+      menuItem("gauge", "حدود الأسئلة للطلاب", "للمشرف: حد يومي أعلى أو مفتوح لطالب بعينه، والباقون على الحد العام", runLimits);
+    }
+    /* حدود الأسئلة (المشرف): يبحث عن طالب بالاسم أو @اسم المستخدم ويضبط حده اليومي. الخادم وحده يقرر ويتحقق أن الطالب مشرف */
+    function runLimits() {
+      if (busy) return;
+      showHero(false);
+      var b = add("ai-bot", T("جارٍ التحميل…")), q = "";
+      function limCall(u, body) {
+        return fetch(u, body ? { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { credentials: "same-origin" })
+          .then(function (r) { return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }); });
+      }
+      function stateOf(x, base) { return x.open ? T("مفتوح") : (x.daily || base) + " " + T("سؤالاً يومياً") + (x.custom ? "" : " (" + T("الحد العام") + ")"); }
+      function rowOf(x, base, max) {
+        var li = el("li", x.custom ? "is-pass" : "");
+        var h = el("p", "ai-eval-q", x.name + (x.username ? " · @" + x.username : "")); h.dir = "auto"; li.appendChild(h);
+        var st = el("small", "", stateOf(x, base) + " · " + T("اليوم") + " " + x.used); li.appendChild(st);
+        var row = el("div", "ai-acts"); row.style.flexWrap = "wrap"; row.style.gap = "6px"; row.style.marginInlineStart = "0"; li.appendChild(row);
+        function set(body, label) {
+          return ocrChip(label, function () {
+            st.textContent = T("انتظر…");
+            limCall("api/assistant/limits", Object.assign({ user_id: x.id }, body)).then(function (r) {
+              if (!r || !r.ok) { st.textContent = T("تعذر") + ": " + ((r && (r.message || r.error)) || "error"); return; }
+              x.open = r.open; x.daily = r.open ? null : r.daily; x.custom = r.custom;
+              li.className = x.custom ? "is-pass" : ""; st.textContent = stateOf(x, base) + " · " + T("اليوم") + " " + x.used;
+            }, function () { st.textContent = T("تعذر الاتصال"); });
+          });
+        }
+        row.appendChild(set({ reset: true }, T("الحد العام") + " " + base));
+        [60, 100, 200].forEach(function (n) { if (n <= max) row.appendChild(set({ daily: n }, String(n))); });
+        row.appendChild(set({ open: true }, "مفتوح"));
+        return li;
+      }
+      function draw() {
+        limCall("api/assistant/limits" + (q ? "?q=" + encodeURIComponent(q) : "")).then(function (j) {
+          b.textContent = "";
+          if (!j || !j.ok) { fail(b, (j && (j.message || j.error)) || T("حدث خطأ، حاول مرة أخرى.")); return; }
+          b.appendChild(el("p", "ai-sheet-h", T("حدود الأسئلة") + " · " + T("الحد العام") + " " + j.base));
+          b.appendChild(el("small", "", T("«مفتوح» يلغي حد الطالب وحده، وتبقى الحصة المجانية اليومية للموقع كله كما هي.")));
+          var f = el("input", "ai-pick-q"); f.type = "search"; f.value = q; f.placeholder = T("ابحث عن طالب بالاسم أو @اسم المستخدم"); f.setAttribute("aria-label", T("ابحث عن طالب"));
+          f.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); q = f.value.trim(); draw(); } });
+          b.appendChild(f);
+          if (q) {
+            var ul = el("ul", "ai-eval"); b.appendChild(ul);
+            if (!j.found.length) ul.appendChild(el("li", "", q.length < 2 ? T("اكتب حرفين على الأقل") : T("لا يوجد طالب بهذا الاسم")));
+            j.found.forEach(function (x) { ul.appendChild(rowOf(x, j.base, j.max)); });
+          }
+          b.appendChild(el("p", "ai-sheet-h", T("طلاب بحد خاص") + " (" + j.limits.length + ")"));
+          var ul2 = el("ul", "ai-eval"); b.appendChild(ul2);
+          if (!j.limits.length) ul2.appendChild(el("li", "", T("لا أحد بعد: الجميع على الحد العام")));
+          j.limits.forEach(function (x) { ul2.appendChild(rowOf(x, j.base, j.max)); });
+          toEnd();
+        }, function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); });
+      }
+      draw();
     }
     function reviewMistakes() {
       if (busy) return;

@@ -571,25 +571,26 @@ export function visionCapable(p) {
   return false;
 }
 
-export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false, v12 = false, fast = false, v14 = false } = {}) {
+export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false, v12 = false, fast = false, v14 = false, caps = false } = {}) {
+  const metered = v14 || caps; // حدود المزوّدين اليومية وعدّ الاستهلاك: v14، ومن رفع المشرف حده أو فتحه (لا يتجاوز الحصة المجانية)
   let last = new Error(vision ? "no_vision_provider" : "no_provider");
   const fails = []; // لماذا لم يُجب كل مزوّد قبل الذي أجاب (يُحفظ مع الرسالة للتشخيص)
   if (v12) {
-    const attempts = [], cd = env.DB ? await loadCooldown(env, Date.now()) : new Map(), usage = v14 && env.DB ? await loadUsage(env, Date.now()) : new Map();
+    const attempts = [], cd = env.DB ? await loadCooldown(env, Date.now()) : new Map(), usage = metered && env.DB ? await loadUsage(env, Date.now()) : new Map();
     const tin = estTokens(messages);
     for (const p0 of providerChain(env)) {
       if (vision && !visionCapable(p0)) continue;
       const p = vision ? { ...p0, vision: true } : p0;
-      const capped = v14 && overCap(env, p.name, usage);
+      const capped = metered && overCap(env, p.name, usage);
       if (capped) { attempts.push({ provider: p.name, model: p.model || p.name, why: "skipped: " + capped }); continue; }
       let started = false, out = ""; const info = { attempts: [], cd, fast: fast && !vision };
       try {
         const text = await streamOneV12(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; out += d; emit(d); }, info);
-        if (v14) for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, estTokens(a === info.attempts[info.attempts.length - 1] ? text || out : ""));
+        if (metered) for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, estTokens(a === info.attempts[info.attempts.length - 1] ? text || out : ""));
         attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a })));
         if (text && text.trim()) return { text, via: p.name, model: info.model || null, cut: !!info.cut, fails: attempts.slice(0, -1).map((a) => a.provider + ": " + attLine(a)), attempts };
         last = new Error(p.name + " empty");
-      } catch (e) { if (v14) for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, 0); attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a }))); last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
+      } catch (e) { if (metered) for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, 0); attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a }))); last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
       if (started) reset();
     }
     last.attempts = attempts;
@@ -642,6 +643,42 @@ export async function findSources(env, question, history, sem, isAdmin) {
   const r = await retrieve(env, { query: question, words, courses: sem && !isAdmin ? courseIdsOf(sem) : null, expand: englishTerms });
   const out = r.items; out.weak = r.weak; out.corrected = r.corrected; out.reranked = r.reranked; out.words = words;
   return out;
+}
+
+/* ---------- حد الأسئلة لكل طالب (يضبطه المشرف) ----------
+   لا أحد في الجدول = الحد العام للجميع كما كان. حد أعلى أو «مفتوح» لا يتجاوز حدود المزوّدين المجانية للموقع كله (dailyCap). */
+export const LIMIT_MAX = 500;
+export async function userLimit(env, uid) {
+  try { return await env.DB.prepare("SELECT daily, open FROM ai_limits WHERE user_id = ?").bind(uid).first(); } catch { return null; } // الجدول لم يُنشأ بعد
+}
+export async function listLimits(env, { q, day, base }) {
+  const usedOf = "(SELECT used FROM ai_quota WHERE user_id = u.id AND day_key = ?)";
+  const uname = "(SELECT name FROM usernames WHERE user_id = u.id AND released_at IS NULL)";
+  let set = [];
+  try { set = (await env.DB.prepare("SELECT u.id, u.name, " + uname + " AS username, l.daily, l.open, l.updated_at, " + usedOf + " AS used FROM ai_limits l JOIN users u ON u.id = l.user_id ORDER BY l.updated_at DESC LIMIT 200").bind(day).all()).results || []; } catch { /* الجدول لم يُنشأ بعد */ }
+  const term = String(q || "").trim().replace(/^@/, "").slice(0, 40);
+  let found = [];
+  if (term.length >= 2) {
+    const like = "%" + term.replace(/[%_]/g, "") + "%";
+    found = (await env.DB.prepare("SELECT u.id, u.name, " + uname + " AS username, " + usedOf + " AS used, (SELECT daily FROM ai_limits WHERE user_id = u.id) AS daily, (SELECT open FROM ai_limits WHERE user_id = u.id) AS open FROM users u WHERE u.active = 1 AND (u.name LIKE ? OR u.id IN (SELECT user_id FROM usernames WHERE released_at IS NULL AND name LIKE ?)) ORDER BY u.name LIMIT 12").bind(day, like, like).all()).results || [];
+  }
+  const row = (r) => ({ id: r.id, name: r.name, username: r.username || null, used: Number(r.used || 0), daily: r.open ? null : r.daily == null ? null : Number(r.daily), open: !!r.open, custom: r.open != null || r.daily != null });
+  return { ok: true, base, max: LIMIT_MAX, limits: set.map(row), found: found.map(row) };
+}
+export async function setLimit(env, b, { by, now, base }) {
+  const uid = Number(b.user_id);
+  if (!Number.isInteger(uid) || uid <= 0) return { ok: false, error: "bad_user" };
+  const u = await env.DB.prepare("SELECT id FROM users WHERE id = ?").bind(uid).first();
+  if (!u) return { ok: false, error: "bad_user" };
+  if (b.reset === true) { await env.DB.prepare("DELETE FROM ai_limits WHERE user_id = ?").bind(uid).run(); return { ok: true, user_id: uid, daily: base, open: false, custom: false }; }
+  if (b.open === true) {
+    await env.DB.prepare("INSERT INTO ai_limits(user_id, daily, open, set_by, updated_at) VALUES(?, NULL, 1, ?, ?) ON CONFLICT(user_id) DO UPDATE SET daily = NULL, open = 1, set_by = excluded.set_by, updated_at = excluded.updated_at").bind(uid, by, now).run();
+    return { ok: true, user_id: uid, daily: null, open: true, custom: true };
+  }
+  const d = Number(b.daily);
+  if (!Number.isInteger(d) || d < 1 || d > LIMIT_MAX) return { ok: false, error: "bad_daily", max: LIMIT_MAX };
+  await env.DB.prepare("INSERT INTO ai_limits(user_id, daily, open, set_by, updated_at) VALUES(?, ?, 0, ?, ?) ON CONFLICT(user_id) DO UPDATE SET daily = excluded.daily, open = 0, set_by = excluded.set_by, updated_at = excluded.updated_at").bind(uid, d, by, now).run();
+  return { ok: true, user_id: uid, daily: d, open: false, custom: true };
 }
 
 /* ---------- تدقيق المصادر: أرقام [مN] في الجواب يجب أن تكون مما وجده البحث فعلاً ----------
@@ -949,13 +986,28 @@ export async function handleAssistant(req, env, opts = {}) {
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
   if (opts.waitUntil) opts.waitUntil(syncKb(env, { now, deps: opts.kbDeps }).catch(() => null));
 
-  const limit = Number(env.DAILY_QUOTA_UNITS) > 0 ? Number(env.DAILY_QUOTA_UNITS) : 30;
+  const baseLimit = Number(env.DAILY_QUOTA_UNITS) > 0 ? Number(env.DAILY_QUOTA_UNITS) : 30;
   const day = dayKeyOf(now);
+  // حد شخصي يضبطه المشرف لطالب بعينه (جدول ai_limits)، وإلا الحد العام
+  const mine = await userLimit(env, user.id);
+  const open = !!(mine && mine.open), limit = mine && !open && mine.daily > 0 ? mine.daily : baseLimit;
   const quotaNow = async () => {
     const r = await env.DB.prepare("SELECT used FROM ai_quota WHERE user_id=? AND day_key=?").bind(user.id, day).first();
     const used = Number((r && r.used) || 0);
-    return { limit, used, remaining: Math.max(0, limit - used) };
+    return open ? { limit: null, used, remaining: null, open: true } : { limit, used, remaining: Math.max(0, limit - used) };
   };
+
+  // حدود الطلاب (المشرف فقط): GET القائمة أو بحث ?q=، وPOST {user_id, daily} أو {user_id, open:true} أو {user_id, reset:true}
+  if (p === "/api/assistant/limits") {
+    if (user.role !== "admin") return fail("forbidden", 403);
+    if (req.method === "GET") return json(await listLimits(env, { q: url.searchParams.get("q"), day, base: baseLimit }));
+    if (req.method !== "POST") return fail("not_found", 404);
+    const origin = req.headers.get("origin");
+    if (origin && origin !== url.origin) return fail("forbidden", 403);
+    let lb = null;
+    try { lb = await req.json(); } catch { /* فارغ */ }
+    return json(await setLimit(env, lb || {}, { by: user.id, now, base: baseLimit }));
+  }
 
   if (p === "/api/assistant/me" && req.method === "GET") return json({ ok: true, quota: await quotaNow(), smart: providerChain(env).some((x) => x.name !== "workers"), knows: await hasIndexed(env) });
   if (p !== "/api/assistant/ask" || req.method !== "POST") return fail("not_found", 404);
@@ -990,7 +1042,8 @@ export async function handleAssistant(req, env, opts = {}) {
   const evalRun = opts.evalRun === true; // فحص المشرف: بلا حصة ولا حفظ في المحادثات
   if (!evalRun) {
     await env.DB.prepare("INSERT OR IGNORE INTO ai_quota(user_id, day_key, used) VALUES(?,?,0)").bind(user.id, day).run();
-    const got = await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=? AND used < ?").bind(user.id, day, limit).run();
+    const got = open ? await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=?").bind(user.id, day).run()
+      : await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=? AND used < ?").bind(user.id, day, limit).run();
     if (got && got.meta && got.meta.changes === 0) return fail("quota", 429, "انتهت حصتك اليومية من الأسئلة. عد غداً.");
   }
   const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
@@ -1099,7 +1152,7 @@ export async function handleAssistant(req, env, opts = {}) {
           try { r = await runAgent({ env, messages, kmode, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
-        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk, v14 });
+        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
         if (reg.size) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
@@ -1123,7 +1176,7 @@ export async function handleAssistant(req, env, opts = {}) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         if (evalRun && e && e.attempts) send({ attempts: e.attempts });
         await refund().catch(() => null);
-        const gone = v14 && quotaGone(e && e.attempts);
+        const gone = (v14 || !!mine) && quotaGone(e && e.attempts);
         send({ error: gone ? "ai_quota" : "ai_failed", message: gone ? "انتهت الحصة المجانية للمساعد لهذا اليوم، ويعود حين تتجدد بعد ساعات. الموقع والمحاضرات والملفات تعمل كالعادة." : "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
       } finally { clearInterval(beat); await w.close().catch(() => null); }
     })();
