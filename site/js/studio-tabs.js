@@ -101,6 +101,44 @@
     ok.onclick = () => { const title = inp.value.trim().slice(0, 60) || 'دفتر'; const id = 'n' + Math.random().toString(36).slice(2, 9); const list = notebooks(); list.push({ id, title, created: Date.now() }); if (wr(NBKEY, list)) { d.close(); pick('notebook:' + id); } };
     document.body.append(d); d.addEventListener('close', () => d.remove()); d.showModal();
   }
+  /* ---- the other files of the same lecture (طلب محمد 2026-12-23) ----
+     A lecture can hold several files; once one is open the rest must stay one tap away. A row above the first page names them
+     all and scrolls away with it, and the documents menu repeats them from any page. The list needs the site data, so it is
+     loaded after the reader and never delays opening the PDF; without it (offline, first visit) nothing shows. */
+  const script = u => new Promise(res => { const s = document.createElement('script'); s.src = u; s.onload = s.onerror = () => res(); document.head.append(s); });
+  const pathOf = s => { try { return decodeURIComponent(new URL(s, location.href).pathname); } catch { return ''; } };
+  async function lectureOf(target) {
+    if (/^notebook:|api\/mine\//.test(target)) return null;
+    if (typeof COURSES === 'undefined') await script('./data/courses.js');
+    if (!window.UPLOADS) await script('./api/uploads.js');
+    const ups = Array.isArray(window.UPLOADS) ? window.UPLOADS : [], all = [], at = pathOf(target);
+    if (typeof COURSES !== 'undefined') for (const c of COURSES) for (const l of (c.lectures || [])) if (!l.draft) for (const f of (l.files || [])) if (!f.draft && f.path) all.push({ key: c.id + '#' + l.number, n: l.number, lec: l.title, src: 'files/' + f.path.split('/').map(encodeURIComponent).join('/'), name: f.label, title: f.title });
+    for (const u of ups) if (u && u.number) all.push({ key: u.courseId + '#' + u.number, n: u.number, lec: u.title, src: u.kind === 'link' ? u.url : 'api/file/' + u.id, external: u.kind === 'link', name: u.label, title: u.title });
+    const me = all.find(f => !f.external && pathOf(f.src) === at); if (!me) return null;
+    const files = all.filter(f => f.key === me.key), title = files[0].lec || '', seen = {};
+    files.forEach((f, i) => { const k = f.name || 'PDF ' + (i + 1); f.sub = f.title && f.title !== title && f.title !== f.name ? f.title : ''; seen[k] = (seen[k] || 0) + 1; f.name = seen[k] > 1 && !f.sub ? k + ' (' + seen[k] + ')' : k; f.current = f === me; });
+    return { n: me.n, title, files, me };
+  }
+  function siblingLinks(L, cls) {
+    const box = el('div', cls); box.append(el('b', 'st-sibs-h', 'ملفات المحاضرة ' + L.n)); const row = el('div', 'st-sibs-row'); box.append(row);
+    for (const f of L.files) {
+      const a = el('a', 'st-sib'); a.href = f.external ? f.src : href(f.src); a.append(el('span', '', f.name)); a.firstChild.dir = 'auto'; if (f.sub) { const m = el('small', '', f.sub); m.dir = 'auto'; a.append(m); }
+      if (f.current) { a.setAttribute('aria-current', 'page'); a.onclick = e => e.preventDefault(); } else if (f.external) { a.target = '_blank'; a.rel = 'noopener'; } else a.onclick = e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(f.src); };
+      row.append(a);
+    }
+    return box;
+  }
+  async function siblings() {
+    const L = await lectureOf(src).catch(() => null); if (!L) return;
+    /* an uploaded file is named by an id: its tab was only «ملف» */
+    const t = load(), tab = t.open.find(x => x.src === src); if (tab && tab.title === 'ملف') { tab.title = (L.files.length > 1 ? L.me.name + ' · ' : '') + (L.me.sub || L.title || L.me.name); save(t); render(); }
+    const main = $('pages'); if (L.files.length < 2 || !main) return;
+    const strip = siblingLinks(L, 'st-sibs'), y = scrollY; strip.id = 'st-sibs'; strip.setAttribute('role', 'navigation'); strip.setAttribute('aria-label', 'ملفات المحاضرة ' + L.n);
+    const h0 = main.getBoundingClientRect().top; main.before(strip); document.body.classList.add('st-has-sibs');
+    if (y > 80) { const d = main.getBoundingClientRect().top - h0 - (y - scrollY); if (d > 0 && scrollY === y) scrollBy({ top: d, behavior: 'instant' }); }   /* already reading: the page must not jump */
+    const menu = $('st-compact-documents') || $('st-docmenu'); if (menu) menu.append(siblingLinks(L, 'st-sibs-menu'));
+  }
+
   M.tabs = { render, openMenu, go, close, notebooks, titleFor, state: () => load(), newNotebook };
 
   /* ---- restore reading position ---- */
@@ -117,4 +155,5 @@
     M.reader.on('opened', () => setTimeout(() => { bar.hidden = false; if ((known && !moved) || rec.getStatus().previousPage === 1) leave(); else setTimeout(leave, 9000); }, 1700));
   })();
   build();
+  if (M.reader) { let once = false; M.reader.on('opened', () => { if (once) return; once = true; siblings(); }); }
 })();
