@@ -13,6 +13,21 @@
 | 23 Dec ~00:20 | «كمل» after a long answer | 2 | Second answer all new; no repetition. |
 | 23 Dec ~00:30 | Workers AI alone (gpt-oss-120b) | 3 | Language rules hold; whole answer after 11–19 s, not streamed. |
 
-Medical comparison on 8 known-answer questions: **not run yet** (needs real models on the branch).
+### Medical comparison, run 1 (23 Dec ~11:05 UTC, production, admin account, 56 requests, 0 USD)
+
+Regraded by hand from the stored answers, because the automatic grader missed formats like `**B**` and `C.`:
+
+| Model | Correct | Average time to full answer | Note |
+|---|---|---|---|
+| Gemini Flash-Lite | 8/8 | 2.0 s | |
+| Workers gpt-oss-120b | 8/8 | 3.5 s | |
+| Workers gpt-oss-20b | 8/8 | 1.8 s | fastest in this run |
+| Workers Llama 3.3 70B | 8/8 | 2.4 s | answered in place of Qwen3 30B |
+| Gemini Flash | not measured | | first request had no reply in 30 s; the rest were answered by gpt-oss-120b |
+| Qwen3 30B | not measured | | retired by Cloudflare on 20 Nov 2026 (410) |
+| Gemma 4 26B | not measured | ~33 s per answer | thinking mode on by default; request dropped |
+| Llama 4 Scout | not measured | | connection failed before any request |
+
+The 8 questions were too easy to separate strong models. Run 2 uses 8 harder questions (2 in Arabic) and questions from his own lectures in lectures-only mode, one question per request, pinned models, a fixed grader and a mismatch check.
 
 Not yet tested: load and concurrency, provider failure on production, Source-Only on real lectures, prompt injection inside lecture text (needs real models), Cloudflare CPU time for reading scanned files. Merge of PR 62 deferred by Mohammed on 23 Dec («ليس الآن»), so none of the branch runs on real models yet.

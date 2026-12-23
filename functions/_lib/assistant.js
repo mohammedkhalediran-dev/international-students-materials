@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET } from "./assistant-eval.js";
+import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -279,12 +279,14 @@ const PROVIDERS = {
 export function providerChain(env) {
   const order = String(env.AI_PROVIDERS || "gemini,groq,openrouter,workers").split(",").map((s) => s.trim()).filter(Boolean);
   const out = [];
+  // WORKERS_CHAT=0 (مقارنة النماذج فقط): Workers AI يبقى للبحث بالمعنى، ولا يجيب بدل النموذج المختبَر
+  const chatWorkers = !!env.AI && String(env.WORKERS_CHAT == null ? "1" : env.WORKERS_CHAT) !== "0";
   for (const name of order) {
-    if (name === "workers") { if (env.AI) out.push({ name: "workers" }); continue; }
+    if (name === "workers") { if (chatWorkers) out.push({ name: "workers" }); continue; }
     const p = PROVIDERS[name];
     if (p && env[p.key]) out.push({ name, url: p.url, key: env[p.key], model: env[p.model] || p.def, ...(p.lite ? { lite: env[p.lite] || p.liteDef } : {}) });
   }
-  if (env.AI && !out.some((x) => x.name === "workers")) out.push({ name: "workers" });
+  if (chatWorkers && !out.some((x) => x.name === "workers")) out.push({ name: "workers" });
   return out;
 }
 
@@ -311,9 +313,18 @@ export async function providerFetch(p, fetchImpl, messages, maxTokens, env, extr
   throw new Error(p.name + " 429");
 }
 // Workers AI بلا مهلة قد يعلّق الجواب دقائق؛ 25 ثانية ثم ننتقل
+// إعدادات خاصة ببعض نماذج Workers AI (من صفحات Cloudflare): Gemma 4 يفكّر قبل الجواب افتراضياً (نحو 33 ثانية في فحص 23 ديسمبر)
+// فنطفئ التفكير، وQwen 3.8 تفكيره «xhigh» افتراضياً وخرجه أغلى النماذج (290,909 neuron لكل مليون)، فنجعله «low».
+export function workersParams(model, env = {}) {
+  if (String(env.AI_REASONING || "") === "default") return {};
+  if (/gemma-4/.test(model)) return { chat_template_kwargs: { enable_thinking: false } };
+  if (/qwen3\.8/.test(model)) return { reasoning_effort: "low" };
+  return {};
+}
 export const aiRun = (env, model, input, ms = 25000) => {
   let t;
   const lim = Math.min(ms, Number(env.AI_TIMEOUT_MS) || ms);
+  input = { ...workersParams(model, env), ...input };
   return Promise.race([env.AI.run(model, input), new Promise((_, bad) => { t = setTimeout(() => bad(new Error("workers timeout")), lim); })]).finally(() => clearTimeout(t));
 };
 
@@ -334,9 +345,12 @@ async function callOpenAI(p, messages, maxTokens, fetchImpl, env = {}) {
   } finally { clearTimeout(timer); }
 }
 
+// نماذج Workers AI بالترتيب. CF_AI_STRICT=1 (مقارنة النماذج فقط): النموذج المطلوب وحده، حتى لا يُنسب جواب نموذج احتياطي إليه
+export const workersModels = (env) => (String(env.CF_AI_STRICT || "") === "1" ? [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b"]
+  : [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-20b"].filter((m, i, a) => a.indexOf(m) === i));
+// llama-3.1-8b-instruct-fp8 أوقفته Cloudflare في 20 نوفمبر 2026 (يرد 410)، فحلّ محله gpt-oss-20b الأرخص
 async function runWorkers(env, messages, maxTokens) {
-  const models = [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fp8"]
-    .filter((m, i, a) => a.indexOf(m) === i);
+  const models = workersModels(env);
   let last;
   for (const model of models) {
     try {
@@ -394,7 +408,7 @@ async function streamOne(p, env, messages, maxTokens, fetchImpl, emit, info = {}
   const push = (d) => { if (d) { text += d; emit(d); } };
   if (p.name === "workers") {
     const models = p.vision ? [env.CF_AI_VISION_MODEL || "@cf/meta/llama-4-scout-17b-16e-instruct"]
-      : [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fp8"].filter((m, i, a) => a.indexOf(m) === i);
+      : workersModels(env);
     let last = new Error("empty_response");
     for (const model of models) {
       try {
@@ -514,7 +528,7 @@ const attLine = (a) => [a.model, a.status ? "HTTP " + a.status : null, a.head !=
    Groq المجاني نحو 100 طلب يومياً لـ gpt-oss-120b. نتوقف قبل الحد بهامش، فلا فاتورة ولا انتظار لطلب سيُرفض. */
 export const dayUTC = (now) => new Date(now).toISOString().slice(0, 10);
 // neurons لكل مليون كلمة (دخل، خرج) من صفحة أسعار Workers AI
-const NEURONS = { "@cf/openai/gpt-oss-120b": [31818, 68182], "@cf/openai/gpt-oss-20b": [18182, 27273], "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [26668, 204805], "@cf/meta/llama-4-scout-17b-16e-instruct": [24545, 77273], "@cf/meta/llama-3.1-8b-instruct-fp8": [13778, 26128], "@cf/meta/llama-3.1-8b-instruct-fp8-fast": [4119, 34868], "@cf/qwen/qwen3-30b-a3b-fp8": [4625, 30475], "@cf/google/gemma-4-26b-a4b-it": [9091, 27273] };
+const NEURONS = { "@cf/openai/gpt-oss-120b": [31818, 68182], "@cf/openai/gpt-oss-20b": [18182, 27273], "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [26668, 204805], "@cf/meta/llama-4-scout-17b-16e-instruct": [24545, 77273], "@cf/meta/llama-3.1-8b-instruct-fp8": [13778, 26128], "@cf/meta/llama-3.1-8b-instruct-fp8-fast": [4119, 34868], "@cf/qwen/qwen3-30b-a3b-fp8": [4625, 30475], "@cf/google/gemma-4-26b-a4b-it": [9091, 27273], "@cf/qwen/qwen3.8-27b": [40909, 290909] };
 export const neuronsFor = (model, tin, tout) => { const r = NEURONS[model] || [31818, 204805]; return (tin * r[0] + tout * r[1]) / 1e6; }; // نموذج غير معروف: الأغلى احتياطاً
 export const estTokens = (x) => Math.ceil(String(typeof x === "string" ? x : JSON.stringify(x || "")).length / 4);
 export function dailyCap(env, provider) {
@@ -890,8 +904,8 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "cases") return json({ ok: true, cases: CHECK.map((c) => ({ id: c.id, turns: c.turns })) });
     if (set === "probe") return json(await runProbe(env, user, eo));
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
-    if (set === "medtargets") return json({ ok: true, targets: MED_TARGETS.map((x) => ({ id: x.id, provider: x.provider, model: x.model })), questions: MED_SET.length });
-    if (set === "med") return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0 }, url.searchParams.get("target")));
+    if (set === "medtargets") { const all = url.searchParams.get("level") === "all", qs = await medRunList(env, all ? "all" : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => all || x.run).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "med") return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0, q: url.searchParams.get("q"), qid: url.searchParams.get("qid") }, url.searchParams.get("target")));
     return json(set === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
