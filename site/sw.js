@@ -43,7 +43,7 @@ var SHELL = [
   "css/tour.css?v=tour173",
   "css/workspace.css?v=pl170",
   "dafter.html",
-  "data/courses.js?v=step67",
+  "data/courses.js?v=kid2",
   "dm.html",
   "exams.html",
   "fonts/ibm-plex-sans-arabic-400-arabic.woff2",
