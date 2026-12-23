@@ -1346,6 +1346,8 @@
   Object.assign(FA,{"تصفية": "فیلتر"});
   Object.assign(EN,{"ملفاتي ودفاتري": "My files and notebooks", "إضافاتي": "My additions", "إضافاتك": "Your additions", "دفتر خاص بك": "Your notebook", "فتح الدفتر": "Open notebook", "حذف الدفتر": "Delete notebook", "حذف هذا الدفتر وكل ما كتبته فيه نهائياً؟": "Permanently delete this notebook and everything you wrote in it?", "نقل إلى مادة": "Move to a subject", "إخراجه من المادة": "Remove from the subject"});
   Object.assign(FA,{"ملفاتي ودفاتري": "فایل‌ها و دفترهای من", "إضافاتي": "افزوده‌های من", "إضافاتك": "افزوده‌های شما", "دفتر خاص بك": "دفتر شما", "فتح الدفتر": "باز کردن دفتر", "حذف الدفتر": "حذف دفتر", "حذف هذا الدفتر وكل ما كتبته فيه نهائياً؟": "این دفتر و همه نوشته‌هایت در آن برای همیشه حذف شود؟", "نقل إلى مادة": "انتقال به یک درس", "إخراجه من المادة": "خارج کردن از درس"});
+  Object.assign(EN,{"جولة في المنصة": "Take the tour"});
+  Object.assign(FA,{"جولة في المنصة": "گشتی در سایت"});
   I18N.t = tr;
   I18N.set = function (l) {
     if (!LANGS[l]) return;

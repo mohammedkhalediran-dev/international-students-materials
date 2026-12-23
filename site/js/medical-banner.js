@@ -102,19 +102,6 @@
 
   // ---- ترحيب باسم الطالب (من الحساب فقط؛ الزائر يرى النص الأصلي) ----
   var greet = q("#mmGreet");
-  // ---- الزر الرئيسي: «أكمل دراستك» إلى دفتري لمن سجّل الدخول؛ والزائر يبقى له «استكشف الكورسات» ----
-  var cta = q(".mm-cta"), ctaText = q(".mm-cta-text");
-  function applyCta() {
-    if (!cta || !ctaText) return;
-    var signed = !!(window.MSAuth && MSAuth.user && MSAuth.user());
-    try { signed = signed || !!localStorage.getItem("ms.authed"); } catch (e) { /* لا شيء */ } // auth.js يمسحها إن انتهت الجلسة
-    if (cta.classList.contains("is-resume") === signed) return;
-    cta.classList.toggle("is-resume", signed);
-    cta.setAttribute("href", signed ? "dafter.html" : "#semesters");
-    var lang = window.I18N && I18N.lang ? I18N.lang : "ar";
-    ctaText.textContent = !signed ? "استكشف الكورسات" : lang === "en" ? "Continue studying" : lang === "fa" ? "ادامهٔ مطالعه" : "أكمل دراستك"; // نص الزائر يترجمه i18n.js
-  }
-
   function applyUser(u) {
     if (!u || !greet) return;
     var first = String(u.name || "").trim().split(/\s+/)[0].slice(0, 24);
@@ -126,7 +113,7 @@
     greet.setAttribute("data-i18n-skip", "");
     greet.classList.add("is-greet");
   }
-  function onUser(e) { applyUser(e.detail); applyCta(); }
+  function onUser(e) { applyUser(e.detail); }
 
   // ---- آخر تبليغ (من api/announcements عبر حدث ms:announcements في الصفحة) ----
   function onAnnouncements(e) {
@@ -324,7 +311,6 @@
   if (io) io.observe(root);
 
   applyResume();
-  applyCta();
   if (window.MSAuth && MSAuth.user) applyUser(MSAuth.user());
   resize();
   readScroll();

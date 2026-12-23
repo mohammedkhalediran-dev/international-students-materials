@@ -27,6 +27,7 @@
     ] }
   ];
   var FOOT = [
+    { id: "tour", label: "جولة في المنصة", icon: "play", href: "index.html#tour", enabled: true },               // js/tour.js: عرض المميزات (2026-12-23)
     { id: "settings", label: "الإعدادات", icon: "gear", href: "workspace.html?view=settings", enabled: true },        // اللغة والوضع الليلي في الرأس حالياً
     { id: "help", label: "المساعدة", icon: "help", href: "workspace.html?view=help", enabled: true },
     { id: "report", label: "الإبلاغ عن مشكلة", icon: "flag", href: "#report", enabled: true }             // js/report-problem.js يفتح النافذة (2026-12-21)
