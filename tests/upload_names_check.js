@@ -28,6 +28,9 @@ same(U.uniqueLabel("Slides", []), "Slides", "اسم غير مكرر");
 same(U.uniqueLabel("Slides", ["slides"]), "Slides 2", "اسم مكرر يضاف له رقم");
 same(U.uniqueLabel("Slides", ["Slides", "Slides 2"]), "Slides 3", "تكرار مرتين");
 same(U.gaps([1, 2, 4, 7]), [3, 5, 6], "الأرقام الناقصة");
+same(U.suggest("session 4, 5 and 6 Renal Tubular Reabsorption.docx").title, "Renal Tubular Reabsorption", "عدة أرقام لا تدخل العنوان");
+same(U.suggest("session 4-6 Renal.pdf").title, "Renal", "مدى أرقام");
+same(U.suggest("Lec 3 - 5 HT receptors.pdf").title, "5 HT Receptors".replace("R", "r"), "رقم من العنوان نفسه يبقى");
 same(U.gaps([]), [], "لا محاضرات لا فجوات");
 same(U.gaps([1, 2, 3]), [], "بلا فجوات");
 
