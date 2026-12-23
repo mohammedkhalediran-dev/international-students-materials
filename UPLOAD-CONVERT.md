@@ -9,7 +9,8 @@
 
 1. Google Cloud Console ← المشروع الذي فيه Medixa Web ← APIs & Services ← فعّل **Google Drive API**.
 2. تأكد أن عنوان الموقع في Authorized JavaScript origins لعميل OAuth.
-3. لا شيء في Cloudflare. للإيقاف فقط: `DRIVE_CONVERT=0`.
+3. **Google Auth Platform ← Audience ← Publish app** (الحالة In production). في وضع Testing يعمل الدخول العادي للجميع (الاسم والبريد مستثنيان)، لكن صلاحية Drive تُرفض بخطأ 403 access_denied إلا لمن أُضيف في Test users. ظهر هذا لمحمد في 2026-12-23.
+4. لا شيء في Cloudflare. للإيقاف فقط: `DRIVE_CONVERT=0`.
 
 أول ملف Office يحتاج ضغطة «حوّل إلى PDF» وموافقة Google (شرط المتصفح)، ثم تتحول الملفات وحدها نحو ساعة.
 

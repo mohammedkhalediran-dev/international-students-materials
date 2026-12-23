@@ -189,7 +189,7 @@
   function token() {   // أول مرة من ضغطة المستخدم مباشرة حتى لا يحجب سفاري النافذة
     if (hasToken()) return Promise.resolve(saved.value);
     return new Promise(function (ok, no) {
-      var bad = function () { no(fail(L("لم يكتمل الإذن من Google.", "Google permission was not granted.", "اجازه Google کامل نشد."))); };
+      var bad = function () { no(fail(L("لم يكتمل الإذن من Google. اضغط «حوّل إلى PDF» ووافق مرة أخرى. إن ظهر «تم حظر إمكانية الوصول» (403) فتطبيق الموقع في Google ما زال في وضع الاختبار، ويحتاج أن ينشره صاحب الموقع. ", "Google permission was not granted. Press Convert and allow it again. If Google showed \"Access blocked\" (403), the site's Google app is still in testing and its owner must publish it. ", "اجازه Google کامل نشد. دوباره تلاش کن. اگر خطای 403 دیدی، برنامه سایت در Google هنوز در حالت آزمایشی است و باید مالک سایت آن را منتشر کند. ") + officeHelp())); };
       if (!root.google || !root.google.accounts) return no(fail(L("تعذّر الوصول إلى Google. أعد المحاولة بعد لحظات.", "Google is unreachable. Retry in a moment.", "Google در دسترس نیست.")));
       root.google.accounts.oauth2.initTokenClient({ client_id: clientId, scope: "https://www.googleapis.com/auth/drive.file", callback: function (r) { if (!r || !r.access_token) return bad(); saved = { value: r.access_token, until: Date.now() + (Number(r.expires_in || 3600) - 60) * 1000 }; ok(saved.value); }, error_callback: bad }).requestAccessToken();
     });
