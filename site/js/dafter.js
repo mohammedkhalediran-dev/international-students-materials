@@ -571,7 +571,7 @@
     if (!st.tab) try { var tb = (sessionStorage.getItem("dafter.tab") || "").split(":"); if (tb[0] === (c ? c.id : "")) st.tab = tb[1] || ""; } catch (er) { /* القسم الأول */ }
     var cr = $("dfCrumb"); cr.textContent = "";
     // في المادة رابط رجوع واحد: اسمها مكتوب تحته عنواناً فلا يُكرَّر في المسار
-    if (c) { var li = el("li"), bk = el("a", "daf-back"); bk.href = "dafter.html#"; bk.appendChild(MS.icon("arrow", 20)); bk.appendChild(el("span", "", "دفتري")); li.appendChild(bk); cr.appendChild(li); }
+    if (c) { var li = el("li"), bk = el("a", "daf-back"); bk.href = "dafter.html#"; bk.appendChild(MS.icon("chevron", 20)); bk.appendChild(el("span", "", "دفتري")); li.appendChild(bk); cr.appendChild(li); }
     cr.parentNode.hidden = !c; document.querySelector(".daf-head").classList.toggle("is-home", !c);
     var t = $("dfTitle"); t.textContent = ""; var tt = el("span", "", c ? nameOf(c) : "دفتري"); if (c) tt.setAttribute("data-i18n-skip", ""); t.appendChild(tt);
     $("dfQ").placeholder = I18N.t(c ? "ابحث في محاضرات المادة" : "ابحث في دفتري"); $("dfQ").setAttribute("aria-label", $("dfQ").placeholder);
