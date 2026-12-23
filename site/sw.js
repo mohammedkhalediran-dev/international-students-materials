@@ -50,7 +50,7 @@ var SHELL = [
   "js/ai-chat.js?v=ai175",
   "js/anki-scheduler.js",
   "js/app.js?v=dk168",
-  "js/assistant-page.js?v=dk162",
+  "js/assistant-page.js?v=ai175",
   "js/auth.js?v=ai175",
   "js/chat.js?v=up161",
   "js/dafter.js?v=ln172",
