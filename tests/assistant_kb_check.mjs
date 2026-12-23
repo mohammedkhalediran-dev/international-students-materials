@@ -211,7 +211,7 @@ ok(j2.ok && (await searchKb(aenv, ["complement"])).length === 1, "«علّمه �
     if (url === "https://up.test/u1") return new Response(JSON.stringify({ file: { name: "files/abc", uri: "https://g.test/files/abc", state: "PROCESSING" } }), { status: 200 });
     if (url.endsWith("/v1beta/files/abc") && (init.method || "GET") === "GET") return new Response(JSON.stringify({ name: "files/abc", uri: "https://g.test/files/abc", state: "ACTIVE" }), { status: 200 });
     if (url.endsWith("/v1beta/files/abc")) return new Response("{}", { status: 200 });
-    if (url.includes(":generateContent")) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "## Page 1\nSurfactant reduces surface tension.\n## Page 2\nType II pneumocytes secrete surfactant." }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 200 + 3 * 258, candidatesTokenCount: 30 } }), { status: 200 });
+    if (url.includes(":generateContent")) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "## Page 1\nSurfactant reduces surface tension.\n## Page 2\nType II pneumocytes secrete surfactant." }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 200 + 3 * 545, candidatesTokenCount: 30 } }), { status: 200 });
     return new Response("no", { status: 404 });
   };
   const pdf = new TextEncoder().encode("%PDF-1.4 scan").buffer;
@@ -224,7 +224,7 @@ ok(j2.ok && (await searchKb(aenv, ["complement"])).length === 1, "«علّمه �
   ok(use && use.requests === 1 && use.errors === 0, "القراءة تُحسب طلباً واحداً في عدّاد Gemini");
   let big = false; try { await geminiOcrFile({ GEMINI_API_KEY: "k" }, new ArrayBuffer(OCR_FILE_MAX_BYTES + 1), fake); } catch (e) { big = /too_big/.test(e.message); }
   ok(big, "ملف أكبر من 45 ميغا لا يُرسل");
-  const rep = ocrReport("## Page 1\nAlpha beta gamma delta epsilon zeta eta theta.\n## Page 3\nx", 200 + 4 * 258, "MAX_TOKENS");
+  const rep = ocrReport("## Page 1\nAlpha beta gamma delta epsilon zeta eta theta.\n## Page 3\nx", 200 + 4 * 545, "MAX_TOKENS");
   ok(rep.filePages === 4 && rep.pagesRead === 2 && rep.missing.join() === "2,4" && rep.thin.join() === "3" && rep.truncated, "تقرير الجودة: عدد صفحات الملف، والناقصة، والفارغة، والمقطوع");
 
   // المسار عبر الخادم
@@ -235,7 +235,7 @@ ok(j2.ok && (await searchKb(aenv, ["complement"])).length === 1, "«علّمه �
   await syncKb(env, { now: t, deps, force: true, maxDocs: 9 });
   ok(DB._db.prepare("SELECT error FROM kb_docs WHERE doc_id = ?").get("u:" + scan).error === "no_text", "الملف المصوّر بلا نص قبل القراءة");
   let ocrCalls = 0;
-  deps.ocrFile = async () => { ocrCalls++; return { text: "## Page 1\nSurfactant: dipalmitoyl phosphatidylcholine lowers alveolar surface tension.\n## Page 2\nType II pneumocytes secrete surfactant.", model: "m", tin: 200 + 2 * 258, tout: 40, finish: "STOP", ms: 5 }; };
+  deps.ocrFile = async () => { ocrCalls++; return { text: "## Page 1\nSurfactant: dipalmitoyl phosphatidylcholine lowers alveolar surface tension.\n## Page 2\nType II pneumocytes secrete surfactant.", model: "m", tin: 200 + 2 * 545, tout: 40, finish: "STOP", ms: 5 }; };
   const q = (path, method) => jcall(9, undefined, path, method);
   ok((await jcall(1, undefined, "/api/assistant/kb/ocr")).s === 403 && (await jcall(1, undefined, "/api/assistant/kb/ocr?id=" + scan + "&do=read", "POST")).s === 403, "قراءة الملفات المصوّرة للمشرف فقط");
   x = await q("/api/assistant/kb/ocr");

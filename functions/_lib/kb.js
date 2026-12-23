@@ -100,7 +100,7 @@ export async function geminiOcr(env, buf, fetchImpl = fetch) {
    لا يدخل الفهرس (ولا يراه الطلاب) إلا حين يحفظه المشرف بعد المراجعة. «استبعد» يخرجه، و«أوقف الكل» يخرج كل ما قُرئ.
    لا يجري في الخلفية: كل قراءة طلب من المشرف ينتظره (لا حد 30 ثانية ولا إعادة تلقائية تستهلك الحصة). */
 export const OCR_FILE_MAX_BYTES = 45 * 1024 * 1024; // حد PDF في Files API 50 ميغا
-export const PDF_PAGE_TOKENS = 258; // Gemini يحسب كل صفحة PDF بـ 258 كلمة رمزية
+export const PDF_PAGE_TOKENS = 545; // ما قيس فعلاً على ملفات ميدكسا (ملفا 88 و19 صفحة): Gemini يحسب الصفحة نحو 545 كلمة رمزية، لا 258
 const GAPI = "https://generativelanguage.googleapis.com";
 export async function geminiOcrFile(env, buf, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
   if (!env.GEMINI_API_KEY) throw new Error("no_gemini_key");

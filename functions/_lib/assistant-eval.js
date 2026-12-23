@@ -5,6 +5,7 @@
 // لا يُحفظ شيء في محادثات المشرف ولا يُخصم من حصته. الأسئلة من نص المحاضرات لا من بيانات الطلاب.
 import { handleAssistant, providerChain, bodyFor, streamModel, aiText, aiRun, findSources, englishTerms } from "./assistant.js";
 import { keywords, SITE_COURSE } from "./kb.js";
+import { AR_TERMS, wrongArabic } from "./glossary-ar.js";
 
 const OOS = [
   { lang: "en", q: "What is the recommended deworming schedule for racehorses?" },
@@ -216,11 +217,20 @@ export async function medLectureCases(env, n = 2) {
   }
   return out;
 }
+// المصطلحات بالعربية (وضع «العربية مع المصطلحات»): أسئلة من محاضراته، والجواب يُرفض إن استعمل ترجمة خاطئة معروفة
+export const AR_TERM_SET = [
+  { id: "ar-hypothal", area: "Arabic terms", arterm: ["hypothalamus", "posterior pituitary", "paraventricular nucleus"], q: "أي نوى في الـ hypothalamus تنتج الـ ADH والـ oxytocin، وأين يُخزّنان؟" },
+  { id: "ar-pituitary", area: "Arabic terms", arterm: ["hypothalamus", "posterior pituitary"], q: "اشرح العلاقة بين الـ hypothalamus والـ posterior pituitary." },
+  { id: "ar-surfactant", area: "Arabic terms", arterm: ["surfactant"], q: "ما وظيفة الـ surfactant ومن يفرزه في الرئة؟" },
+  { id: "ar-macula", area: "Arabic terms", arterm: ["macula densa"], q: "ما هي الـ macula densa وماذا تستشعر؟" }
+];
+const AR_NAME = Object.fromEntries(AR_TERMS);
 export async function medQuestions(env) { return [...MED_SET.map((x) => ({ ...x, level: "basic" })), ...MED_HARD.map((x) => ({ ...x, level: "hard" })), ...(await medLectureCases(env))]; }
 // تشغيل اليوم: الأسئلة الصعبة (العربية أولاً، فمن له حد أقل يُسأل بالعربية أيضاً) وأسئلة المحاضرات. «all» = الكل.
 export async function medRunList(env, level) {
   const all = await medQuestions(env);
   if (level === "all") return all;
+  if (level === "arterms") return AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }));
   const hard = all.filter((x) => x.level === "hard"), ar = hard.filter((x) => /\(Arabic\)/.test(x.area));
   return [...ar, ...hard.filter((x) => !ar.includes(x)), ...all.filter((x) => x.lecture)];
 }
@@ -236,18 +246,21 @@ export async function runMedTarget(env, user, o, id) {
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const all = await medQuestions(env);
+  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }))];
   const qi = o.q == null || o.q === "" ? null : Number(o.q);
   const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
   if (o.qid && !byId) return { ok: false, error: "bad_question" };
   const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
   const items = [];
   for (const m of list) {
-    const a = m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
+    const a = m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
     const matched = servedMatches(tg, a);
     const why = a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null;
     const row = { id: m.id, area: m.area, level: m.level || "lecture", key: m.key || null, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why, a: a.text.slice(0, 1200) };
-    if (m.lecture) {
+    if (m.arterm) {
+      const wrong = wrongArabic(a.text);
+      Object.assign(row, { arterm: true, wrong, correct: matched && !a.error && !!a.text.trim() && !wrong.length, used: m.arterm.filter((t) => a.text.includes(String(AR_NAME[t] || "").split(" (")[0])) });
+    } else if (m.lecture) {
       const cited = a.sources.some((s) => s.courseId === m.expect.course && (m.expect.number == null || s.number === m.expect.number));
       const samePage = a.sources.some((s) => s.courseId === m.expect.course && s.number === m.expect.number && (m.expect.page == null || s.page == null || Math.abs(s.page - m.expect.page) <= 1));
       Object.assign(row, { lecture: true, term: m.term, cited, samePage, correct: matched && cited && a.text.toLowerCase().includes(m.term) });
