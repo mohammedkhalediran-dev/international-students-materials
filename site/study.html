@@ -166,7 +166,9 @@
         start(data.topics);
         /* المساعد الذكي: سياق المحاضرة من محتوى الدراسة نفسه (الإنجليزي من الملف) */
         var ctx = data.topics.map(function (t) { return t.term + ": " + (t.facts || []).map(function (f) { return f.en; }).join(" "); }).join("\n").slice(0, 6000);
-        var pdf = (lecture.files || []).filter(function (f) { return !f.external && !f.draft && (/\.pdf$/i.test(f.path || f.url || "") || /api\/file\//.test(f.url || "")); })[0];
+        var pdfs = (lecture.files || []).filter(function (f) { return !f.external && !f.draft && (/\.pdf$/i.test(f.path || f.url || "") || /api\/file\//.test(f.url || "")); });
+        // الملف المشروح أولاً، فيعرض المساعد شرحه المخزّن لـ«اشرح لي الصفحة N»
+        var pdf = (lecture.deepFile && pdfs.filter(function (f) { return String(f.url || "").indexOf("api/file/" + lecture.deepFile) >= 0; })[0]) || pdfs[0];
         AIChat.mount($("aiPanel"), { courseName: course.name, lectureTitle: lecture.title, context: ctx, file: pdf ? (pdf.url || SITE.filesBase + String(pdf.path).split("/").map(encodeURIComponent).join("/")) : null });
       };
       loader.onerror = function () { if (loading.parentNode) root.removeChild(loading); failLoad(); };
@@ -275,6 +277,9 @@
           var tt = el("p", "study-title", t.title);
           tt.setAttribute("data-i18n-skip", "");
           card.appendChild(tt);
+          // الشرح المخزّن العميق: صفحات الملف التي يشرحها الموضوع، والفكرة في سطرين
+          if (t.pages && t.pages.length) card.appendChild(el("p", "study-pages", (t.pages.length > 1 ? "الصفحات " + t.pages[0] + " إلى " + t.pages[t.pages.length - 1] : "الصفحة " + t.pages[0]) + " من ملف المحاضرة"));
+          if (t.summary) { var sm = el("p", "study-summary", t.summary); sm.setAttribute("data-i18n-skip", ""); card.appendChild(sm); }
 
           if (t.words && t.words.length) {
             card.appendChild(el("h3", "study-sub", "الكلمات الصعبة ونطقها"));
@@ -300,6 +305,22 @@
             var ar = el("p", "study-ar", f.ar);
             ar.setAttribute("data-i18n-skip", "");
             li.appendChild(ar);
+            if (f.src === "guyton" || f.check) {
+              var tags = el("p", "study-tags");
+              if (f.src === "guyton") tags.appendChild(el("span", "study-tag", "فيها إضافة من Guyton"));
+              if (f.check) tags.appendChild(el("span", "study-tag is-check", "فيها شرح من خارج الملفين"));
+              li.appendChild(tags);
+            }
+            // سطور الشرح العميق، كل سطر يظهر فقط إن كُتب
+            [["why", "لماذا يحدث هذا"], ["steps", "خطوة خطوة"], ["clinical", "سريرياً"], ["confuse", "لا تخلط"], ["exam", "في الامتحان"]].forEach(function (k) {
+              var v = f[k[0]];
+              if (!v) return;
+              var box = el("div", "study-deep study-deep-" + k[0]);
+              box.appendChild(el("span", "study-deep-label", k[1]));
+              if (Array.isArray(v)) { var ol = el("ol", "study-steps"); v.forEach(function (x) { var s1 = el("li", "", x); s1.setAttribute("data-i18n-skip", ""); ol.appendChild(s1); }); box.appendChild(ol); }
+              else { var vp = el("p", "", v); vp.setAttribute("data-i18n-skip", ""); box.appendChild(vp); }
+              li.appendChild(box);
+            });
             var tr = el("div", "study-trick");
             tr.appendChild(el("span", "study-trick-label", "حيلة الحفظ"));
             var tp = el("p", "", f.trick);

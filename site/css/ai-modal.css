@@ -469,3 +469,29 @@ body.ai-page { position: fixed; inset-inline: 0; top: var(--app-top, 0px); heigh
 .ai-app .ai-mode { display: block; margin: var(--space-2) auto 0; padding: 4px 12px; min-height: 32px; border: 1px solid var(--color-border, rgba(0,0,0,.12)); border-radius: 999px; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .ai-app .ai-mode:hover, .ai-app .ai-mode:focus-visible { color: var(--color-text, inherit); border-color: currentColor; }
 .ai-app .ai-mode[hidden] { display: none; }
+
+/* الشرح المخزّن («اشرح لي الصفحة N» من ملف مشروح مسبقاً): المصطلح الإنجليزي بارز في سطره، والعربي تحته */
+.ai-stored { display: grid; gap: var(--space-3); }
+.ai-st-head { margin: 0; font-weight: 700; font-size: var(--text-lg); }
+.ai-st-note { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.ai-st-topic { display: grid; gap: var(--space-3); padding-block-start: var(--space-3); border-block-start: 1px solid var(--color-border); }
+.ai-st-term { margin: 0; font-size: var(--text-xl); font-weight: 700; color: var(--color-primary); text-align: left; }
+[data-theme="dark"] .ai-st-term { color: var(--color-secondary); }
+.ai-st-title { margin: 0; font-weight: 600; }
+.ai-st-fact { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-surface-alt); }
+.ai-st-en { margin: 0; text-align: left; font-weight: 600; line-height: 1.7; }
+.ai-st-ar { margin: 0; line-height: 1.95; }
+.ai-st-line { padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--color-border); }
+.ai-st-line p, .ai-st-steps { margin: var(--space-1) 0 0; line-height: 1.9; }
+.ai-st-steps { padding-inline-start: var(--space-5); }
+.ai-st-label { display: block; margin: 0; color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; }
+.ai-st-clinical { border-inline-start-color: var(--color-danger); }
+.ai-st-exam { border-inline-start-color: var(--color-secondary); }
+.ai-st-trick { border-inline-start-color: var(--color-fav); background: var(--color-warning-soft); border-radius: var(--radius-sm); padding-block: var(--space-2); }
+.ai-st-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.ai-st-tag { padding: 2px var(--space-2); border-radius: 999px; background: var(--color-surface); color: var(--color-muted); font-size: var(--text-xs); }
+.ai-st-tag.is-check { color: var(--color-warning); background: var(--color-warning-soft); }
+.ai-st-quiz { padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.ai-st-quiz summary { cursor: pointer; font-weight: 600; text-align: left; line-height: 1.7; }
+.ai-st-opts { margin: var(--space-2) 0; padding-inline-start: var(--space-5); text-align: left; }
+.ai-st-more { justify-self: start; font-weight: 600; }
