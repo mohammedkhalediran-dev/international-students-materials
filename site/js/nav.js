@@ -13,50 +13,32 @@
   /* ---------- الإعداد ----------
    enabled: true = رابط فعلي. soon: true = صف رمادي بلا رابط وعليه «قريباً» (لا صفحة بعد، ولا يُنشأ رابط معطل).
    بلا أي منهما = مخفي (مثل «تسجيل الخروج» لأنه لا جلسة دخول). لتفعيل عنصر: enabled: true وhref صفحته الحقيقية. ---------- */
+  /* بلا تكرار (بطلب محمد 2026-12-23): المخطط وبنك الأسئلة والمفضلة والامتحانات والنتائج والدرجات داخل «أدوات الدراسة» وحدها (js/quick.js)،
+     والملف الشخصي بطاقة الحساب نفسها (js/auth.js). dock: true = موجود في الشريط السفلي، فيختفي من القائمة على الهاتف. */
   var NAV = [
-    { items: [{ id: "home", label: "الرئيسية", icon: "home", href: "index.html#home", enabled: true }] },
-    { title: "دراستي", items: [
-      { id: "courses", label: "الكورسات والمواد", icon: "book", href: "index.html#semesters", enabled: true, children: "semesters" },
-      { id: "latest", label: "أحدث المحاضرات", icon: "play", href: "workspace.html?view=lectures", enabled: true },
-      { id: "favorites", label: "المفضلة", icon: "star", href: "workspace.html?view=favorites", enabled: true },
-      { id: "resume", label: "متابعة القراءة", icon: "file", enabled: true, dynamic: "resume" },
+    { items: [
+      { id: "home", label: "الرئيسية", icon: "home", href: "index.html#home", enabled: true, dock: true },
+      { id: "courses", label: "المواد الدراسية", icon: "book", href: "index.html#semesters", enabled: true, children: "semesters" },
+      { id: "dafter", label: "دفتري", icon: "quill", href: "dafter.html", enabled: true, dock: true },
+      { id: "tools", label: "أدوات الدراسة", icon: "tools", href: "workspace.html?view=tools", enabled: true, dock: true },
+      { id: "chat", label: "الدردشة", icon: "chat", href: "chat.html", enabled: true, dock: true },
+      { id: "dm", label: "الرسائل الخاصة", icon: "mail", href: "dm.html", enabled: true },
       { id: "professors", label: "الأساتذة", icon: "users", href: "workspace.html?view=professors", enabled: true }
-    ] },
-    { title: "تنظيم الدراسة", items: [
-      { id: "tools", label: "أدوات الدراسة", icon: "tools", href: "workspace.html?view=tools", enabled: true },
-      { id: "dafter", label: "دفتري", icon: "quill", href: "dafter.html", enabled: true },
-      { id: "plan", label: "مخطط الدراسة", icon: "list", href: "workspace.html?view=planner", enabled: true },        // لا صفحة بعد
-      { id: "calendar", label: "التقويم والامتحانات", icon: "calendar", href: "exams.html", enabled: true }
-    ] },
-    { title: "التدريب", items: [
-      { id: "qbank", label: "بنك الأسئلة", icon: "help", href: "workspace.html?view=questions", enabled: true },      // «قريباً»
-      { id: "results", label: "نتائج التدريب", icon: "chart", href: "workspace.html?view=results", enabled: true }
-    ] },
-    { title: "التواصل", items: [
-      { id: "chat", label: "الدردشة", icon: "users", href: "chat.html", enabled: true },
-      { id: "dm", label: "الرسائل الخاصة", icon: "chat", href: "dm.html", enabled: true }
-    ] },
-    { title: "حسابي", items: [
-      { id: "grades", label: "درجاتي الجامعية", icon: "cap", href: "grades.html", enabled: true },  // Step 57: الخادم يتحقق من الحساب ويعطي كل طالب درجاته فقط
-      { id: "profile", label: "الملف الشخصي", icon: "user", href: "profile.html", enabled: true }  // Step 61: الاسم كما في الجامعة + ربط الجواز
     ] }
   ];
   var FOOT = [
     { id: "settings", label: "الإعدادات", icon: "gear", href: "workspace.html?view=settings", enabled: true },        // اللغة والوضع الليلي في الرأس حالياً
     { id: "help", label: "المساعدة", icon: "help", href: "workspace.html?view=help", enabled: true },
-    { id: "report", label: "الإبلاغ عن مشكلة", icon: "bell", href: "#report", enabled: true },             // js/report-problem.js يفتح النافذة (2026-12-21)
-    { id: "logout", label: "تسجيل الخروج", icon: "logout", enabled: false }     // لا تسجيل دخول في الموقع
+    { id: "report", label: "الإبلاغ عن مشكلة", icon: "flag", href: "#report", enabled: true }             // js/report-problem.js يفتح النافذة (2026-12-21)
   ];
-  /* قسم الصفحة الرئيسية الظاهر ← عنصر القائمة */
-  var SPY = { home: "home", semesters: "courses", subjects: "courses", latest: "latest", professors: "professors", help: "help" };
-  var HASH = { "": "home", "#home": "home", "#semesters": "courses", "#subjects": "courses", "#search": "courses", "#latest": "latest", "#favorites": "favorites", "#professors": "professors", "#help": "help" };
+  var VIEW = { search: "courses", lectures: "courses", professors: "professors", settings: "settings", help: "help" }; // بقية صفحات workspace من أدوات الدراسة
+  var PAGE = { "dafter.html": "dafter", "chat.html": "chat", "dm.html": "dm", "exams.html": "tools", "grades.html": "tools" };
 
   /* ---------- أدوات صغيرة ---------- */
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function page() { var p = location.pathname.split("/").pop() || "index"; return p.replace(/\.html$/, "") + ".html"; } // Cloudflare يختصر ‎.html من الرابط
   function semName(s) { return MS.lang === "en" && s.nameEn ? s.nameEn : s.name; }
   function mySem() { var v = MS.load ? MS.load(KEY_SEM, null) : null; return typeof v === "number" ? v : null; }
-  function lastCourse() { try { return MS.getLast ? MS.course(MS.getLast()) : null; } catch (e) { return null; } }
   function pageSemester() {
     var p = page(), q = new URLSearchParams(location.search);
     if (p === "semester.html") return parseInt(q.get("id"), 10) || null;
@@ -68,7 +50,7 @@
   }
 
   /* ---------- الرسم ---------- */
-  var side, scroll, tip, pill, links = {}, toggles = [], activeId = null, spyId = null;
+  var side, scroll, tip, pill, links = {}, toggles = [], activeId = null;
 
   function linkNode(it, href) {
     var a = el("a", "nav-link");
@@ -94,16 +76,14 @@
   function itemNode(it) {
     if (it.soon) return soonNode(it);
     var li = el("li", "nav-item");
-    if (it.dynamic === "resume") {
-      var c = lastCourse();
-      if (!c) return null;
-      li.appendChild(linkNode(it, "course.html?id=" + encodeURIComponent(c.id)));
-      return li;
-    }
+    if (it.dock) li.classList.add("in-dock");
     if (!it.children) { li.appendChild(linkNode(it, it.href)); return li; }
 
     // مجموعة قابلة للتوسيع: رابط مباشر إلى صفحة الكورسات + زر توسيع مستقل
     var sems = typeof SEMESTERS !== "undefined" ? SEMESTERS : [];
+    if (sems.length === 1) { // الطالب اختار كورسه: رابط واحد إلى مواده بلا قائمة فرعية
+      li.appendChild(linkNode(it, "semester.html?id=" + sems[0].id)); links["sem-" + sems[0].id] = links[it.id]; return li;
+    }
     li.classList.add("nav-group-item");
     var row = el("div", "nav-row");
     row.appendChild(linkNode(it, it.href));
@@ -197,7 +177,7 @@
 
     var fl = listNode(FOOT);
     if (fl) {
-      var foot = el("div", "sb-foot");
+      var foot = el("div", "sb-foot"); foot.id = "sbFoot"; // js/auth.js يضيف هنا «تسجيل الخروج»
       var fnav = el("nav", "nav"); fnav.setAttribute("aria-label", T("المساعدة"));
       fnav.appendChild(fl);
       foot.appendChild(fnav);
@@ -210,15 +190,10 @@
   function resolveActive() {
     var p = page();
     if (p === "workspace.html") {
-      return {tools:"tools",search:"courses",lectures:"latest",favorites:"favorites",professors:"professors",planner:"plan",questions:"qbank",results:"results",settings:"settings",help:"help"}[new URLSearchParams(location.search).get("view")] || "courses";
+      var v = new URLSearchParams(location.search).get("view"); return v ? VIEW[v] || "tools" : "courses";
     }
-    if (p === "grades.html") return "grades";
-    if (p === "profile.html") return "profile";
-    if (p === "index.html") {
-      if (location.hash === "#favorites") return "favorites";
-      if (spyId && (location.hash === "" || location.hash === "#home" || SPY[location.hash.slice(1)])) return spyId;
-      return HASH[location.hash] || "home";
-    }
+    if (PAGE[p]) return PAGE[p];
+    if (p === "index.html") return location.hash === "#favorites" ? "tools" : "home";
     var s = pageSemester();
     return s ? "sem-" + s : null;
   }
@@ -226,7 +201,7 @@
     var id = resolveActive();
     Object.keys(links).forEach(function (k) {
       var a = links[k];
-      if (k === id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      if (links[id] === a) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
     activeId = id;
     movePill();
@@ -242,9 +217,9 @@
   function movePill() {
     if (!pill) return;
     var a = activeId && links[activeId], nav = pill.parentNode;
-    if (!a || !a.offsetParent || a.getBoundingClientRect().height < 4) { pill.classList.remove("on"); nav.classList.remove("has-pill"); return; }
-    var r = a.getBoundingClientRect(), n = nav.getBoundingClientRect();
-    pill.style.setProperty("--y", (r.top - n.top) + "px"); pill.style.setProperty("--h", r.height + "px");
+    if (!a || !a.offsetParent || a.offsetHeight < 4) { pill.classList.remove("on"); nav.classList.remove("has-pill"); return; }
+    var y = 0, n = a; while (n && n !== nav) { y += n.offsetTop; n = n.offsetParent; } // offsetTop لا يتأثر بحركة دخول الصفوف
+    pill.style.setProperty("--y", (y + 4) + "px"); pill.style.setProperty("--h", (a.offsetHeight - 8) + "px");
     nav.classList.add("has-pill"); pill.classList.add("on");
   }
   window.addEventListener("resize", movePill);
@@ -317,22 +292,6 @@
     var hidden = !isDesktop() && !isOpen;       // الدرج المغلق لا يُصل إليه بلوحة المفاتيح
     if ("inert" in side) side.inert = hidden;
     if (hidden) side.setAttribute("aria-hidden", "true"); else side.removeAttribute("aria-hidden");
-  }
-
-  /* ---------- تمييز القسم الظاهر في الرئيسية ---------- */
-  function startSpy() {
-    if (page() !== "index.html") return;
-    var secs = Object.keys(SPY).map(function (k) { return document.getElementById(k); }).filter(Boolean);
-    secs.sort(function (a, b) { return a.getBoundingClientRect().top - b.getBoundingClientRect().top; });
-    var ticking = false;
-    function measure() {
-      ticking = false;
-      var line = window.innerHeight * 0.35, id = null;
-      secs.forEach(function (s) { if (!s.hidden && s.getBoundingClientRect().height && s.getBoundingClientRect().top <= line) id = SPY[s.id]; });
-      if (id && id !== spyId) { spyId = id; if (location.hash !== "#favorites") paint(); }
-    }
-    window.addEventListener("scroll", function () { if (!ticking) { ticking = true; requestAnimationFrame(measure); } }, { passive: true });
-    measure();
   }
 
   /* ---------- عدّاد الرسائل غير المقروءة ---------- على «الدردشة» و«الرسائل الخاصة» وأيقونة الدردشة في الشريط السفلي.
@@ -412,7 +371,6 @@
 
       window.addEventListener("hashchange", paint);
       paint();
-      startSpy();
 
       try { un = JSON.parse(sessionStorage.getItem(KEY_UN)) || un; } catch (e) { /* محجوب */ }
       setTimeout(function () { paintUnread(); MS.unread(); }, 0); // بعد أن يُرسم الشريط السفلي في app.js

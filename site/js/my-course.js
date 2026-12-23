@@ -151,14 +151,14 @@
     var b = pushRow.querySelector(".push-btn"), note = pushRow.querySelector(".push-note");
     pushRow.setAttribute("data-state", state);
     var L = {
-      off: ["تفعيل الإشعارات", "يصلك إشعار عند تبليغ جديد أو محاضرة جديدة في كورسك."],
-      on: ["إيقاف الإشعارات", "الإشعارات مفعّلة على هذا الجهاز."],
-      ios: ["تفعيل الإشعارات", "على iPhone وiPad: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتح Medixa من أيقونتها، ثم فعّل الإشعارات من هنا."],
+      off: ["الإشعارات", ""],
+      on: ["الإشعارات", ""],
+      ios: ["الإشعارات", "على iPhone وiPad: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية»، وافتح Medixa من أيقونتها، ثم فعّل الإشعارات من هنا."],
       denied: ["الإشعارات محظورة", "سمحت سابقاً بالرفض. فعّلها من إعدادات المتصفح لهذا الموقع."],
       busy: ["جارٍ التفعيل…", ""],
-      error: ["تفعيل الإشعارات", "تعذّر التفعيل. حاول مرة أخرى."]
+      error: ["الإشعارات", "تعذّر التفعيل. حاول مرة أخرى."]
     }[state] || ["", ""];
-    if (b) { b.textContent = T(L[0]); b.disabled = state === "denied" || state === "busy"; }
+    if (b) { b.textContent = T(L[0]); b.disabled = state === "denied" || state === "busy"; b.setAttribute("aria-checked", String(state === "on")); }
     var cfg = pushRow.querySelector(".push-prefs"); if (cfg) cfg.hidden = state !== "on";
     if (note) { note.textContent = T(L[1]); note.hidden = !L[1]; }
   }
@@ -222,12 +222,12 @@
     var box = document.querySelector(".sb-user");
     if (!box || pushRow) return;
     pushRow = el("div", "sb-push"); pushRow.hidden = true;
-    var b = el("button", "push-btn"); b.type = "button";
-    if (MS.icon) { var ic = MS.icon("bell", 18); ic.setAttribute("aria-hidden", "true"); pushRow.appendChild(ic); }
-    pushRow.appendChild(b);
-    var cfg = el("button", "push-prefs", "تخصيص"); cfg.type = "button"; cfg.hidden = true;
+    var b = el("button", "push-btn"); b.type = "button"; b.setAttribute("role", "switch"); // المفتاح مرسوم في style.css
+    if (MS.icon) { var ic = MS.icon("bell", 20); ic.setAttribute("aria-hidden", "true"); pushRow.appendChild(ic); }
+    var cfg = el("button", "push-prefs"); cfg.type = "button"; cfg.hidden = true; cfg.setAttribute("aria-label", T("تخصيص")); cfg.title = T("تخصيص");
+    if (MS.icon) cfg.appendChild(MS.icon("tools", 20));
     cfg.addEventListener("click", prefsDialog);
-    pushRow.appendChild(cfg);
+    pushRow.appendChild(b); pushRow.appendChild(cfg);
     var note = el("p", "push-note"); pushRow.appendChild(note);
     b.addEventListener("click", function () {
       var st = pushRow.getAttribute("data-state");

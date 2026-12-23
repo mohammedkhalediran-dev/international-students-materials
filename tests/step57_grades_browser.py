@@ -60,10 +60,10 @@ try:
         # --- طالب أ
         cs = ctx(b, theme='dark'); ps = cs.new_page(); serr = []; ps.on('pageerror', lambda e: serr.append(str(e)))
         ps.goto(BASE + 'index.html'); ps.evaluate(LOGIN, ['alpha@x.com', 'sub-a', 'Alpha'])
-        link = ps.locator('#sidebar a[href="grades.html"]')
-        chk(link.count() >= 1, 'sidebar has an enabled grades link')
+        link = ps.locator('#sidebar a[href="workspace.html?view=tools"]')
+        chk(link.count() >= 1, 'sidebar has the study tools link (grades live inside it)')
         ps.goto(BASE + 'grades.html'); ps.wait_for_selector('#grClaim', timeout=8000)
-        chk(ps.evaluate("[...document.querySelectorAll('#sidebar a[href=\"grades.html\"]')].some(a => a.getAttribute('aria-current') === 'page' || a.classList.contains('is-active') || a.classList.contains('active'))"), 'sidebar marks grades as current page')
+        chk(ps.evaluate("[...document.querySelectorAll('#sidebar a[href=\"workspace.html?view=tools\"]')].some(a => a.getAttribute('aria-current') === 'page' || a.classList.contains('is-active') || a.classList.contains('active'))"), 'sidebar marks study tools as current on grades')
         # Step 61: «درجاتي» تطلب الملف الشخصي أولاً (الاسم كما في الجامعة + الجواز)
         ps.fill('#grFullName', 'Alpha'); ps.fill('#grPassport', 'X1234567'); ps.click('#grClaimBtn'); ps.wait_for_selector('#grClaimMsg:not([hidden])')
         chk('اسمك الكامل' in ps.inner_text('#grClaimMsg'), 'one-word name refused before sending')
@@ -114,8 +114,9 @@ try:
         # --- Step 61: صفحة الملف الشخصي
         cd = ctx(b, 390, 844); pd = cd.new_page(); derr = []; pd.on('pageerror', lambda e: derr.append(str(e)))
         pd.goto(BASE + 'index.html'); pd.evaluate(LOGIN, ['delta@x.com', 'sub-d', 'Delta G'])
-        chk(pd.locator('#sidebar a[href="profile.html"]').count() >= 1, 'sidebar has an enabled profile link')
         pd.goto(BASE + 'profile.html'); pd.wait_for_selector('#pfRoot:not([hidden]) .pf-nav', timeout=8000)
+        pd.wait_for_selector('.sb-profile', state='attached')
+        chk(pd.locator('#sidebar a[href="profile.html"]').count() >= 1, 'sidebar has an enabled profile link')
         acc = pd.inner_text('#pfRoot'); locked = pd.locator('.pf-nav a[data-v="grades"]').count() == 0
         pd.click('.pf-edit'); pd.wait_for_selector('#grPassport', timeout=8000); acc += pd.inner_text('#pfRoot')
         chk('delta@x.com' in acc and 'Delta G' in acc and 'الكورس الثالث' in acc, 'profile shows Google name, email and semester automatically: ' + acc)
