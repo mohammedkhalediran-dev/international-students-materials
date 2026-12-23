@@ -656,6 +656,15 @@
     say.innerHTML = svg(SPEAK) + '<span>استماع</span>'; cp.innerHTML = svg(ICON.copy) + '<span>نسخ</span>'; say.classList.add('st-tx-tool'); cp.classList.add('st-tx-tool');
     return [cp, say];
   }
+  /* the medical terms of the selected text with their dictionary Arabic; a tap copies one */
+  function showTerms(P, list) {
+    const box = P.terms; box.replaceChildren(); box.hidden = !(list && list.length); if (box.hidden) return;
+    box.append(el('h3', 'st-tx-th', 'المصطلحات الطبية'));
+    for (const [en, ar] of list) {
+      const b = el('button', 'st-tx-term'), e = el('span', 'st-tx-en', en), a = el('span', 'st-tx-ar', ar); b.type = 'button'; e.dir = 'ltr'; e.lang = 'en'; b.append(a, e);
+      b.onmousedown = x => x.preventDefault(); b.onclick = () => copyText(en + ' — ' + ar, 'نُسخ المصطلح.'); box.append(b);
+    }
+  }
   /* phones: the sheet is dragged down by its header to close */
   function swipeClose(P, head) {
     let y0 = null; const d = P.el;
@@ -729,6 +738,7 @@
     slots(TX, d);
     TX.bar = el('div', 'st-tx-bar'); TX.bar.hidden = true; TX.bar.setAttribute('role', 'progressbar'); TX.bar.setAttribute('aria-label', 'تنزيل المترجم'); TX.bar.append(el('i'));
     TX.msg.after(TX.bar);
+    TX.terms = el('div', 'st-tx-terms'); TX.terms.hidden = true; TX.out.after(TX.terms);
     TX.note = el('p', 'st-ta-note', ''); TX.gnote = el('p', 'st-ta-note', 'زر Google يفتح موقع Google في تبويب جديد ويرسل إليه النص المحدد.'); TX.gnote.hidden = true;
     d.append(TX.note, TX.gnote); swipeClose(TX, head);
     openPanel(TX, from, a); runTranslate(false);
@@ -742,7 +752,7 @@
       P.gnote.hidden = !(s.acts || []).some(b => b.id === 'st-tx-google');
       P.el.classList.toggle('is-done', !!s.out); P.el.classList.toggle('is-wait', !!s.busy && s.pct == null);
       P.bar.hidden = s.pct == null; if (s.pct != null) { P.bar.firstChild.style.width = s.pct + '%'; P.bar.setAttribute('aria-valuenow', s.pct); }
-      P.out.lang = s.out ? (s.to || P.to) : ''; render(P, s);
+      P.out.lang = s.out ? (s.to || P.to) : ''; showTerms(P, s.terms); render(P, s);
     };
     /* on the device first: English into Arabic or Persian needs no internet and sends nothing */
     const MT = window.MedixaMT, local = !P.online && P.to !== 'en' && langOf(text) !== 'ar' && MT && MT.supported;
@@ -757,9 +767,12 @@
           if (tok !== P.tok) return;
         }
         show_({ busy: true, msg: 'جارٍ الترجمة على جهازك…' });
+        const med = P.to === 'ar' ? await MT.lookup(text).catch(() => null) : null; if (tok !== P.tok) return;
+        /* a selected term is answered by the dictionary itself, not by the engine */
+        if (med && med.exact) return show_({ msg: 'من المعجم الطبي الموحد (منظمة الصحة العالمية).', out: med.exact, acts: [...tools(med.exact, P.to), net()] });
         const out = await MT.translate(text, P.to); if (tok !== P.tok) return;
         if (!out) throw new Error('empty');
-        return show_({ msg: 'ترجمة آلية على جهازك؛ راجع المصطلح الطبي مع النص الإنجليزي.', out, acts: [...tools(out, P.to), net()] });
+        return show_({ msg: med && med.list.length ? 'ترجمة آلية على جهازك؛ المصطلحات من المعجم الطبي الموحد.' : 'ترجمة آلية على جهازك؛ راجع المصطلح الطبي مع النص الإنجليزي.', terms: med && med.list, out, acts: [...tools(out, P.to), net()] });
       } catch (e) {
         if (tok !== P.tok) return;
         return show_({ msg: 'تعذّر المترجم على الجهاز الآن.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true), net(), google()] });
