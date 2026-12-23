@@ -51,5 +51,7 @@ export async function handleTools(req, env, opts = {}) {
   const available = status === "public";
   const sa = { configured: !!url, available, status };
   if (url && (available || admin)) sa.url = url;
-  return json({ ok: true, speedAnatomy: sa });
+  // تحويل ملفات Office عبر Google Drive (js/convert.js): مطفأ حتى يضبط صاحب الموقع DRIVE_CONVERT=1 ويفعّل Drive API
+  const driveConvert = String(env.DRIVE_CONVERT || "") === "1" ? String(env.GOOGLE_CLIENT_ID || "") : "";
+  return json({ ok: true, speedAnatomy: sa, driveConvert });
 }

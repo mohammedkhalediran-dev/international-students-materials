@@ -531,9 +531,12 @@
     return m;
   }
   function addMenu() {
-    var m = [{ icon: "quill", label: "دفتر جديد", run: newNb }];
-    if (me) m.push({ icon: "file", label: "رفع PDF", run: pickPdf }); else if (me === null) m.push({ icon: "user", label: "سجّل الدخول لرفع ملفاتك", href: loginHref() });
-    return m.concat("-", { note: "لك وحدك، ولا تظهر لأي طالب آخر." });
+    var m = [{ icon: "quill", label: "دفتر جديد", run: newNb }], cid = st.c ? st.c.id : "";
+    if (me) m.push({ icon: "file", label: L("رفع PDF لي", "Upload my PDF", "بارگذاری PDF من"), run: pickPdf }); else if (me === null) m.push({ icon: "user", label: "سجّل الدخول لرفع ملفاتك", href: loginHref() });
+    m.push("-", { note: "لك وحدك، ولا تظهر لأي طالب آخر." });
+    // لمن له صلاحية رفع فقط (والممثل لمواد كورسه)؛ منفصل عن ملفاته الخاصة
+    if (me && window.MSPublish && MSPublish.can(cid)) m.push("-", { head: L("للطلاب", "For students", "برای دانشجویان") }, { icon: "book", label: L("نشر محاضرة للطلاب", "Publish a lecture", "انتشار جلسه"), run: function () { MSPublish.open(cid); } });
+    return m;
   }
   [["dfMore", viewMenu], ["dfAdd", addMenu]].forEach(function (b) { $(b[0]).addEventListener("click", function (e) { e.stopPropagation(); if (from === this) return closeMenu(true); openMenu(this, b[1]()); }); });
   $("dfMore").appendChild(MS.icon("more", 22)); $("dfMore").setAttribute("aria-label", L("بحث وتصفية وترتيب", "Search, filter and sort", "جستجو، فیلتر و ترتیب"));
