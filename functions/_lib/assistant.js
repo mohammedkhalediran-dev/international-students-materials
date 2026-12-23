@@ -25,7 +25,7 @@ const fail = (error, status, message) => json({ ok: false, error, message }, sta
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 
 export const dayKeyOf = (now) => new Date(now + 3 * 3600 * 1000).toISOString().slice(0, 10); // يوم بغداد
-const MODES = ["ask", "quiz", "cards", "anatomy", "sheet"];
+const MODES = ["ask", "quiz", "cards", "anatomy", "sheet", "session"];
 const PAGES_CHARS = 14000;
 
 /* ---------- ما يصل إلى النموذج: صغير وواضح ----------
@@ -107,6 +107,32 @@ export function kmodeRule(kmode, explain, { sources = true } = {}) {
     "- Never mix the two: a fact from your own knowledge never goes in the first section.",
     "- For greetings, thanks or questions about the site, skip the sections and just answer."
   ].join("\n");
+}
+/* جلسة مذاكرة يقودها المساعد (23 ديسمبر، بطلب محمد «كلاهما»): الواجهة تقسم ملف المحاضرة أجزاء، وكل جزء طلب واحد
+   يرجع شرحه وسؤالين عنه. الطالب يجيب، وأخطاؤه تُحفظ في «راجع أخطائي»، وفي آخر الجلسة تُعاد عليه أسئلة الأجزاء التي أخطأ فيها (بلا طلب جديد). */
+export function sessionPrompt({ explain, part, of, course, lecture, missed = [] }) {
+  return [
+    "You are the Medixa study tutor leading a study session through one lecture, one part at a time. This is part " + part + " of " + of + ".",
+    "Teach this part from the lecture text below, then test the student on it. Return JSON only, nothing else, in this shape:",
+    '{"title":"short title of this part","explain":"the explanation","items":[{"q":"question","options":["A","B","C","D"],"correct":0,"page":3,"why":"short reason"}]}',
+    "- explain: cover every important point of this part in order, at medical exam level: short headings and bullet points, key terms in bold, the page after each point like (ص 3), and one memory trick for the hardest fact. Use only the pages given; don't invent pages. Plain text inside the string (newlines as \\n), no LaTeX.",
+    "- items: exactly 2 multiple-choice questions on the most important points of this part, exactly four options, correct is 0 to 3, page is the page holding the answer; vary the position of the right answer.",
+    missed.length ? "- The student got these questions wrong earlier in this session; where this part touches the same idea, make that point extra clear: " + missed.map((m) => "«" + clip(m, 160) + "»").join(" ") : "",
+    explain === "ar"
+      ? "- Language: write explain in Arabic, keeping each medical term in English as written in the lecture; put each English term on its own line in bold with the Arabic explanation on the next line, and never start an Arabic line with an English word. Write the questions in English (the exam language) and «why» in Arabic."
+      : "- Language: write explain, the questions and «why» in English (the exam language).",
+    course ? "Course: " + course : "",
+    lecture ? "Lecture: " + lecture : ""
+  ].filter(Boolean).join("\n");
+}
+export function parseSession(text) {
+  const items = parseItems(text, "quiz");
+  let s = String(text || "").replace(/```(?:json)?/gi, ""), o = null;
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a !== -1 && b > a) { try { o = JSON.parse(s.slice(a, b + 1)); } catch { o = null; } }
+  const explain = o && typeof o.explain === "string" ? clip(o.explain, 8000).trim() : "";
+  const title = o && typeof o.title === "string" ? clip(o.title, 120).trim() : "";
+  return { title, explain, items: items.slice(0, 3) };
 }
 // استدلال طبي: حالة سريرية أو سؤال اختيار من متعدد
 export const REASONING_V14 = [
@@ -1120,9 +1146,12 @@ export async function handleAssistant(req, env, opts = {}) {
   if (!question && mode === "quiz") question = "اصنع 5 أسئلة اختيار من متعدد.";
   if (!question && mode === "cards") question = "اصنع 8 بطاقات مراجعة.";
   if (!question && mode === "sheet") question = "اكتب ورقة مذاكرة لهذه المحاضرة.";
+  if (!question && mode === "session") question = "اشرح هذا الجزء ثم اختبرني عليه.";
+  // جلسة المذاكرة: للمشرف ومن في ASSISTANT_V14_USERS أولاً، قبل أن تصل الطلاب
+  if (mode === "session" && !isV14(env, user)) return fail("not_allowed", 403, "جلسة المذاكرة غير متاحة لحسابك بعد.");
   if (!question && mode === "anatomy" && structure) question = "اشرح لي هذه البنية.";
   if (!question) return fail("bad_request", 400, "اكتب سؤالك.");
-  if ((mode === "quiz" || mode === "cards" || mode === "sheet") && !pages.length && !clip(b.context, 50).trim()) return fail("no_lecture", 400, "اختر محاضرة أولاً ليصنع المساعد الأسئلة من ملفها.");
+  if ((mode === "quiz" || mode === "cards" || mode === "sheet" || mode === "session") && !pages.length && !clip(b.context, 50).trim()) return fail("no_lecture", 400, "اختر محاضرة أولاً ليصنع المساعد الأسئلة من ملفها.");
   if (!providerChain(env).length) return fail("ai_not_configured", 503, "المساعد الذكي غير مفعّل بعد على الخادم.");
 
   const globalCap = Number(env.GLOBAL_DAILY_UNITS) > 0 ? Number(env.GLOBAL_DAILY_UNITS) : 0;
@@ -1144,7 +1173,7 @@ export async function handleAssistant(req, env, opts = {}) {
   const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
-  const json_ = mode === "quiz" || mode === "cards";
+  const json_ = mode === "quiz" || mode === "cards" || mode === "session";
   const fetchImpl = opts.fetch || fetch;
   // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
   let remembered = mode === "ask" && b.conversation ? await convHistory(env, user, b.conversation) : null;
@@ -1187,6 +1216,11 @@ export async function handleAssistant(req, env, opts = {}) {
 
   // يبني الرسائل: سياق المنصة والبحث في المحاضرات يجريان معاً
   const prepare = async () => {
+    if (mode === "session") {
+      const of = Math.max(1, Math.min(40, Number(b.part && b.part.of) || 1)), part = Math.max(1, Math.min(of, Number(b.part && b.part.n) || 1));
+      const missed = (Array.isArray(b.missed) ? b.missed : []).slice(0, 4).map((x) => clip(x, 200)).filter(Boolean);
+      return { messages: [{ role: "system", content: sessionPrompt({ explain, part, of, course, lecture, missed }) + "\n\nLecture text:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n") }, { role: "user", content: question }], cards: [] };
+    }
     if (mode === "sheet") { // ورقة مذاكرة لملف المحاضرة المختار: المصطلح، النطق، الشرح، حيلة الحفظ، الصفحة
       const src = pages.length ? pages.map((x) => "[p." + x.p + "] " + x.t).join("\n") : context;
       return { messages: [{ role: "system", content: sheetPromptFor(replyLang) + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
@@ -1283,8 +1317,16 @@ export async function handleAssistant(req, env, opts = {}) {
   try {
     const { messages, cards, direct } = await prepare();
     if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: [], via: "none", ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
-    const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true }) : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : maxOut, fetchImpl);
+    // الجلسة تمر بحدود المزوّدين اليومية وعدّ الاستهلاك (metered) مثل السؤال العادي، فلا تتجاوز الحصة المجانية
+    const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true })
+      : mode === "session" ? await streamChain(env, messages, 3000, fetchImpl, () => {}, () => {}, { v12: true, v14: true })
+      : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : maxOut, fetchImpl);
     const quota = await quotaNow();
+    if (mode === "session") {
+      const ss = parseSession(r.text);
+      if (!ss.explain || !ss.items.length) throw new Error("bad_json");
+      return json({ ok: true, mode, title: ss.title, explain: ss.explain, items: ss.items, via: r.via, quota });
+    }
     if (json_) {
       const items = parseItems(r.text, mode);
       if (!items.length) throw new Error("bad_json");
@@ -1295,6 +1337,7 @@ export async function handleAssistant(req, env, opts = {}) {
   } catch (e) {
     console.error("assistant", String(e && e.message).slice(0, 200));
     await refund();
+    if (mode === "session" && quotaGone(e && e.attempts)) return fail("ai_quota", 429, "انتهت الحصة المجانية للمساعد لهذا اليوم، ويعود حين تتجدد بعد ساعات.");
     return fail("ai_failed", 502, "تعذّر الحصول على جواب الآن. حاول بعد قليل.");
   }
 }
