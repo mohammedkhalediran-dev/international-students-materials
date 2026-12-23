@@ -96,7 +96,7 @@
     if (!a.length || (up && !up.err)) return;
     (function one() {
       if (k >= a.length) { up = null; paint(); return; }
-      sendFile(a[k++], course).then(function (file) { mine.files.unshift(file); saveMine(); if (course && st.c && st.c.id === course) setTab("own"); one(); }, function (e) { up = { name: up.name, course: course, err: UPERR[e] || "تعذّر رفع الملف. تحقق من الاتصال وحاول مرة أخرى." }; paint(); });
+      sendFile(a[k++], course).then(function (file) { mine.files.unshift(file); saveMine(); if (!course && !st.c) setTab("file"); else if (course && st.c && st.c.id === course) setTab("own"); one(); }, function (e) { up = { name: up.name, course: course, err: UPERR[e] || "تعذّر رفع الملف. تحقق من الاتصال وحاول مرة أخرى." }; paint(); });
     })();
   }
   addEventListener("beforeunload", function (e) { if (up && !up.err) e.preventDefault(); });
@@ -169,9 +169,6 @@
     o.info.forEach(function (t) { if (t) info.appendChild(el("span", "", t)); });
     ft.appendChild(info); ft.appendChild(dots(o)); a.appendChild(ft); return a;
   }
-  function addTile(icon, label, fn) {   // في رئيسية دفتري فقط: مربع بحجم الغلاف في آخر الصف
-    var b = el("button", "daf-new"); b.type = "button"; b.appendChild(MS.icon(icon, 24)); b.appendChild(el("span", "", label)); b.addEventListener("click", fn); return b;
-  }
   function inHere(x) { return !st.c || x.course === st.c.id; }
   function fileItems() {
     return me === null ? [] : mine.files.filter(inHere).map(function (f) {
@@ -187,7 +184,7 @@
   function nameOf(c) { return LANG === "en" ? c.name : LANG === "fa" ? (c.nameFa || c.nameAr || c.name) : (c.nameAr || c.name); }
   function pref(k, d) { try { return localStorage.getItem("dafter." + k) || d; } catch (e) { return d; } }
   function setPref(k, v) { try { localStorage.setItem("dafter." + k, v); } catch (e) { /* تفضيل جهاز فقط */ } }
-  function nbLabel(n) { return n === 1 ? "دفتر واحد" : n === 2 ? "دفتران" : n + (n <= 10 ? " دفاتر" : " دفتراً"); }
+
   function qLabel(n) { return n === 1 ? "ملف أسئلة واحد" : n === 2 ? "ملفا أسئلة" : n + (n <= 10 ? " ملفات أسئلة" : " ملف أسئلة"); }
 
   /* ---------- معاينة الصفحة الأولى: تُرسم مرة واحدة على الجهاز وتُحفظ (IndexedDB) ---------- */
@@ -289,7 +286,6 @@
     return { watch: watch, reset: reset };
   })();
 
-
   /* ---------- أجزاء البطاقة ---------- */
   function title(text, skip) {
     var h = el("h3", "daf-name", text.replace(/([a-z]{3})([A-Z][a-z]{2})/g, "$1\u200b$2"));   // FemaleReproductive ينكسر بين الكلمتين
@@ -307,17 +303,18 @@
     if (o.external) { a.target = "_blank"; a.rel = "noopener"; }
     return a;
   }
-  /* بطاقة المادة: صورة ← عنوان ← سطر ثانوي ← تذييل (معلومة + خيارات) */
-  function card(o) {
-    var a = el("article", "daf-card card" + (o.cls || "")), md = el("div", "daf-media"), bd = el("div", "daf-main"), ft = el("div", "daf-foot");
-    md.appendChild(o.media); a.appendChild(hit(o)); a.appendChild(md);
-    bd.appendChild(title(o.title, true));
+  /* سطر المادة في رئيسية دفتري: من عائلة بطاقة المحاضرة، صورة ← اسم ← عدد المحاضرات وما قُرئ، والنجمة مكان دائرة «مقروءة» */
+  function subjRow(o) {
+    var a = el("article", "daf-lec daf-subj" + (o.empty ? " is-empty" : "")), top = el("div", "daf-lec-top"), md = el("div", "daf-art"), bd = el("div", "daf-lec-main"), m = el("p", "daf-meta");
+    top.appendChild(hit(o)); md.setAttribute("aria-hidden", "true"); md.appendChild(MS.icon(o.icon || "book", 28));
+    if (o.image) { var im = new Image(); im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = o.image; md.appendChild(im); }
+    top.appendChild(md); bd.appendChild(title(o.title, true));
     if (o.second) { var s = el("p", "daf-second", o.second); s.setAttribute("data-i18n-skip", ""); if (!/[\u0600-\u06FF]/.test(o.second)) s.lang = "en"; bd.appendChild(s); }
-    a.appendChild(bd);
-    var info = el("div", "daf-info"); (o.info || []).forEach(function (t) { if (t) info.appendChild(typeof t === "string" ? el("span", "", t) : t); });
-    ft.appendChild(info); ft.appendChild(dots(o)); a.appendChild(ft);
-    if (o.mark) md.appendChild(o.mark);
-    return a;
+    o.info.forEach(function (t, i) { if (t) m.appendChild(el(i ? "span" : "strong", "", t)); }); if (m.childNodes.length) bd.appendChild(m);
+    top.appendChild(bd);
+    var b = el("button", "daf-star"); b.type = "button"; b.dataset.id = o.id; b.setAttribute("aria-pressed", String(o.fav)); b.setAttribute("aria-label", o.title + "، " + (o.fav ? L("إزالة من المفضلة", "Remove from favorites", "حذف از علاقه‌مندی‌ها") : L("إضافة إلى المفضلة", "Add to favorites", "افزودن به علاقه‌مندی‌ها"))); b.appendChild(MS.icon("star", 20));
+    b.addEventListener("click", function () { MS.favs.toggle(o.id); paint(); var again = document.querySelector('.daf-star[data-id="' + o.id + '"]'); if (again) again.focus({ preventScroll: true }); });
+    top.appendChild(b); a.appendChild(top); return a;
   }
   /* نوع الملف من اسمه الذي كتبه الرافع: زينة تساعد العين فقط، والاسم مكتوب دائماً */
   var GLYPH = { slides: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5"/><path d="M12 16v4M8.5 20h7"/>', text: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 12.5h6M10 16h6"/>' };
@@ -354,7 +351,6 @@
     if (o.preview && o.files.length < 2) Thumbs.watch(md, o.preview);
     return a;
   }
-  function mark(cls, icon) { var s = el("span", "daf-mark " + cls); s.setAttribute("aria-hidden", "true"); s.appendChild(MS.icon(icon, 16)); return s; }   // علامة في زاوية الصورة
   function paper(text) {
     var p = el("div", "daf-ph"); p.setAttribute("aria-hidden", "true"); var b = el("b", "", text); b.dir = "auto"; b.setAttribute("data-i18n-skip", ""); p.appendChild(b);
     for (var i = 0; i < 4; i++) p.appendChild(el("i")); return p;
@@ -398,7 +394,7 @@
 
   /* ---------- العناصر ---------- */
   var st = { c: null, filter: "all", q: "", tab: "", find: false }, MANY = 12;   // فوق هذا العدد يظهر البحث وحده، ودونه في القائمة
-  function setTab(t) { st.tab = t; try { sessionStorage.setItem("dafter.tab", st.c.id + ":" + t); } catch (e) { /* للعودة من القارئ إلى القسم نفسه */ } }
+  function setTab(t) { st.tab = t; try { sessionStorage.setItem("dafter.tab", (st.c ? st.c.id : "") + ":" + t); } catch (e) { /* للعودة من القارئ إلى القسم نفسه */ } }
   function nbItems() {
     return notebooks().filter(inHere).map(function (n) {
       var t = n.title = String(n.title || "دفتر"), href = readerHref("notebook:" + n.id), hue = 0;
@@ -413,20 +409,11 @@
   function subjectItems() {
     var own = {}; notebooks().concat(me === null ? [] : mine.files).forEach(function (x) { if (x.course) own[x.course] = (own[x.course] || 0) + 1; });
     return LIST.map(function (c) {
-      var n = c.lectures.length, x = (c.extras || []).length, done = MS.progress.done(c), nm = nameOf(c), fav = MS.favs.has(c.id);
-      var t = c.lectures.reduce(function (m, l) { var a = lastAdded(l); return a > m ? a : m; }, "");
-      return { group: "subj", tags: fav ? ["subj", "fav"] : ["subj"], t: t ? new Date(t).getTime() || 0 : 0, name: nm + " " + (c.nameAr || "") + " " + c.name, sort: nm, build: function () {
-        var media = el("div", "daf-cover"), href = "#s=" + encodeURIComponent(c.id), count = n ? MS.lecturesLabel(n) : x ? qLabel(x) : "لا محاضرات بعد";
-        media.appendChild(MS.icon(c.icon || "book", 40));
-        if (c.image) { var im = new Image(); im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = c.image; media.appendChild(im); }
-        var a = card({ mark: fav ? mark("is-fav", "star") : null, cls: " daf-folder" + (n || x || own[c.id] ? "" : " is-empty"), media: media, title: nm, second: LANG === "en" ? "" : c.name, name: nm, href: href, label: nm + "، " + I18N.t(count),
-          info: [el("strong", "", count), done ? el("span", "", done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n) : "", own[c.id] ? el("span", "", "إضافاتك: " + own[c.id]) : ""],
-          menu: function () {
-            return [{ label: "فتح المادة", href: href }, { label: "صفحة المادة في الموقع", href: "course.html?id=" + encodeURIComponent(c.id) }, "-",
-              { label: fav ? "إزالة من المفضلة" : "إضافة إلى المفضلة", run: function () { MS.favs.toggle(c.id); paint(); } }];
-          } });
-        if (done) { var bar = el("div", "bar daf-bar"), i = el("i"); i.style.setProperty("--p", Math.round(done / n * 100) + "%"); bar.setAttribute("aria-hidden", "true"); bar.appendChild(i); a.appendChild(bar); }
-        return a;
+      var n = c.lectures.length, x = (c.extras || []).length, done = MS.progress.done(c), nm = nameOf(c), fav = MS.favs.has(c.id), empty = !(n || x || own[c.id]);
+      var t = c.lectures.reduce(function (m, l) { var a = lastAdded(l); return a > m ? a : m; }, ""), count = n ? MS.lecturesLabel(n) : x ? qLabel(x) : "";
+      return { group: "subj", tags: fav ? ["fav"] : [], empty: empty, t: t ? new Date(t).getTime() || 0 : 0, name: nm + " " + (c.nameAr || "") + " " + c.name, sort: nm, build: function () {
+        return subjRow({ id: c.id, icon: c.icon, image: c.image, fav: fav, empty: empty, title: nm, second: LANG === "en" ? "" : c.name, href: "#s=" + encodeURIComponent(c.id), label: nm + (count ? "، " + I18N.t(count) : ""),
+          info: [count, done ? (done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n) : "", own[c.id] ? L("إضافاتك", "Your additions", "افزوده‌های شما") + ": " + own[c.id] : ""] });
       } };
     });
   }
@@ -465,9 +452,25 @@
   function showEmpty(text, more) { var em = $("dfEmpty"); em.hidden = !!$("dfList").childNodes.length; em.textContent = ""; if (em.hidden) return; em.appendChild(el("strong", "", text)); if (more) em.appendChild(el("p", "", more)); }
   function paint() {
     closeMenu(); Thumbs.reset(); $("dfList").textContent = "";
-    var c = st.c; $("dfActs").hidden = !c; $("dfChips").hidden = $("dfSort").hidden = !!c;
+    var c = st.c; $("dfActs").hidden = false;
     if (c) paintSubject(c); else paintHome();
   }
+
+  /* البحث يظهر وحده حين تطول القائمة، ودون ذلك من ⋯ */
+  function tools(total) { st.total = total; $("dfTools").hidden = !(total > (st.c ? MANY : 20) || st.find || st.q.trim()); $("dfMore").hidden = !total; }
+  function tabs(groups, cur) {
+    var b = el("div", "daf-tabs"); b.setAttribute("role", "group"); b.setAttribute("aria-label", I18N.t("تصفية"));
+    groups.forEach(function (g) {
+      var t = el("button", ""); t.type = "button"; t.setAttribute("aria-pressed", String(g === cur)); t.appendChild(el("span", "", g.tab)); t.appendChild(el("small", "", String(g.items.length)));
+      t.addEventListener("click", function () { setTab(g.id); paint(); var on = document.querySelector('.daf-tabs [aria-pressed="true"]'); if (on) on.focus({ preventScroll: true }); }); b.appendChild(t);
+    });
+    return b;
+  }
+  function offButton(text) {   // تصفية مفعّلة: تظهر ويمكن إلغاؤها بضغطة
+    var x = el("button", "daf-off"); x.type = "button"; x.appendChild(el("span", "", text)); x.appendChild(MS.icon("close", 16)); x.setAttribute("aria-label", L("إلغاء التصفية", "Clear filter", "حذف فیلتر"));
+    x.addEventListener("click", function () { st.filter = "all"; paint(); }); return x;
+  }
+  function searchItem(label) { return { icon: "search", label: label, run: function () { st.find = true; $("dfTools").hidden = false; $("dfQ").focus(); } }; }
 
   /* صفحة المادة: قسم واحد في كل مرة، وأزرار الأقسام لا تظهر إلا إن كان في المادة أكثر من نوع */
   function paintSubject(c) {
@@ -477,26 +480,17 @@
     }).filter(function (g) { return g.items.length; });
     var total = groups.reduce(function (n, g) { return n + g.items.length; }, 0), cur = groups.filter(function (g) { return g.id === st.tab; })[0] || groups[0];
     st.cur = cur ? cur.id : ""; if (st.cur !== "lec") st.filter = "all";
-    $("dfTools").hidden = !(total > MANY || st.find || searching); $("dfMore").hidden = !total;
+    tools(total);
     if (up && up.course === c.id) { var u = upRow(); u.classList.add("daf-list-up"); list.appendChild(u); }
     if (searching) groups.forEach(function (g) { var part = matching(g.items); if (part.length) section(g, part, el("h2", "", g.head)); });
-    else if (cur) section(cur, cur.items, groups.length > 1 ? tabs() : el("h2", "", cur.id === "lec" ? MS.lecturesLabel(cur.items.length) : cur.head));
+    else if (cur) section(cur, cur.items, groups.length > 1 ? tabs(groups, cur) : el("h2", "", cur.id === "lec" ? MS.lecturesLabel(cur.items.length) : cur.head));
     showEmpty(searching ? "لا نتائج لهذا البحث." : "لا توجد محاضرات بعد.", searching ? "" : L("يمكنك إضافة دفتر أو ملف PDF خاص بك من زر «إضافة».", "You can add your own notebook or PDF from the Add button.", "می‌توانی دفتر یا PDF خودت را از دکمه «افزودن» اضافه کنی."));
 
-    function tabs() {
-      var b = el("div", "daf-tabs"); b.setAttribute("role", "group"); b.setAttribute("aria-label", I18N.t("تصفية"));
-      groups.forEach(function (g) {
-        var t = el("button", ""); t.type = "button"; t.setAttribute("aria-pressed", String(g === cur)); t.appendChild(el("span", "", g.tab)); t.appendChild(el("small", "", String(g.items.length)));
-        t.addEventListener("click", function () { setTab(g.id); paint(); var on = document.querySelector('.daf-tabs [aria-pressed="true"]'); if (on) on.focus({ preventScroll: true }); }); b.appendChild(t);
-      });
-      return b;
-    }
     function section(g, part, head) {
       var sec = el("section", "daf-part"), hd = el("div", "daf-lead"), n = g.items.length, done = g.id === "lec" ? MS.progress.done(c) : 0; hd.appendChild(head);
-      if (g.id === "lec" && !searching && st.filter !== "all") {   // تصفية مفعّلة: تظهر ويمكن إلغاؤها بضغطة
+      if (g.id === "lec" && !searching && st.filter !== "all") {
         part = part.filter(function (i) { return i.tags.indexOf(st.filter) !== -1; });
-        var x = el("button", "daf-off"); x.type = "button"; x.appendChild(el("span", "", st.filter === "read" ? "المقروءة" : "غير المقروءة")); x.appendChild(MS.icon("close", 16)); x.setAttribute("aria-label", L("إلغاء التصفية", "Clear filter", "حذف فیلتر"));
-        x.addEventListener("click", function () { st.filter = "all"; paint(); }); hd.appendChild(x);
+        hd.appendChild(offButton(st.filter === "read" ? "المقروءة" : "غير المقروءة"));
       } else if (done && !searching) {
         var pr = el("div", "daf-prog"), bar = el("div", "bar"), fill = el("i"); fill.style.setProperty("--p", Math.round(done / n * 100) + "%"); bar.setAttribute("aria-hidden", "true"); bar.appendChild(fill);
         pr.appendChild(el("span", "", done === n ? "قرأتها كلها" : "قرأت " + done + " من " + n)); pr.appendChild(bar); hd.appendChild(pr);
@@ -507,9 +501,18 @@
       list.appendChild(sec);
     }
   }
+  function homeMenu() {   // ⋯ في رئيسية دفتري: بحث، ثم كل المواد أو المفضلة، ثم الترتيب
+    var sort = pref("sortHome", "recent"), m = [], favs = LIST.filter(function (c) { return MS.favs.has(c.id); }).length;
+    if ($("dfTools").hidden) m.push(searchItem("ابحث في دفتري"), "-");
+    if (st.cur === "subj") { m.push({ head: L("المعروض", "Show", "نمایش") }); [["all", "الكل", LIST.length], ["fav", "المفضلة", favs]].forEach(function (f) { m.push({ label: f[1], count: f[2], on: st.filter === f[0], run: function () { st.filter = f[0]; paint(); } }); }); m.push("-"); }
+    m.push({ head: "الترتيب" });
+    [["recent", "الأحدث أولاً"], ["name", "حسب الاسم"]].forEach(function (x) { m.push({ label: x[1], on: sort === x[0], run: function () { setPref("sortHome", x[0]); paint(); } }); });
+    return m;
+  }
   function viewMenu() {   // ⋯ في رأس المادة: بحث، ثم المقروء وغير المقروء، ثم الترتيب
+    if (!st.c) return homeMenu();
     var c = st.c, n = c.lectures.length, done = MS.progress.done(c), sort = pref("sortSubj", "number"), m = [], onLec = st.cur === "lec";
-    if ($("dfTools").hidden) m.push({ icon: "search", label: L("بحث في المادة", "Search this subject", "جستجو در درس"), run: function () { st.find = true; $("dfTools").hidden = false; $("dfQ").focus(); } }, "-");
+    if ($("dfTools").hidden) m.push(searchItem(L("بحث في المادة", "Search this subject", "جستجو در درس")), "-");
     if (onLec) m.push({ head: L("المعروض", "Show", "نمایش") });
     if (onLec) [["all", "الكل", n], ["unread", "غير المقروءة", n - done], ["read", "المقروءة", done]].forEach(function (f) { m.push({ label: f[1], count: f[2], on: st.filter === f[0], run: function () { st.filter = f[0]; paint(); } }); });
     if (onLec) m.push("-");
@@ -526,53 +529,43 @@
   [["dfMore", viewMenu], ["dfAdd", addMenu]].forEach(function (b) { $(b[0]).addEventListener("click", function (e) { e.stopPropagation(); if (from === this) return closeMenu(true); openMenu(this, b[1]()); }); });
   $("dfMore").appendChild(MS.icon("more", 22)); $("dfMore").setAttribute("aria-label", L("بحث وتصفية وترتيب", "Search, filter and sort", "جستجو، فیلتر و ترتیب"));
   $("dfAdd").appendChild(MS.icon("plus", 18)); $("dfAdd").appendChild(el("span", "", L("إضافة", "Add", "افزودن")));
-  $("dfQ").addEventListener("blur", function () { if (st.c && st.find && !this.value) { st.find = false; setTimeout(function () { if (st.c && !st.q && !st.find) $("dfTools").hidden = true; }, 200); } });
+  $("dfQ").addEventListener("blur", function () { if (st.find && !this.value) { st.find = false; setTimeout(function () { tools(st.total); }, 200); } });
 
+  /* الرئيسية: المواد أولاً ووحدها ما دام الطالب لم يضف شيئاً. ملفاته ودفاتره تبويبان يظهران حين يكون فيهما شيء، والإضافة من زر الرأس */
   function paintHome() {
-    var items = nbItems().concat(fileItems(), subjectItems()), sorts = [["recent", "الأحدث أولاً"], ["name", "حسب الاسم"]], sort = pref("sortHome", "recent"), q = st.q.trim(); $("dfTools").hidden = false;
-    var sel = $("dfSort"); sel.textContent = ""; sorts.forEach(function (s) { var o = el("option", "", s[1]); o.value = s[0]; sel.appendChild(o); }); sel.value = sort; sel.onchange = function () { setPref("sortHome", sel.value); paint(); };
+    var list = $("dfList"), sort = pref("sortHome", "recent"), searching = !!st.q.trim();
+    var groups = [["subj", "المواد", subjectItems()], ["file", "ملفاتي", fileItems()], ["nb", "دفاتري", nbItems()]].map(function (g) { return { id: g[0], tab: g[1], items: g[2] }; }).filter(function (g) { return g.items.length; });
+    var cur = groups.filter(function (g) { return g.id === st.tab; })[0] || groups[0]; st.cur = cur ? cur.id : ""; if (st.cur !== "subj") st.filter = "all";
+    tools(groups.reduce(function (n, g) { return n + g.items.length; }, 0));
+    if (up && !up.course) { var u = upRow(); u.classList.add("daf-list-up"); list.appendChild(u); }
+    if (searching) groups.forEach(function (g) { var part = matching(g.items); if (part.length) section(g, part, el("h2", "", g.tab)); });
+    else if (cur) section(cur, cur.items, groups.length > 1 ? tabs(groups, cur) : el("h2", "", MS.subjectsLabel(cur.items.length)));
+    showEmpty(searching ? "لا نتائج لهذا البحث." : "لا توجد مواد بعد.");
 
-    // التصفية: بنفس أزرار صفحة الكورس، والعدد على كل زر
-    var box = $("dfChips"); box.textContent = "";
-    [["all", "الكل"], ["subj", "المواد"], ["file", "ملفاتي"], ["nb", "دفاتري"], ["fav", "المفضلة"]].forEach(function (g) {
-      var n = g[0] === "all" ? items.length : items.filter(function (i) { return i.tags.indexOf(g[0]) !== -1; }).length;
-      var b = el("button", "chip" + (st.filter === g[0] ? " is-on" : "")); b.type = "button"; b.setAttribute("aria-pressed", String(st.filter === g[0]));
-      b.appendChild(el("span", "", g[1])); b.appendChild(el("small", "", String(n))); b.addEventListener("click", function () { st.filter = g[0]; paint(); }); box.appendChild(b);
-    });
-
-    if (st.filter !== "all") items = items.filter(function (i) { return i.tags.indexOf(st.filter) !== -1; });
-    items = sortItems(matching(items), sort);
-
-    var list = $("dfList");
-    [["file", "ملفاتي الخاصة", MS.filesLabel], ["nb", "دفاتري", nbLabel], ["subj", "محاضرات الجامعة", MS.subjectsLabel]].forEach(function (s) {
-      var k = s[0], own = k !== "subj", part = items.filter(function (i) { return i.group === k; });
-      var edit = own && !q && (st.filter === "all" || st.filter === k), up1 = up && k === "file";
-      if (!part.length && !edit) return;
-      var sec = el("section", "daf-sec"), hd = el("div", "section-head"), h = el("h2", "", s[1]), g = grid(own ? "daf-nbs" + (k === "file" ? " daf-files" : "") : "daf-grid", part);
-      if (part.length) { h.appendChild(document.createTextNode(" ")); h.appendChild(el("small", "", s[2](part.length))); }
-      hd.appendChild(h); sec.appendChild(hd);
-      if (k === "file") sec.appendChild(privateNote());
-      if (up1) sec.appendChild(upRow());
-      if (edit && k === "nb") g.appendChild(addTile("plus", "دفتر جديد", newNb));
-      if (edit && k === "file" && me) g.appendChild(addTile("plus", "رفع PDF", pickPdf));
-      sec.appendChild(g); list.appendChild(sec);
-    });
-    showEmpty(q ? "لا نتائج لهذا البحث." : st.filter === "fav" ? "لا مواد في المفضلة. أضفها من زر الخيارات في البطاقة." : "لا توجد مواد بعد.");
+    function section(g, part, head) {
+      var sec = el("section", "daf-part"), hd = el("div", "daf-lead"), subj = g.id === "subj"; hd.appendChild(head); sec.appendChild(hd); list.appendChild(sec);
+      if (!subj) { if (!searching) sec.appendChild(privateNote()); sec.appendChild(grid("daf-nbs daf-files", sortItems(part, sort))); return; }
+      if (st.filter === "fav" && !searching) { part = part.filter(function (i) { return i.tags.indexOf("fav") !== -1; }); hd.appendChild(offButton("المفضلة")); }
+      if (!part.length) { sec.appendChild(el("p", "daf-hint", L("لا مواد في المفضلة بعد. اضغط النجمة بجانب أي مادة.", "No favorites yet. Tap the star next to any subject.", "هنوز درسی در علاقه‌مندی‌ها نیست. ستاره کنار هر درس را بزن."))); return; }
+      // ما فيه محاضرات أولاً، وما لم يُرفع له شيء بعده في سطور صغيرة
+      var full = part.filter(function (i) { return !i.empty; }), rest = part.filter(function (i) { return i.empty; });
+      if (full.length) sec.appendChild(grid("daf-lecs", sortItems(full, sort)));
+      if (rest.length) { if (full.length) sec.appendChild(el("h2", "daf-rest", L("لم تُرفع محاضراتها بعد", "No lectures uploaded yet", "هنوز جلسه‌ای بارگذاری نشده"))); sec.appendChild(grid("daf-lecs daf-lecs-sm", sortItems(rest, "name"))); }
+    }
   }
 
   function route(e) {
     var m = /^#s=(.+)$/.exec(location.hash || ""), c = null; try { c = m ? byId(decodeURIComponent(m[1])) : null; } catch (er) { /* رابط تالف: الرئيسية */ }
     if (c !== st.c) { st.filter = "all"; st.q = st.tab = ""; st.find = false; $("dfQ").value = ""; }
     st.c = c;
-    if (c && !st.tab) try { var tb = (sessionStorage.getItem("dafter.tab") || "").split(":"); if (tb[0] === c.id) st.tab = tb[1]; } catch (er) { /* القسم الأول */ }
+    if (!st.tab) try { var tb = (sessionStorage.getItem("dafter.tab") || "").split(":"); if (tb[0] === (c ? c.id : "")) st.tab = tb[1] || ""; } catch (er) { /* القسم الأول */ }
     var cr = $("dfCrumb"); cr.textContent = "";
     // في المادة رابط رجوع واحد: اسمها مكتوب تحته عنواناً فلا يُكرَّر في المسار
-    (c ? [["دفتري", "dafter.html#"]] : [["الرئيسية", "index.html"], ["دفتري", ""]]).forEach(function (x) {
-      var li = el("li"), n = el(x[1] ? "a" : "span", c ? "daf-back" : ""); if (c) n.appendChild(MS.icon("arrow", 20)); n.appendChild(el("span", "", x[0])); if (x[1]) n.href = x[1]; else n.setAttribute("aria-current", "page"); li.appendChild(n); cr.appendChild(li);
-    });
+    if (c) { var li = el("li"), bk = el("a", "daf-back"); bk.href = "dafter.html#"; bk.appendChild(MS.icon("arrow", 20)); bk.appendChild(el("span", "", "دفتري")); li.appendChild(bk); cr.appendChild(li); }
+    cr.parentNode.hidden = !c; document.querySelector(".daf-head").classList.toggle("is-home", !c);
     var art = $("dfArt"); art.textContent = ""; art.hidden = !c; if (c) { art.appendChild(MS.icon(c.icon || "book", 32)); if (c.image) { var im = new Image(); im.alt = ""; im.decoding = "async"; im.onerror = function () { im.remove(); }; im.src = c.image; art.appendChild(im); } }
     var t = $("dfTitle"); t.textContent = ""; var tt = el("span", "", c ? nameOf(c) : "دفتري"); if (c) tt.setAttribute("data-i18n-skip", ""); t.appendChild(tt);
-    var sub = $("dfSub"); sub.textContent = ""; if (!c) sub.textContent = "ملفاتك الخاصة ودفاترك ومحاضرات الجامعة"; else if (LANG !== "en" && c.name !== nameOf(c)) { var b = el("bdi", "", c.name); b.lang = "en"; sub.appendChild(b); }
+    var sub = $("dfSub"); sub.textContent = ""; if (c && LANG !== "en" && c.name !== nameOf(c)) { var b = el("bdi", "", c.name); b.lang = "en"; sub.appendChild(b); }
     $("dfQ").placeholder = I18N.t(c ? "ابحث في محاضرات المادة" : "ابحث في دفتري"); $("dfQ").setAttribute("aria-label", $("dfQ").placeholder);
     $("dfQ")["i18nplaceholder"] = $("dfQ")["i18naria-label"] = $("dfQ").placeholder;   // مُترجم هنا، فلا يترجمه i18n مرة ثانية
     document.title = (c ? nameOf(c) + " | " : "") + I18N.t("دفتري") + " | Medixa";
