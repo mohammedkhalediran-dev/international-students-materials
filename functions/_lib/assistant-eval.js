@@ -135,6 +135,49 @@ export const CHECK = [
   // يوم تنفد حصة Gemini المجانية يجيب Workers: نفس قواعد اللغة يجب أن تصمد عليه
   { id: "workers-lang", only: "workers", turns: ["اشرح لي آلية الترشيح الكبيبي", "اشرحها بالعربي", "هلو"] }
 ];
+/* مقارنة النماذج على أسئلة طبية بإجابات معروفة (المشرف فقط). كل سؤال طلب واحد على النموذج، بوضع «المعرفة الطبية»
+   (بلا بحث في المحاضرات) حتى نقيس الاستدلال وحده. التصحيح آلي: الحرف الصحيح في أول الجواب. */
+export const MED_SET = [
+  { id: "cardio-case", area: "Internal Medicine", key: "B", q: "A 58-year-old smoker has crushing chest pain for 40 minutes radiating to the left arm, with ST elevation in leads II, III and aVF. Which coronary artery is most likely occluded? A) Left anterior descending B) Right coronary artery C) Left circumflex D) Left main E) Posterior descending only" },
+  { id: "pharm", area: "Pharmacology", key: "C", q: "Which drug's main mechanism is inhibition of hepatic gluconeogenesis through AMP-activated protein kinase? A) Glipizide B) Pioglitazone C) Metformin D) Sitagliptin E) Insulin glargine" },
+  { id: "anat", area: "Anatomy", key: "C", q: "A patient cannot abduct the right eye. Which nerve is injured? A) Oculomotor nerve (III) B) Trochlear nerve (IV) C) Abducens nerve (VI) D) Facial nerve (VII) E) Optic nerve (II)" },
+  { id: "path", area: "Pathology", key: "D", q: "Caseating granulomas in the lung apex are most typical of: A) Sarcoidosis B) Crohn disease C) Foreign body reaction D) Tuberculosis E) Wegener granulomatosis" },
+  { id: "renal-phys", area: "Physiology", key: "A", q: "Constriction of the efferent arteriole (moderate) has which immediate effect? A) GFR increases and renal plasma flow decreases B) GFR and renal plasma flow both increase C) GFR decreases and renal plasma flow increases D) No change in GFR E) Filtration fraction decreases" },
+  { id: "labs", area: "Clinical Reasoning", key: "E", q: "Arterial blood gas: pH 7.30, PaCO2 30 mmHg, HCO3 14 mEq/L, anion gap 22. Best description? A) Respiratory acidosis B) Metabolic alkalosis C) Normal anion gap metabolic acidosis D) Mixed respiratory and metabolic alkalosis E) High anion gap metabolic acidosis with respiratory compensation" },
+  { id: "radiology", area: "Radiology", key: "B", q: "On a chest X-ray, a meniscus-shaped opacity blunting the right costophrenic angle in an upright patient most likely represents: A) Pneumothorax B) Pleural effusion C) Lobar pneumonia D) Atelectasis E) Pulmonary embolism" },
+  { id: "ar-micro", area: "Microbiology (Arabic)", key: "A", q: "مريض بإسهال مائي غزير يشبه ماء الأرز بعد السفر. ما المسبب الأرجح؟ A) Vibrio cholerae B) Shigella dysenteriae C) Entamoeba histolytica D) Clostridioides difficile E) Salmonella typhi" }
+];
+// المرشحون: نموذج واحد في كل مرة (لا احتياطي) حتى تُنسب النتيجة إلى النموذج نفسه
+export const MED_TARGETS = [
+  { id: "gemini-lite", provider: "gemini", model: "gemini-flash-lite-latest" },
+  { id: "gemini-flash", provider: "gemini", model: "gemini-flash-latest" },
+  { id: "workers-gpt-oss-120b", provider: "workers", model: "@cf/openai/gpt-oss-120b" },
+  { id: "workers-gpt-oss-20b", provider: "workers", model: "@cf/openai/gpt-oss-20b" },
+  { id: "workers-qwen3-30b", provider: "workers", model: "@cf/qwen/qwen3-30b-a3b-fp8" },
+  { id: "workers-gemma-4-26b", provider: "workers", model: "@cf/google/gemma-4-26b-a4b-it" },
+  { id: "workers-llama-4-scout", provider: "workers", model: "@cf/meta/llama-4-scout-17b-16e-instruct" },
+  { id: "groq-gpt-oss-120b", provider: "groq", model: "openai/gpt-oss-120b" }
+];
+export const gradeMcq = (text, key) => { const t = String(text || "").slice(0, 400); const m = t.match(/(?:^|[\s*(:])([A-E])\)/) || t.match(/\b(?:answer|option)\s*(?:is|:)?\s*\**\(?([A-E])\b/i); return !!m && m[1] === key; };
+export async function runMedTarget(env, user, o, id) {
+  const tg = MED_TARGETS.find((x) => x.id === id);
+  if (!tg) return { ok: false, error: "bad_target" };
+  const envT = tg.provider === "workers" ? { ...env, AI_PROVIDERS: "workers", CF_AI_MODEL: tg.model }
+    : tg.provider === "gemini" ? { ...env, AI_PROVIDERS: "gemini", GEMINI_MODEL: tg.model, GEMINI_LITE_MODEL: tg.model }
+    : { ...env, AI_PROVIDERS: tg.provider, GROQ_MODEL: tg.model, GROQ_FALLBACK_MODEL: tg.model };
+  if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
+  if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
+  if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
+  const n = Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)), items = [];
+  for (const m of MED_SET.slice(0, n)) {
+    const a = await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
+    items.push({ id: m.id, area: m.area, key: m.key, correct: gradeMcq(a.text, m.key), ms: a.ms, model: a.model || null, via: a.via, error: a.error || null, a: a.text.slice(0, 1200) });
+  }
+  const done = items.filter((x) => !x.error && x.via);
+  const result = { ok: true, at: o.now, id, provider: tg.provider, model: tg.model, total: items.length, answered: done.length, correct: items.filter((x) => x.correct).length, avg_ms: done.length ? Math.round(done.reduce((s, x) => s + x.ms, 0) / done.length) : null, items };
+  await save(env, user, "med:" + id, result, o.now);
+  return result;
+}
 async function save(env, user, kind, result, now) {
   try { await env.DB.prepare("INSERT INTO ai_eval_runs(user_id, kind, result, created_at) VALUES(?,?,?,?)").bind(user.id, kind, JSON.stringify(result).slice(0, 60000), now).run(); } catch { /* الجدول غير موجود */ }
 }

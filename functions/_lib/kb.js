@@ -62,7 +62,37 @@ export function defaultDeps(env) {
       return String(r.data || "");
     };
   }
+  // ملف بلا طبقة نص (صفحات مصوّرة): قراءة الصفحات بـ Gemini المجاني، طلب واحد لكل ملف. مغلق افتراضياً: KB_OCR=1 يفتحه.
+  if (env.GEMINI_API_KEY && String(env.KB_OCR || "0").trim() === "1") deps.ocr = (buf) => geminiOcr(env, buf);
   return deps;
+}
+
+export const OCR_MAX_BYTES = 14 * 1024 * 1024; // الطلب المباشر حتى 20 ميغا، والترميز يزيد الحجم الثلث
+export const OCR_PROMPT = "Transcribe this lecture PDF page by page. Before each page write a line exactly like: ## Page N (N = the page number in the file, starting at 1). Then write all text on that page in its original language (English, Persian or Arabic), including text inside images, tables, labels and diagrams. Write tables as plain rows. Do not translate, summarize, explain or add anything. If a page has no text, write only its heading.";
+// ترميز سريع (وقت المعالج محدود في Cloudflare): toBase64 الأصلي إن وُجد، وإلا أجزاء كبيرة بدل حرف حرف
+const pdfB64 = (u) => { if (typeof u.toBase64 === "function") return u.toBase64(); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+export async function geminiOcr(env, buf, fetchImpl = fetch) {
+  if (buf.byteLength > OCR_MAX_BYTES) throw new Error("too_big_for_ocr");
+  const model = env.KB_OCR_MODEL || "gemini-flash-lite-latest", t0 = Date.now();
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Number(env.KB_OCR_MS) || 120000);
+  let res, ok = false, tin = 0, tout = 0;
+  try {
+    res = await fetchImpl("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      method: "POST", signal: ctl.signal,
+      headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ inline_data: { mime_type: "application/pdf", data: pdfB64(new Uint8Array(buf)) } }, { text: OCR_PROMPT }] }], generationConfig: { temperature: 0, maxOutputTokens: 60000 } })
+    });
+    if (!res.ok) throw new Error("ocr HTTP " + res.status);
+    const j = await res.json();
+    tin = Number(j.usageMetadata && j.usageMetadata.promptTokenCount) || 0; tout = Number(j.usageMetadata && j.usageMetadata.candidatesTokenCount) || 0;
+    const text = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || "").join("");
+    ok = true;
+    return text;
+  } finally {
+    clearTimeout(timer);
+    // يُحسب من حصة Gemini اليومية مثل أي طلب (يظهر في عرض العقد للمشرف)
+    try { await env.DB.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,?,?,1,?,?,?,?,0) ON CONFLICT(day, provider, model) DO UPDATE SET requests = requests + 1, errors = errors + excluded.errors, ms_total = ms_total + excluded.ms_total, tokens_in = tokens_in + excluded.tokens_in, tokens_out = tokens_out + excluded.tokens_out").bind(new Date().toISOString().slice(0, 10), "gemini", "ocr:" + model, ok ? 0 : 1, Date.now() - t0, tin, tout).run(); } catch { /* الجدول لم يُنشأ */ }
+  }
 }
 
 /* ---------- تقسيم النص ---------- */
@@ -160,11 +190,13 @@ async function indexOne(env, deps, doc, now) {
   if (got && got.meta && got.meta.changes === 0) return "busy";
   try {
     const buf = await deps.file(doc.doc_id.slice(2));
-    const chunks = chunkPages(splitPages(await deps.toText("lecture.pdf", buf)));
+    let chunks = chunkPages(splitPages(await deps.toText("lecture.pdf", buf)));
+    let ocr = false;
+    if (!chunks.length && deps.ocr) { chunks = chunkPages(splitPages(await deps.ocr(buf))); ocr = true; } // صفحات مصوّرة بلا نص
     await writeChunks(env, doc, chunks);
     const pages = new Set(chunks.map((c) => c.p)).size;
     await env.DB.prepare("UPDATE kb_docs SET status=?, pages=?, error=?, indexed_at=? WHERE doc_id=?")
-      .bind(chunks.length ? "indexed" : "empty", pages, chunks.length ? null : "no_text", now, doc.doc_id).run();
+      .bind(chunks.length ? "indexed" : "empty", pages, chunks.length ? (ocr ? "ocr" : null) : (ocr ? "no_text_ocr" : "no_text"), now, doc.doc_id).run();
     return chunks.length ? "indexed" : "empty";
   } catch (e) {
     const tries = (doc.tries || 0) + 1;
@@ -183,6 +215,8 @@ export async function syncKb(env, { now = Date.now(), deps, force = false, maxDo
     if (lock && lock.meta && lock.meta.changes === 0) return { skipped: "throttled" };
     await indexGuide(env, now);
     const rec = await reconcile(env, deps);
+    // قراءة الصفحات المصوّرة متاحة: الملفات التي لم يُستخرج منها نص تعود للانتظار مرة واحدة
+    if (deps.ocr) await env.DB.prepare("UPDATE kb_docs SET status='pending', tries=0, next_try_at=0 WHERE kind='lecture' AND status='empty' AND error='no_text'").run();
     const done = [];
     if (deps.file && deps.toText) {
       const due = (await env.DB.prepare("SELECT doc_id, course_id, number, title, tries FROM kb_docs WHERE status IN ('pending','retry') AND next_try_at <= ? ORDER BY tries, doc_id LIMIT ?").bind(now, maxDocs).all()).results || [];

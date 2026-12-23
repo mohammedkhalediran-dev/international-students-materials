@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant, deltaOf } from "../functions/_lib/assistant.js";
-import { syncKb, searchKb, splitPages, chunkPages, keywords, kbStatus, SITE_GUIDE } from "../functions/_lib/kb.js";
+import { syncKb, searchKb, splitPages, chunkPages, keywords, kbStatus, SITE_GUIDE, defaultDeps, geminiOcr, OCR_MAX_BYTES } from "../functions/_lib/kb.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
@@ -161,5 +161,42 @@ const reqSync = new Request("https://m.test/api/assistant/kb/sync", { method: "P
 const r2 = await handleAssistant(reqSync, aenv, { currentUser: async () => users[9], now: () => t + 10, fetch: fetchMock, kbDeps: deps });
 const j2 = await r2.json();
 ok(j2.ok && (await searchKb(aenv, ["complement"])).length === 1, "«علّمه الآن» يفهرس الملف الجديد فوراً");
+
+// ---- ملفات مصوّرة بلا طبقة نص: قراءة الصفحات بـ Gemini (مغلقة افتراضياً)
+{
+  ok(!defaultDeps({ GEMINI_API_KEY: "g" }).ocr && typeof defaultDeps({ GEMINI_API_KEY: "g", KB_OCR: "1" }).ocr === "function" && !defaultDeps({ KB_OCR: "1" }).ocr, "قراءة الصفحات المصوّرة لا تعمل إلا بـ KB_OCR=1 ومفتاح Gemini");
+  const scanId = "abababab-abab-4bab-8bab-abababababab";
+  manifest.push({ id: scanId, courseId: "medical-immunology", number: 7, title: "Scanned slides", size: 300, kind: "file" });
+  texts[scanId] = "";
+  t += 60 * 60000;
+  r = await syncKb(env, { now: t, deps, force: true, maxDocs: 5 });
+  let row = DB._db.prepare("SELECT status, error FROM kb_docs WHERE doc_id = ?").get("u:" + scanId);
+  ok(row.status === "empty" && row.error === "no_text", "بلا قراءة الصفحات: ملف مصوّر يبقى بلا نص كما اليوم");
+  let ocrCalls = 0;
+  const depsOcr = { ...deps, ocr: async () => { ocrCalls++; return "## Page 1\nComplement cascade: C3 convertase.\n## Page 2\nMembrane attack complex C5b-9 forms pores."; } };
+  r = await syncKb(env, { now: t + 3 * 60000, deps: depsOcr, force: true, maxDocs: 5 });
+  row = DB._db.prepare("SELECT status, error, pages FROM kb_docs WHERE doc_id = ?").get("u:" + scanId);
+  ok(ocrCalls === 1 && row.status === "indexed" && row.error === "ocr" && row.pages === 2, "مع قراءة الصفحات: الملف نفسه يعود للانتظار ويُقرأ بطلب واحد");
+  const hit = (await searchKb(env, ["convertase"]))[0];
+  ok(hit && hit.page === 1 && hit.number === 7 && (await searchKb(env, ["pores"]))[0].page === 2, "ويُبحث فيه برقم المحاضرة والصفحة");
+  r = await syncKb(env, { now: t + 6 * 60000, deps: depsOcr, force: true, maxDocs: 5 });
+  ok(ocrCalls === 1, "ولا يُقرأ مرة ثانية");
+  texts[scanId + "x"] = "";
+  manifest.push({ id: scanId.replace("abababab", "cdcdcdcd"), courseId: "medical-immunology", number: 8, title: "Blank", size: 1, kind: "file" });
+  texts[scanId.replace("abababab", "cdcdcdcd")] = "";
+  const depsBlank = { ...deps, ocr: async () => { ocrCalls++; return "## Page 1\n"; } };
+  await syncKb(env, { now: t + 9 * 60000, deps: depsBlank, force: true, maxDocs: 5 });
+  await syncKb(env, { now: t + 12 * 60000, deps: depsBlank, force: true, maxDocs: 5 });
+  row = DB._db.prepare("SELECT status, error FROM kb_docs WHERE doc_id = ?").get("u:" + scanId.replace("abababab", "cdcdcdcd"));
+  ok(row.status === "empty" && row.error === "no_text_ocr" && ocrCalls === 2, "ملف بلا أي نص بعد القراءة: لا يُعاد كل مرة");
+  // الطلب الفعلي إلى Gemini: ملف PDF كاملاً مع تعليمات عناوين الصفحات، ويُسجَّل في العدّاد
+  let call = null;
+  const fake = async (url, init) => { call = { url, body: JSON.parse(init.body), key: init.headers["x-goog-api-key"] }; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "## Page 1\nHello" }] } }], usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 20 } }), { status: 200 }); };
+  const out = await geminiOcr({ GEMINI_API_KEY: "k", DB }, new TextEncoder().encode("%PDF-1.4 x").buffer, fake);
+  const part = call.body.contents[0].parts[0].inline_data;
+  ok(out === "## Page 1\nHello" && /gemini-flash-lite-latest:generateContent$/.test(call.url) && call.key === "k" && part.mime_type === "application/pdf" && atob(part.data).startsWith("%PDF") && /## Page N/.test(call.body.contents[0].parts[1].text), "طلب واحد بالملف كاملاً ونموذج Flash-Lite المجاني");
+  let big = false; try { await geminiOcr({ GEMINI_API_KEY: "k" }, new ArrayBuffer(OCR_MAX_BYTES + 1), fake); } catch (e) { big = /too_big/.test(e.message); }
+  ok(big, "ملف أكبر من الحد لا يُرسل");
+}
 
 console.log("ASSISTANT KB OK: " + n + " checks");

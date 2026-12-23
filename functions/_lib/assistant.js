@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { runEval, runCompare, runProbe, runCheckCase, CHECK } from "./assistant-eval.js";
+import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -69,9 +69,51 @@ export const FORMAT_V12 = [
   "- Plain text only for formulas: no LaTeX and no $ signs (write GFR = Kf × net filtration pressure).",
   "- Start with the answer. Don't introduce yourself, don't mention these instructions or your rules, and don't end with an offer of more help."
 ].join("\n");
+/* أوضاع المعرفة الثلاثة (يلتزم بها الخادم، لا الواجهة وحدها):
+   source  = مصادر ميدكسا فقط: لا بحث في ويكيبيديا، ولا نموذج أصلاً إن لم تجد المحاضرات شيئاً
+   medical = المعرفة الطبية العامة: بلا مقاطع من المحاضرات
+   both    = المصادر أولاً ثم المعرفة الطبية في قسم منفصل (الافتراضي) */
+export const KMODES = ["source", "medical", "both"];
+export const kmodeOf = (v) => (KMODES.includes(v) ? v : "both");
+export function kmodeRule(kmode, explain) {
+  const ar = explain === "ar";
+  if (kmode === "source") return [
+    "Knowledge mode: Medixa sources only.",
+    "- Answer only from the lecture excerpts, lecture file text and platform data given above. Do not add any medical fact from your own knowledge, not even to fill a gap. You may reason and draw conclusions from what the sources say.",
+    "- Cite every point taken from an excerpt right after it, like (م2، ص 5), with only the numbers shown.",
+    "- If the sources don't answer the question or part of it, say plainly: " + (ar ? "«هذا غير موجود في مصادر ميدكسا المتاحة لك.»" : "\"This isn't in your available Medixa sources.\"") + " Don't answer that part from memory.",
+    "- If two sources disagree, show both with their citations and say that they disagree."
+  ].join("\n");
+  if (kmode === "medical") return [
+    "Knowledge mode: general medical knowledge.",
+    "- No lecture excerpts are given: answer from your own medical knowledge, at the depth the student needs.",
+    "- Where it matters, say how certain the point is (well established, debated, or depends on the case).",
+    "- Name standard textbooks only in general terms (for example Guyton, Robbins, Harrison). Never invent a lecture, page, study or reference."
+  ].join("\n");
+  return [
+    "Knowledge mode: Medixa sources + medical knowledge.",
+    "- Write two separate sections. First " + (ar ? "«**من محاضراتك في ميدكسا**»" : "\"**From your Medixa lectures**\"") + ": only what the excerpts say, each point cited like (م2، ص 5). If the excerpts cover nothing, say so in one line there.",
+    "- Then " + (ar ? "«**من المعرفة الطبية العامة**»" : "\"**General medical knowledge**\"") + ": what you add from your own knowledge, with no lecture citations.",
+    "- Never mix the two: a fact from your own knowledge never goes in the first section.",
+    "- For greetings, thanks or questions about the site, skip the sections and just answer."
+  ].join("\n");
+}
+// استدلال طبي: حالة سريرية أو سؤال اختيار من متعدد
+export const REASONING_V14 = [
+  "Medical reasoning:",
+  "- A clinical case: list the key findings, then a differential diagnosis ranked from most to least likely with the finding for and against each, the most likely diagnosis, the next best test or step, and any missing or contradictory information.",
+  "- A multiple-choice question: the correct option first, then why it is right and why each other option is wrong.",
+  "- Lab values or images: say what is abnormal, what it points to and what else could explain it. If an image is unclear, say what you can't see instead of guessing.",
+  "- If the student describes a real patient, end with one line that Medixa is a learning tool and doesn't replace a clinician's assessment."
+].join("\n");
 // تحية أو طلب لغة أو شكر: لا يحتاج بحثاً في المحاضرات (توفير ثوانٍ فقط؛ النموذج نفسه يقرّر كيف يرد)
 const CHAT_WORDS = new Set("هلو هلا هلاو هاي مرحبا مرحباً اهلا أهلا اهلين السلام عليكم سلام صباح مساء الخير النور شكرا شكراً مشكور تسلم تمام اوكي طيب زين عربي بالعربي العربية بالعربية انجليزي إنجليزي انكليزي بالانكليزي بالإنجليزي بالانجليزي الإنجليزية تكلم احكي اكتب رد كيف حالك شلونك hi hello hey thanks thank you ok okay arabic english speak please".split(" "));
 // حسابات تجرّب v12 قبل الطلاب: المشرف، وحساب محمد الثاني (8) الذي يدردش منه. ASSISTANT_V12_USERS يغيّرها.
+/* المساعد الجديد (أوضاع المعرفة الثلاثة، الاستدلال الطبي، الحدود اليومية، رسالة نفاد الحصة): للمشرف وحده حتى يُقاس على النماذج.
+   لفتحه لحسابات بعينها: ASSISTANT_V14_USERS=8,12 ، ولكل الطلاب: ASSISTANT_V14=1 في إعدادات Cloudflare Pages ثم إعادة النشر.
+   غيرهم يأخذ مساعد اليوم كما هو بالضبط. */
+export const V14_USERS = (env) => String(env.ASSISTANT_V14_USERS || "").split(",").map((x) => x.trim()).filter(Boolean);
+export const isV14 = (env, user) => !!user && (user.role === "admin" || V14_USERS(env).includes(String(user.id)) || String(env.ASSISTANT_V14 || "0").trim() === "1");
 export const V12_USERS = (env) => String(env.ASSISTANT_V12_USERS == null ? "8" : env.ASSISTANT_V12_USERS).split(",").map((x) => x.trim()).filter(Boolean);
 export function isSmallTalk(q) {
   const w = String(q || "").toLowerCase().replace(/[!؟?.،,…ـ]/g, " ").split(/\s+/).filter(Boolean);
@@ -466,6 +508,46 @@ async function streamOneV12(p, env, messages, maxTokens, fetchImpl, emit, info) 
 }
 const attLine = (a) => [a.model, a.status ? "HTTP " + a.status : null, a.head != null ? "head " + a.head + "ms" : null, a.first != null ? "first " + a.first + "ms" : null, a.why].filter(Boolean).join(" · ");
 
+/* ---------- حدود يومية ومراقبة لكل مزوّد (ميزانية صفر) ----------
+   الحصص المجانية (من صفحات المزوّدين، 23 ديسمبر 2026): Workers AI ‏10,000 neuron يومياً (تتجدد 00:00 UTC، وفي الخطة المجانية
+   يُرفض الطلب بعدها ولا يُحاسَب، أما Workers Paid فيُحاسَب فوقها)؛ Gemini المجاني حدود يومية لكل نموذج (Flash نحو 20 طلباً)؛
+   Groq المجاني نحو 100 طلب يومياً لـ gpt-oss-120b. نتوقف قبل الحد بهامش، فلا فاتورة ولا انتظار لطلب سيُرفض. */
+export const dayUTC = (now) => new Date(now).toISOString().slice(0, 10);
+// neurons لكل مليون كلمة (دخل، خرج) من صفحة أسعار Workers AI
+const NEURONS = { "@cf/openai/gpt-oss-120b": [31818, 68182], "@cf/openai/gpt-oss-20b": [18182, 27273], "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [26668, 204805], "@cf/meta/llama-4-scout-17b-16e-instruct": [24545, 77273], "@cf/meta/llama-3.1-8b-instruct-fp8": [13778, 26128], "@cf/meta/llama-3.1-8b-instruct-fp8-fast": [4119, 34868], "@cf/qwen/qwen3-30b-a3b-fp8": [4625, 30475], "@cf/google/gemma-4-26b-a4b-it": [9091, 27273] };
+export const neuronsFor = (model, tin, tout) => { const r = NEURONS[model] || [31818, 204805]; return (tin * r[0] + tout * r[1]) / 1e6; }; // نموذج غير معروف: الأغلى احتياطاً
+export const estTokens = (x) => Math.ceil(String(typeof x === "string" ? x : JSON.stringify(x || "")).length / 4);
+export function dailyCap(env, provider) {
+  const n = (k, d) => (Number(env[k]) >= 0 && env[k] != null && env[k] !== "" ? Number(env[k]) : d);
+  if (provider === "workers") return { neurons: n("WORKERS_AI_DAILY_NEURONS", 7000) }; // يبقى نحو 3000 للبحث بالمعنى وقراءة الملفات
+  if (provider === "gemini") return { requests: n("GEMINI_DAILY_CAP", 450) };
+  if (provider === "groq") return { requests: n("GROQ_DAILY_CAP", 90) };
+  return { requests: n(provider.toUpperCase() + "_DAILY_CAP", 50) };
+}
+export async function loadUsage(env, now) {
+  const m = new Map();
+  try { for (const r of (await env.DB.prepare("SELECT provider, SUM(requests) AS requests, SUM(errors) AS errors, SUM(neurons) AS neurons, SUM(ms_total) AS ms FROM ai_usage WHERE day = ? GROUP BY provider").bind(dayUTC(now)).all()).results || []) m.set(r.provider, r); } catch { /* الجدول لم يُنشأ بعد */ }
+  return m;
+}
+export function overCap(env, provider, usage) {
+  const u = usage.get(provider), cap = dailyCap(env, provider);
+  if (!u) return false;
+  if (cap.requests != null && u.requests >= cap.requests) return "daily cap " + u.requests + "/" + cap.requests + " requests";
+  if (cap.neurons != null && u.neurons >= cap.neurons) return "daily cap " + Math.round(u.neurons) + "/" + cap.neurons + " neurons";
+  return false;
+}
+export async function recordUsage(env, now, provider, a, tin, tout) {
+  if (!env.DB || !a || !a.model || /^skipped/.test(a.why || "")) return;
+  const ok = !a.why && (a.status == null || a.status === 200);
+  const model = a.served || a.model, neurons = provider === "workers" ? neuronsFor(model, tin, ok ? tout : 0) : 0;
+  try {
+    await env.DB.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,?,?,1,?,?,?,?,?) ON CONFLICT(day, provider, model) DO UPDATE SET requests = requests + 1, errors = errors + excluded.errors, ms_total = ms_total + excluded.ms_total, tokens_in = tokens_in + excluded.tokens_in, tokens_out = tokens_out + excluded.tokens_out, neurons = neurons + excluded.neurons")
+      .bind(dayUTC(now), provider, String(model).slice(0, 80), ok ? 0 : 1, Math.round(a.ms || 0), tin, ok ? tout : 0, neurons).run();
+  } catch { /* الجدول لم يُنشأ بعد */ }
+}
+// كل المزوّدين انتهت حصتهم أو في انتظار تجددها: رسالة واضحة بدل «حاول بعد قليل»
+export const quotaGone = (attempts) => Array.isArray(attempts) && attempts.length > 0 && attempts.every((a) => /^skipped|daily cap|HTTP 429|429/.test(String(a.why || "") + (a.status === 429 ? " 429" : "")));
+
 // يجرّب المزوّدين بالترتيب. إن انقطع مزوّد بعد أن بدأ يكتب نرسل reset ونبدأ من جديد مع التالي.
 // مزوّدون يفهمون الصور: Gemini، ونماذج Groq البصرية، وWorkers AI (llama-4-scout).
 export function visionCapable(p) {
@@ -474,21 +556,25 @@ export function visionCapable(p) {
   return false;
 }
 
-export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false, v12 = false, fast = false } = {}) {
+export async function streamChain(env, messages, maxTokens, fetchImpl, emit, reset, { vision = false, v12 = false, fast = false, v14 = false } = {}) {
   let last = new Error(vision ? "no_vision_provider" : "no_provider");
   const fails = []; // لماذا لم يُجب كل مزوّد قبل الذي أجاب (يُحفظ مع الرسالة للتشخيص)
   if (v12) {
-    const attempts = [], cd = env.DB ? await loadCooldown(env, Date.now()) : new Map();
+    const attempts = [], cd = env.DB ? await loadCooldown(env, Date.now()) : new Map(), usage = v14 && env.DB ? await loadUsage(env, Date.now()) : new Map();
+    const tin = estTokens(messages);
     for (const p0 of providerChain(env)) {
       if (vision && !visionCapable(p0)) continue;
       const p = vision ? { ...p0, vision: true } : p0;
-      let started = false; const info = { attempts: [], cd, fast: fast && !vision };
+      const capped = v14 && overCap(env, p.name, usage);
+      if (capped) { attempts.push({ provider: p.name, model: p.model || p.name, why: "skipped: " + capped }); continue; }
+      let started = false, out = ""; const info = { attempts: [], cd, fast: fast && !vision };
       try {
-        const text = await streamOneV12(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; emit(d); }, info);
+        const text = await streamOneV12(p, env, messages, maxTokens, fetchImpl, (d) => { started = true; out += d; emit(d); }, info);
+        if (v14) for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, estTokens(a === info.attempts[info.attempts.length - 1] ? text || out : ""));
         attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a })));
         if (text && text.trim()) return { text, via: p.name, model: info.model || null, cut: !!info.cut, fails: attempts.slice(0, -1).map((a) => a.provider + ": " + attLine(a)), attempts };
         last = new Error(p.name + " empty");
-      } catch (e) { attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a }))); last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
+      } catch (e) { if (v14) for (const a of info.attempts) await recordUsage(env, Date.now(), p.name, a, tin, 0); attempts.push(...info.attempts.map((a) => ({ provider: p.name, ...a }))); last = e; console.error("assistant stream", p.name, String(e && e.message).slice(0, 120)); }
       if (started) reset();
     }
     last.attempts = attempts;
@@ -725,7 +811,7 @@ async function handleConversations(p, req, env, user) {
       };
       let rows;
       try { rows = await list(true); } catch { rows = await list(false); } // 0031 لم يُطبَّق بعد
-      return json({ ok: true, items: rows.map((r) => ({ id: r.id, title: r.title, updated_at: r.updated_at, pinned: !!r.pinned, hit: r.hit || null })) });
+      return json({ ok: true, items: rows.map((r) => ({ id: r.id, title: r.title, updated_at: r.updated_at, pinned: !!r.pinned, hit: r.hit || null })), ...(isV14(env, user) ? { v14: true } : {}) });
     }
     if (!m[1]) return fail("not_found", 404);
     const own = await env.DB.prepare("SELECT id, title FROM ai_conversations WHERE id = ? AND user_id = ?").bind(m[1], user.id).first();
@@ -768,6 +854,15 @@ export async function handleAssistant(req, env, opts = {}) {
   const user = await (opts.currentUser || currentUser)(req, env, now);
   if (!user) return fail("unauthorized", 401, "سجّل الدخول لاستخدام المساعد.");
 
+  // مراقبة «العقد» (المشرف فقط): كل مزوّد ونموذج اليوم — الطلبات والأخطاء ومتوسط الزمن والاستهلاك والحد اليومي والتوقف المؤقت
+  if (p === "/api/assistant/nodes" && req.method === "GET") {
+    if (user.role !== "admin") return fail("forbidden", 403);
+    let rows = [];
+    try { rows = (await env.DB.prepare("SELECT provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons FROM ai_usage WHERE day = ? ORDER BY provider, model").bind(dayUTC(now)).all()).results || []; } catch { /* الجدول لم يُنشأ بعد */ }
+    const cd = await loadCooldown(env, now);
+    const nodes = providerChain(env).map((x) => ({ provider: x.name, models: x.name === "workers" ? [env.CF_AI_MODEL || "@cf/openai/gpt-oss-120b"] : [x.model, x.lite].filter(Boolean), cap: dailyCap(env, x.name) }));
+    return json({ ok: true, day: dayUTC(now), nodes, usage: rows.map((r) => ({ ...r, avg_ms: r.requests ? Math.round(r.ms_total / r.requests) : null })), cooldown: [...cd.values()].map((c) => ({ ...c, until: new Date(c.until).toISOString() })) });
+  }
   // «ذاكرة» المساعد: حالة الفهرس وتسريعه (المشرف فقط)
   if (p === "/api/assistant/kb" || p === "/api/assistant/kb/sync") {
     if (user.role !== "admin") return fail("forbidden", 403);
@@ -795,6 +890,8 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "cases") return json({ ok: true, cases: CHECK.map((c) => ({ id: c.id, turns: c.turns })) });
     if (set === "probe") return json(await runProbe(env, user, eo));
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
+    if (set === "medtargets") return json({ ok: true, targets: MED_TARGETS.map((x) => ({ id: x.id, provider: x.provider, model: x.model })), questions: MED_SET.length });
+    if (set === "med") return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0 }, url.searchParams.get("target")));
     return json(set === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
@@ -867,6 +964,8 @@ export async function handleAssistant(req, env, opts = {}) {
   // «كمل» وحدها تكمل بلغة الجواب السابق
   // لغة الشرح التي اختارها الطالب (الإنجليزية افتراضياً)؛ «كمل» وحدها تكمل بلغة الجواب السابق
   const explain = b.explain === "ar" ? "ar" : "en";
+  const v14 = isV14(env, user) || opts.v14 === true;
+  const kmode = v14 && mode === "ask" ? kmodeOf(b.kmode) : "both"; // وضع المعرفة يلتزم به الخادم (غير المشمولين: «الاثنان» = سلوك اليوم)
   // v12 للجميع منذ 23 ديسمبر 2026 (بموافقة محمد). للرجوع إلى المساعد القديم للطلاب: ASSISTANT_V12=0 في إعدادات Cloudflare Pages
   // (المشرف وحساباته في ASSISTANT_V12_USERS يبقون على v12)
   const v12 = user.role === "admin" || V12_USERS(env).includes(String(user.id)) || String(env.ASSISTANT_V12 == null ? "1" : env.ASSISTANT_V12).trim() !== "0" || opts.v12 === true;
@@ -897,7 +996,9 @@ export async function handleAssistant(req, env, opts = {}) {
       const k = await studentKeys(env, user);
       const sem = semOf(k);
       courses = sem && user.role !== "admin" ? courseIdsOf(sem) : null;
-      const searchIt = !pages.length && !context.trim() && !image && !smallTalk; // الصورة هي موضوع السؤال: لا نبحث بكلمات «اشرح هذه الصورة» فتظهر مصادر لا علاقة لها
+      // الصورة هي موضوع السؤال: لا نبحث بكلمات «اشرح هذه الصورة» فتظهر مصادر لا علاقة لها (إلا في وضع «مصادري فقط»: لا جواب بلا مصدر)
+      // وضع «المعرفة الطبية»: لا بحث في المحاضرات أصلاً
+      const searchIt = kmode !== "medical" && !pages.length && !context.trim() && (!image || kmode === "source") && !smallTalk;
       [platform, found] = await Promise.all([
         needPlatform ? platformContext(env, user, now, k) : "Today: " + dayKeyOf(now) + (sem ? ". The student is in semester " + sem + "." : "."),
         searchIt ? findSources(env, searchQ, follow ? [] : history, sem, user.role === "admin").catch(() => []) : []
@@ -905,6 +1006,9 @@ export async function handleAssistant(req, env, opts = {}) {
     }
     // مقاطع ضعيفة الصلة بالسؤال: لا نرسلها (تزاحم الجواب ولا تفيده) ولا تظهر مصادر
     if (found.weak) found = [];
+    // «مصادري فقط» بلا أي مصدر (لا ملف ولا مقاطع ولا بيانات منصة مطلوبة): لا نسأل النموذج، فلا يجيب من ذاكرته ولا يُستهلك من الحصة
+    if (mode === "ask" && kmode === "source" && !smallTalk && !follow && !pages.length && !context.trim() && !found.length && !needPlatform && !agentOn)
+      return { direct: explain === "ar" ? "لم أجد هذا في مصادر ميدكسا المتاحة لك (المحاضرات المرفوعة لموادك).\n\nجرّب كلمات أخرى، أو اختر المحاضرة من «اختر محاضرة»، أو غيّر الوضع إلى «المعرفة الطبية» لجواب من المعرفة العامة." : "This isn't in your available Medixa sources (the lectures uploaded for your courses).\n\nTry other words, pick the lecture with «اختر محاضرة», or switch to «المعرفة الطبية» for an answer from general medical knowledge.", cards: [] };
     const rulesLast = mode === "ask" || mode === "anatomy";
     const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12 })];
     if (mode === "ask") parts.push((needPlatform ? "Platform data (from the site's database):\n" : "") + platform);
@@ -916,7 +1020,7 @@ export async function handleAssistant(req, env, opts = {}) {
     else if (found.length) parts.push("Lecture excerpts:\n" + formatResults(reg, found, 1100));
     if (image) parts.push(VISION_NOTE);
     if (follow) parts.push(FOLLOW_NOTE);
-    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
+    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain) : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
     const asked = v12 ? question + v12Tail(question, history, explain, smallTalk) : question + langTail(replyLang); // v12: ذيل الإنجليزية فقط حين لم يطلب الطالب العربية
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
     return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
@@ -933,14 +1037,15 @@ export async function handleAssistant(req, env, opts = {}) {
     const beat = setInterval(() => { w.write(enc.encode(": ping\n\n")).catch(() => null); }, 15000);
     const run = (async () => {
       try {
-        const { messages } = await prepare();
+        const prep = await prepare(), { messages } = prep;
         if (reg.size) send({ sources: reg.cards() });
         let r = null;
-        if (agentOn) {
-          try { r = await runAgent({ env, messages, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
+        if (prep.direct) { send({ d: prep.direct }); r = { text: prep.direct, via: "none", model: null, direct: true }; }
+        if (!r && agentOn) {
+          try { r = await runAgent({ env, messages, kmode, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
-        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk });
+        if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk, v14 });
         if (reg.size) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
@@ -952,18 +1057,20 @@ export async function handleAssistant(req, env, opts = {}) {
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
           }
         }
-        send({ done: 1, via: r.via, steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
+        if (r.direct) await refund().catch(() => null); // جواب «غير موجود في المصادر» لا يُحسب من حصة الطالب
+        send({ done: 1, via: r.via, ...(v14 ? { kmode } : {}), steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         if (evalRun && e && e.attempts) send({ attempts: e.attempts });
         await refund().catch(() => null);
-        send({ error: "ai_failed", message: "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
+        const gone = v14 && quotaGone(e && e.attempts);
+        send({ error: gone ? "ai_quota" : "ai_failed", message: gone ? "انتهت الحصة المجانية للمساعد لهذا اليوم، ويعود حين تتجدد بعد ساعات. الموقع والمحاضرات والملفات تعمل كالعادة." : "تعذّر الحصول على جواب الآن. حاول بعد قليل.", quota: await quotaNow().catch(() => null) });
       } finally { clearInterval(beat); await w.close().catch(() => null); }
     })();
     if (opts.waitUntil) opts.waitUntil(run);
@@ -971,7 +1078,8 @@ export async function handleAssistant(req, env, opts = {}) {
   }
 
   try {
-    const { messages, cards } = await prepare();
+    const { messages, cards, direct } = await prepare();
+    if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: [], via: "none", ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
     const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true }) : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : maxOut, fetchImpl);
     const quota = await quotaNow();
     if (json_) {
