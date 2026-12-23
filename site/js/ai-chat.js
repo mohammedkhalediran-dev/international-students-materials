@@ -24,6 +24,7 @@
   // وضع المعرفة: محاضراتي فقط، أو المعرفة الطبية العامة، أو الاثنان (الافتراضي). يلتزم به الخادم أيضاً
   var KMODE_LABEL = { source: "محاضراتي فقط", medical: "المعرفة الطبية", both: "محاضراتي + المعرفة الطبية" };
   // المساعد الجديد للمشرف وحده حتى يُقاس (والخادم يخبر بقية الحسابات المفتوحة لها في قائمة المحادثات)
+  var EXPLAIN_LABEL = { en: "English", ar: "العربية مع المصطلحات" };
   var v14On = false;
   function kmode() { try { var v = JSON.parse(localStorage.getItem("ms.kmode")); return KMODE_LABEL[v] ? v : "both"; } catch (e) { return "both"; } }
   function setKmode(v) { try { localStorage.setItem("ms.kmode", JSON.stringify(KMODE_LABEL[v] ? v : "both")); } catch (e) { /* لا شيء */ } }
@@ -378,6 +379,11 @@
     searchWrap.appendChild(search);
     var list = el("div", "ai-convs"); list.setAttribute("role", "list");
     side.appendChild(sideHead); side.appendChild(newBtn); side.appendChild(searchWrap); side.appendChild(list);
+    if (isAdmin()) {
+      var adminBtn = el("button", "ai-admin"); adminBtn.type = "button"; adminBtn.appendChild(ico("gauge")); adminBtn.appendChild(el("span", "", T("أدوات المشرف")));
+      adminBtn.addEventListener("click", function (e) { e.stopPropagation(); openSide(false); showMenu(true, e.detail === 0, "admin"); });
+      side.appendChild(adminBtn);
+    }
     var me = firstName();
     if (me || opts.home) {
       var foot = el("div", "ai-side-foot");
@@ -446,7 +452,7 @@
     function showMode() { modeBtn.textContent = T("المصدر: ") + T(KMODE_LABEL[kmode()]); modeBtn.setAttribute("aria-label", T("مصدر المعرفة: ") + T(KMODE_LABEL[kmode()]) + T("، اضغط للتغيير")); }
     showMode();
     modeBtn.hidden = !(isAdmin() || v14On);
-    modeBtn.addEventListener("click", function () { toolsBtn.click(); });
+    modeBtn.addEventListener("click", function (e) { e.stopPropagation(); if (menu.hidden || view !== "answer") showMenu(true, e.detail === 0, "answer"); else showMenu(false); });
     dock.appendChild(busyRow); dock.appendChild(ctxRow); dock.appendChild(form); dock.appendChild(modeBtn); dock.appendChild(note);
     main.appendChild(dock);
 
@@ -647,52 +653,83 @@
     /* ===== الأدوات خلف زر واحد ===== */
     var files = opts.picker ? lectureFiles() : [];
     function menuHead(text) { menu.appendChild(el("div", "ai-menu-h", T(text))); }
-    function menuItem(icon, label, hint, fn, enabled) {
-      var b = el("button", "ai-mi"); b.type = "button"; b.setAttribute("role", "menuitem");
+    /* القائمة قصيرة عمداً (طلب محمد 2026-12-23: «تفاصيل كثيرة ومعقدة جداً على الطلاب»): ما يُستعمل الآن فقط، والباقي في صفحتين داخلها
+       («مذاكرتي» وإعدادات الجواب). لا صفوف معطّلة: أدوات المحاضرة تظهر بعد اختيارها. أدوات المشرف في القائمة الجانبية وحدها. */
+    var view = "";
+    function menuItem(icon, label, hint, fn, o) {
+      o = o || {};
+      var b = el("button", "ai-mi"); b.type = "button"; b.setAttribute("role", o.checked == null ? "menuitem" : "menuitemradio");
       b.appendChild(ico(icon));
-      var tx = el("span", "ai-mi-t"); tx.appendChild(el("span", "", T(label))); if (hint && enabled === false) tx.appendChild(el("small", "", T(hint))); else if (hint) b.title = T(hint);
+      var tx = el("span", "ai-mi-t"); tx.appendChild(el("span", "", T(label))); if (o.sub) tx.appendChild(el("small", "", o.sub)); if (hint) b.title = T(hint);
       b.appendChild(tx);
-      b.disabled = enabled === false;
-      b.addEventListener("click", function () { showMenu(false); fn(); });
+      if (o.checked != null) { b.setAttribute("aria-checked", o.checked ? "true" : "false"); if (o.checked) { var ck = ico("check"); ck.classList.add("ai-mi-end"); b.appendChild(ck); } }
+      if (o.open) { var ar = ico("arrow"); ar.classList.add("ai-mi-end", "ai-mi-go"); b.appendChild(ar); }
+      b.addEventListener("click", function (e) {
+        if (o.open) { e.stopPropagation(); showMenu(true, e.detail === 0, o.open); return; } // تبقى مفتوحة وتنتقل إلى الصفحة الداخلية
+        showMenu(false); fn();
+      });
       menu.appendChild(b);
       return b;
     }
+    function menuBack(title) {
+      var b = el("button", "ai-mi ai-mi-back"); b.type = "button"; b.setAttribute("role", "menuitem"); b.setAttribute("aria-label", T("رجوع"));
+      var ar = ico("arrow"); ar.classList.add("ai-mi-prev"); b.appendChild(ar); b.appendChild(el("strong", "", T(title)));
+      b.addEventListener("click", function (e) { e.stopPropagation(); showMenu(true, e.detail === 0); });
+      menu.appendChild(b);
+    }
+    function modesOn() { return isAdmin() || v14On; }
     function buildMenu() {
       menu.textContent = "";
-      var lec = hasLecture();
-      // المشرف: الفحص أول القائمة حتى يظهر بلا تمرير
-      if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
-      if (isAdmin()) menuItem("gauge", "افحص المساعد على النماذج الحقيقية", "للمشرف: كل نموذج، ثم 7 محادثات مثل محادثات الطلاب", runRealCheck);
-      if (isAdmin()) menuItem("search", "افحص البحث في المحاضرات", "للمشرف: 9 أسئلة من محاضراتك، هل تأتي الصفحة الصحيحة بين أول 3 نتائج؟ (لا يستهلك حصة الطلاب)", runRetrieval);
-      if (isAdmin()) menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: أسئلة سهلة وصعبة وعربية ومن محاضراتك، على كل نموذج مجاني", runMedCompare);
-      if (isAdmin()) menuItem("book", "اقرأ الملفات المصوّرة", "للمشرف: ملف ملف، تراجع النص ثم تحفظه أو تستبعده", runOcr);
-      if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
-      menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
-      menuHead("من المحاضرة");
-      if (opts.page && lec) menuItem("book", "اشرح الصفحة التي أمامي", "", askPage);
-      menuItem("quiz", "اختبرني من المحاضرة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); }, lec);
-      menuItem("cards", "بطاقات مراجعة", lec ? "" : "اختر محاضرة أولاً", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); }, lec);
-      menuItem("sheet", "ورقة مذاكرة", lec ? "المصطلح والنطق والشرح وحيلة الحفظ" : "اختر محاضرة أولاً", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); }, lec);
-      if (isAdmin() || v14On) { menuHead("مصدر المعرفة");
-      var km = kmode();
-      [["source", "يجيب من المحاضرات المرفوعة فقط، ويقول إن لم يجد"], ["both", "ما في محاضراتك أولاً، ثم المعرفة الطبية في قسم منفصل"], ["medical", "المعرفة الطبية العامة، بلا بحث في المحاضرات"]].forEach(function (m) {
-        menuItem(km === m[0] ? "check" : "book", KMODE_LABEL[m[0]], m[1], function () { setKmode(m[0]); showMode(); }).setAttribute("aria-checked", km === m[0] ? "true" : "false");
-      }); }
-      menuHead("لغة الشرح");
-      var ex = explainLang();
-      menuItem(ex === "en" ? "check" : "chat", "English", "الشرح كله بالإنجليزية", function () { setExplain("en"); }).setAttribute("aria-checked", ex === "en" ? "true" : "false");
-      menuItem(ex === "ar" ? "check" : "chat", "العربية مع المصطلحات", "المصطلح الإنجليزي وتحته الشرح العربي", function () { setExplain("ar"); }).setAttribute("aria-checked", ex === "ar" ? "true" : "false");
-      menuHead("مذاكرتي");
-      menuItem("mistakes", "راجع أخطائي", "الأسئلة التي أخطأت فيها", reviewMistakes);
-      if (opts.picker) {
-        menuItem("plan", "خطة مذاكرة للمادة", "تغطي كل المحاضرات حتى الامتحان", function () {
-          ask(current ? T("ابنِ لي خطة مذاكرة تغطي كل محاضرات مادة ") + current.course + T(" حتى الامتحان.") : T("ابنِ لي خطة مذاكرة تغطي كل محاضرات موادي حتى الامتحان."), "ask", { noFile: true });
-        });
-        menuItem("past", "أسئلة الأساتذة السابقة", "ماذا يُسأل عادة", function () {
-          ask(current ? T("ماذا يسأل الأساتذة عادة في مادة ") + current.course + T("؟") : T("ماذا يسأل الأساتذة عادة في موادي؟"), "ask", { noFile: true });
-        });
-        menuItem("today", "ماذا أراجع اليوم؟", "", function () { ask(T("ماذا أراجع اليوم؟"), "ask", { noFile: true }); });
+      if (view === "study") return studyMenu();
+      if (view === "answer") return answerMenu();
+      if (view === "admin" && isAdmin()) return adminMenu();
+      var lec = hasLecture(), ex = T(EXPLAIN_LABEL[explainLang()]);
+      if (lec) {
+        if (opts.page) menuItem("book", "اشرح الصفحة التي أمامي", "", askPage);
+        menuItem("quiz", "اختبرني من المحاضرة", "", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); });
+        menuItem("cards", "بطاقات مراجعة", "", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); });
+        menuItem("sheet", "ورقة مذاكرة", "المصطلح والنطق والشرح وحيلة الحفظ", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); });
+        menu.appendChild(el("div", "ai-menu-sep"));
       }
+      if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker, { sub: lec ? "" : T("ثم اختبار أو بطاقات أو ورقة مذاكرة منها") });
+      menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
+      if (opts.picker) menuItem("plan", "مذاكرتي", "", null, { open: "study" });
+      else menuItem("mistakes", "راجع أخطائي", "الأسئلة التي أخطأت فيها", reviewMistakes);
+      menuItem("chat", modesOn() ? "المصدر ولغة الشرح" : "لغة الشرح", "", null, { open: "answer", sub: ex });
+    }
+    function studyMenu() {
+      menuBack("مذاكرتي");
+      menuItem("today", "ماذا أراجع اليوم؟", "", function () { ask(T("ماذا أراجع اليوم؟"), "ask", { noFile: true }); });
+      menuItem("mistakes", "راجع أخطائي", "الأسئلة التي أخطأت فيها", reviewMistakes);
+      menuItem("plan", "خطة مذاكرة للمادة", "تغطي كل المحاضرات حتى الامتحان", function () {
+        ask(current ? T("ابنِ لي خطة مذاكرة تغطي كل محاضرات مادة ") + current.course + T(" حتى الامتحان.") : T("ابنِ لي خطة مذاكرة تغطي كل محاضرات موادي حتى الامتحان."), "ask", { noFile: true });
+      });
+      menuItem("past", "أسئلة الأساتذة السابقة", "ماذا يُسأل عادة", function () {
+        ask(current ? T("ماذا يسأل الأساتذة عادة في مادة ") + current.course + T("؟") : T("ماذا يسأل الأساتذة عادة في موادي؟"), "ask", { noFile: true });
+      });
+    }
+    function answerMenu() {
+      menuBack(modesOn() ? "المصدر ولغة الشرح" : "لغة الشرح");
+      if (modesOn()) {
+        menuHead("من أين يجيب؟");
+        var km = kmode();
+        [["both", "ما في محاضراتك أولاً، ثم المعرفة الطبية في قسم منفصل"], ["source", "يجيب من المحاضرات المرفوعة فقط، ويقول إن لم يجد"], ["medical", "المعرفة الطبية العامة، بلا بحث في المحاضرات"]].forEach(function (m) {
+          menuItem("book", KMODE_LABEL[m[0]], m[1], function () { setKmode(m[0]); showMode(); }, { checked: km === m[0] });
+        });
+        menuHead("لغة الشرح");
+      }
+      var ex = explainLang();
+      menuItem("chat", EXPLAIN_LABEL.en, "الشرح كله بالإنجليزية", function () { setExplain("en"); }, { checked: ex === "en" });
+      menuItem("chat", EXPLAIN_LABEL.ar, "المصطلح الإنجليزي وتحته الشرح العربي", function () { setExplain("ar"); }, { checked: ex === "ar" });
+    }
+    /* أدوات المشرف: تُفتح من زرها في القائمة الجانبية (adminBtn)، ولا تظهر بين صفوف الطالب */
+    function adminMenu() {
+      menu.appendChild(el("div", "ai-menu-h", T("أدوات المشرف")));
+      menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
+      menuItem("gauge", "افحص المساعد على النماذج الحقيقية", "للمشرف: كل نموذج، ثم 7 محادثات مثل محادثات الطلاب", runRealCheck);
+      menuItem("search", "افحص البحث في المحاضرات", "للمشرف: 9 أسئلة من محاضراتك، هل تأتي الصفحة الصحيحة بين أول 3 نتائج؟ (لا يستهلك حصة الطلاب)", runRetrieval);
+      menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: أسئلة سهلة وصعبة وعربية ومن محاضراتك، على كل نموذج مجاني", runMedCompare);
+      menuItem("book", "اقرأ الملفات المصوّرة", "للمشرف: ملف ملف، تراجع النص ثم تحفظه أو تستبعده", runOcr);
     }
     function reviewMistakes() {
       if (busy) return;
@@ -929,10 +966,14 @@
       }).catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
         .then(function () { setBusy(false); toEnd(); });
     }
-    function showMenu(on, byKey) {
-      if (on) buildMenu();
+    function showMenu(on, byKey, page) {
+      view = (on && page) || "";
+      if (on) {
+        buildMenu(); menu.scrollTop = 0;
+        app.style.setProperty("--ai-menu-b", Math.max(8, main.clientHeight - form.offsetTop + 8) + "px"); // فوق صندوق الكتابة مباشرة، لا فوقه
+      }
       menu.hidden = !on; toolsBtn.setAttribute("aria-expanded", on ? "true" : "false");
-      if (on && byKey) { var f = menu.querySelector(".ai-mi:not(:disabled)"); if (f) f.focus(); } // بلوحة المفاتيح فقط
+      if (on && byKey) { var f = menu.querySelector(".ai-mi"); if (f) f.focus(); } // بلوحة المفاتيح فقط
     }
     toolsBtn.addEventListener("click", function (e) { e.stopPropagation(); showMenu(menu.hidden, e.detail === 0); });
     document.addEventListener("click", function (e) { if (!menu.hidden && !menu.contains(e.target)) showMenu(false); });
