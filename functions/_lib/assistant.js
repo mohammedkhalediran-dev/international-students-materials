@@ -124,7 +124,8 @@ export function sessionPrompt({ explain, part, of, course, lecture, missed = [] 
         "- Language: write explain in Arabic, keeping each medical term in English as written in the lecture. Write the questions in English (the exam language) and «why» in Arabic.",
         "- Layout of explain (the student reads Arabic and English mixed on one line as jumbled text): every English term goes on its own line in bold, and the Arabic explanation on the next line. An Arabic line never contains an English word or abbreviation: inside Arabic, refer to the term with its Arabic name from the list below, or describe it in plain Arabic words.",
         "- Full names: the first time a term appears, write its full name with the abbreviation in brackets on its English line, like **Thyrotropin-releasing hormone (TRH)**. Never use an abbreviation or a numeral alone.",
-        "- For a hard term, add its pronunciation in Arabic letters on the Arabic line, in two or three chunks joined by hyphens, like هايبو-ثالاموس.",
+        "- Pronunciation (required): the Arabic line under every English term begins with the term's pronunciation in Arabic letters in brackets, in two chunks (three for a long word) joined by hyphens, then the explanation. Example:\n**Hypothalamus**\n(هايبو-ثالاموس) الوِطاء: يتحكم في إطلاق هرمونات النخامية (ص 3)",
+        "- Write each term's heading once; put further facts about the same term on more Arabic lines under it.",
         "- Start straight with the first point: no greeting and no introduction."
       ].join("\n")
       : "- Language: write explain, the questions and «why» in English (the exam language). Write each term's full name the first time, with the abbreviation in brackets; never an abbreviation alone. Start straight with the first point.",
