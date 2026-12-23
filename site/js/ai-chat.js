@@ -133,7 +133,9 @@
     (typeof COURSES !== "undefined" ? COURSES : []).forEach(function (c) {
       (c.lectures || []).forEach(function (l) {
         if (l.draft) return;
-        var f = (l.files || []).filter(function (x) { return !x.draft && isPdf(x); })[0];
+        var pdfs = (l.files || []).filter(function (x) { return !x.draft && isPdf(x); });
+        // محاضرة لها شرح مخزّن: ملفها المشروح أولاً، لأن أرقام الصفحات في الشرح أرقام صفحاته
+        var f = (l.deepFile && pdfs.filter(function (x) { return String(x.url || "").indexOf("api/file/" + l.deepFile) >= 0; })[0]) || pdfs[0];
         if (f) out.push({ course: c.name, courseId: c.id, number: l.number, title: l.title || "", url: fileHref(f) });
       });
     });
@@ -198,6 +200,92 @@
     return m ? Number(m[1]) : 0;
   }
   function pageAsked(q) { return FIG.test(q) ? pageNamed(q) : 0; }
+
+  /* ---------- الشرح المخزّن: «اشرح لي الصفحة 5» من ملف له شرح مكتوب ومراجع مسبقاً ----------
+     يُعرض من data/study/<المادة>-<رقم المحاضرة>.js بلا طلب إلى الخادم، فلا ينتظر الطالب ولا يُحتسب من حدّه اليومي.
+     المحاضرة تعلن ملفها المشروح في courses.js بـ deepFile (معرّف الملف المرفوع)، لأن أرقام الصفحات أرقام صفحاته. */
+  var STORED_ASK = /(اشرح|إشرح|اشرحي|شرح|فهّمني|فهمني|افهمني|درّسني|درسني|علّمني|علمني|explain|teach)/i;
+  function storedLecture(url) {
+    var id = (/api\/file\/([\w-]+)/.exec(String(url || "")) || [])[1], hit = null;
+    if (!id || typeof COURSES === "undefined") return null;
+    COURSES.forEach(function (c) { (c.lectures || []).forEach(function (l) { if (l.deepFile === id && l.study) hit = { key: c.id + "-" + l.number, id: c.id, number: l.number }; }); });
+    return hit;
+  }
+  function loadStudy(key) {
+    return new Promise(function (done) {
+      if (window.STUDY && window.STUDY[key]) { done(window.STUDY[key]); return; }
+      var app = document.querySelector('script[src*="js/app.js"]');
+      var ver = app && /[?&]v=([\w.-]+)/.exec(app.getAttribute("src"));
+      var s = document.createElement("script");
+      s.src = "data/study/" + key + ".js" + (ver ? "?v=" + ver[1] : "");
+      s.onload = function () { done((window.STUDY && window.STUDY[key]) || null); };
+      s.onerror = function () { done(null); };
+      document.head.appendChild(s);
+    });
+  }
+  /* مواضيع الصفحة n، ومن كل موضوع معلومات تلك الصفحة (والمعلومة بلا رقم صفحة تخص صفحات موضوعها كلها) */
+  function pageTopics(data, n) {
+    return ((data && data.topics) || []).filter(function (t) { return (t.pages || []).indexOf(n) >= 0; }).map(function (t) {
+      return { t: t, facts: (t.facts || []).filter(function (f) { return !f.page || f.page === n; }) };
+    }).filter(function (x) { return x.facts.length; });
+  }
+  var STORED_LINES = [["why", "لماذا يحدث هذا"], ["steps", "خطوة خطوة"], ["clinical", "سريرياً"], ["confuse", "لا تخلط"], ["exam", "في الامتحان"]];
+  function enLine(cls, text) { var p = el("p", cls, text); p.dir = "ltr"; p.lang = "en"; return p; }
+  function arLine(tag, cls, text) { var p = el(tag, cls, text); p.dir = "rtl"; return p; }
+  function renderStored(box, tops, n, lec) {
+    box.classList.add("ai-stored");
+    box.appendChild(arLine("p", "ai-st-head", "شرح الصفحة " + n + " من ملف المحاضرة"));
+    box.appendChild(arLine("p", "ai-st-note", "مكتوب ومراجع مسبقاً من ملف الدكتور وكتاب جايتون، فيظهر فوراً ولا يُحتسب من حدّك اليومي."));
+    tops.forEach(function (x) {
+      var sec = el("section", "ai-st-topic");
+      sec.appendChild(enLine("ai-st-term", x.t.term));
+      sec.appendChild(arLine("p", "ai-st-title", x.t.title));
+      x.facts.forEach(function (f) {
+        var card = el("div", "ai-st-fact");
+        card.appendChild(enLine("ai-st-en", f.en));
+        card.appendChild(arLine("p", "ai-st-ar", f.ar));
+        if (f.src === "guyton" || f.check) {
+          var tags = el("p", "ai-st-tags");
+          if (f.src === "guyton") tags.appendChild(el("span", "ai-st-tag", "فيها إضافة من جايتون"));
+          if (f.check) tags.appendChild(el("span", "ai-st-tag is-check", "فيها شرح من خارج الملفين"));
+          card.appendChild(tags);
+        }
+        STORED_LINES.forEach(function (k) {
+          var v = f[k[0]];
+          if (!v) return;
+          var d = el("div", "ai-st-line ai-st-" + k[0]);
+          d.appendChild(arLine("span", "ai-st-label", k[1]));
+          if (Array.isArray(v)) { var ol = arLine("ol", "ai-st-steps", null); v.forEach(function (s) { ol.appendChild(arLine("li", "", s)); }); d.appendChild(ol); }
+          else d.appendChild(arLine("p", "", v));
+          card.appendChild(d);
+        });
+        var tr = el("div", "ai-st-line ai-st-trick");
+        tr.appendChild(arLine("span", "ai-st-label", "حيلة الحفظ"));
+        tr.appendChild(arLine("p", "", f.trick));
+        card.appendChild(tr);
+        sec.appendChild(card);
+      });
+      (x.t.quiz || []).slice(0, 3).forEach(function (qz) {
+        var det = el("details", "ai-st-quiz");
+        var sum = el("summary", "", qz.q); sum.dir = "ltr"; sum.lang = "en"; det.appendChild(sum);
+        var ol = el("ol", "ai-st-opts"); ol.dir = "ltr"; ol.type = "A";
+        qz.options.forEach(function (o) { ol.appendChild(el("li", "", o)); });
+        det.appendChild(ol);
+        det.appendChild(arLine("p", "ai-st-label", "الجواب"));
+        det.appendChild(enLine("ai-st-en", qz.options[qz.answer]));
+        det.appendChild(arLine("p", "ai-st-ar", qz.why));
+        sec.appendChild(det);
+      });
+      box.appendChild(sec);
+    });
+    var a = el("a", "ai-st-more", "افتح المحاضرة كاملة في «ذاكرها خطوة بخطوة»");
+    a.href = "study.html?id=" + encodeURIComponent(lec.id) + "&lec=" + lec.number;
+    a.dir = "rtl";
+    box.appendChild(a);
+  }
+  function storedSummary(tops, n) {
+    return ("شرحت الصفحة " + n + " من الشرح المخزّن: " + tops.map(function (x) { return x.t.title + ". " + x.facts.map(function (f) { return f.ar; }).join(" "); }).join(" ")).slice(0, 1500);
+  }
   /* صورة من الجهاز: تصغير إلى 1280 بكسل JPEG حتى تبقى صغيرة */
   var MAX_SIDE = 1280;
   function shrinkImage(file) {
@@ -1642,8 +1730,32 @@
       send.classList.toggle("is-wait", on); send.title = T(on ? "يُرسل بعد انتهاء الجواب" : "إرسال");
       toolsBtn.disabled = on;
     }
+    var storedBusy = false;
     function ask(q, mode, how) {
-      if (busy) return;
+      if (busy || storedBusy) return;
+      // «اشرح لي الصفحة N» من ملف له شرح مخزّن: يُعرض فوراً بلا خادم. لا شرح لتلك الصفحة: يكمل السؤال كالمعتاد
+      var stN = mode === "ask" && !picked && current && !(how && (how.noFile || how.storedTried || how.replaceLast)) && q && STORED_ASK.test(q) ? pageNamed(q) : 0;
+      var stLec = stN ? storedLecture(current.url) : null;
+      if (stLec) {
+        storedBusy = true;
+        var stFile = current;
+        loadStudy(stLec.key).then(function (data) {
+          storedBusy = false;
+          var tops = pageTopics(data, stN);
+          if (!tops.length || current !== stFile) { ask(q, mode, Object.assign({}, how || {}, { storedTried: true })); return; }
+          showMenu(false); showHero(false);
+          [].forEach.call(log.querySelectorAll(".ai-edit, .ai-regen"), function (b) { b.remove(); });
+          var sub = add("ai-user"); sub.dir = "auto"; sub.appendChild(document.createTextNode(q));
+          var sb = add("ai-bot");
+          renderStored(sb, tops, stN, stLec);
+          toEnd(true);
+          history.push({ role: "user", content: q }, { role: "assistant", content: storedSummary(tops, stN) });
+          history = history.slice(-6);
+          // «اعد الشرح» بعده يذهب إلى المساعد بصفحة الشرح نفسها
+          pdfText(stFile.url).then(function (pg) { lastPick = { url: stFile.url, pages: (pg || []).filter(function (x) { return x.p === stN; }) }; }, function () { /* لا شيء */ });
+        });
+        return;
+      }
       showMenu(false);
       var noFile = !!(how && how.noFile);
       var file = noFile ? null : current;
