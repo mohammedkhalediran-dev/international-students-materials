@@ -579,6 +579,8 @@
     paint(); if (e) scrollTo(0, 0);
   }
   $("dfQ").addEventListener("input", function () { st.q = this.value; paint(); });
+  // زر الرجوع في القارئ يعود إلى هذه المادة: عنوان الصفحة السابقة يصل بلا #s
+  document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest('a[href^="pdf-notes.html"]')) try { sessionStorage.setItem("medixa.studio.back", location.pathname + location.search + location.hash); } catch (er) { /* يعود إلى دفتري */ } }, true);
 
   /* ---------- دفتر جديد (نفس مخزن دفاتر «اكتب وظلّل») ---------- */
   var dlg = $("dfDlg");

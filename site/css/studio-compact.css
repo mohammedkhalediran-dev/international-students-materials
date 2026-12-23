@@ -179,6 +179,8 @@ body.st-compact #studio-selbar{border-radius:20px;box-shadow:0 10px 30px #18273a
 /* ---- «ملفات المحاضرة»: the other files of this lecture, above the first page and in the documents menu (studio-tabs.js) ---- */
 .st-sibs{direction:rtl;max-width:760px;margin:0 auto;padding:calc(var(--reader-reserve) + 4px) 12px 0}
 body.st-compact.st-has-sibs main#pages,body.st-compact.st-has-sibs.medixa-focus main#pages{padding-top:12px}
+/* tablets: the drawing bar, its quick bar and the page arrows float here; a constant reserve, so hiding a bar never moves the page */
+@media(min-width:721px){.st-sibs{padding:calc(var(--reader-reserve) + 48px) 56px 0}}
 .st-sibs-h{display:block;margin:0 2px 8px;font:600 13px/1.4 system-ui;color:var(--reader-text)}
 .st-sibs-row{display:flex;flex-wrap:wrap;gap:8px}
 .st-sib{display:inline-flex;flex-direction:column;justify-content:center;min-height:44px;max-width:100%;padding:4px 14px;border-radius:14px;background:var(--nw-pill);color:var(--nw-ink);box-shadow:var(--nw-shadow);font:600 14px/1.35 system-ui;text-decoration:none;overflow-wrap:anywhere}
