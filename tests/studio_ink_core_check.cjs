@@ -493,4 +493,25 @@ for (const gh of [848, 104, 842]) {
   ok(vt.length > 0 && vt.every(l => l[1] === 56 && l[3] === hz[hz.length - 1][1]), 'grid h=' + gh + ': vertical lines end on the last horizontal rule');
 }
 
+// 10. ink modeler, curve, outline, shapes (2026-12-23)
+{
+  const run = (hz, noise, st = 0.45, f = t => [0.2 + 0.07 * t + 0.009 * Math.sin(16 * t), 0.3 + 0.011 * Math.cos(14 * t)]) => { let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647 - 0.5; const m = new C.InkModeler(st, 1), P = []; let q; for (let t = 0; t <= 1.2; t += 1 / hz) { const a = f(t); q = [a[0] + noise * r(), a[1] + noise * r()]; P.push(...m.push(q, t * 1000)); } const body = P.length; P.push(...m.finish(q)); return { P, q, m, body, f }; };
+  const err = o => { let e = 0; const T = []; for (let t = 0; t <= 1.2; t += 0.002) T.push(o.f(t)); for (const p of o.P) e = Math.max(e, Math.min(...T.map(a => Math.hypot(a[0] - p[0], a[1] - p[1])))); return e; };
+  const a = run(240, 0.0008), b = run(60, 0.0008), z = a.P[a.P.length - 1];
+  ok(z[0] === a.q[0] && z[1] === a.q[1], 'the line ends exactly where the pen lifted');
+  ok(err(a) < 0.0015 && err(b) < 0.0015, 'the modelled line stays within 1.5 px of the hand at 60 and 240 Hz');
+  ok(a.P.every(p => p.every(Number.isFinite)) && run(240, 0, 0).P.length > 280, 'finite; strength 0 keeps the raw points');
+  const still = new C.InkModeler(0.45, 1); still.push([0.5, 0.5], 0); ok(still.push([0.5, 0.5], 0).concat(still.push([0.5, 0.5], NaN), still.finish([0.5, 0.5])).every(p => Math.hypot(p[0] - 0.5, p[1] - 0.5) < 1e-6), 'equal or missing timestamps do not move the pen');
+  const mt = run(120, 0).m, x0 = mt.x; mt.tail([0.9, 0.9]); ok(mt.x === x0, 'the on-screen tail changes nothing');
+  const cv = C.inkCurve([[0, 0, 2], [100, 0, 4], [100, 100, 2]], 0.1), g2 = []; const g = { moveTo: (...q) => g2.push(q), lineTo: (...q) => g2.push(q), arc: (...q) => g2.push(q), closePath() {} };
+  ok(cv.length > 8 && cv[0][0] === 0 && cv[cv.length - 1][1] === 100, 'a sharp bend is cut finely, ends kept'); C.inkOutline(g, cv); ok(g2.length && g2.every(q => q.every(Number.isFinite)), 'outline is finite');
+  g2.length = 0; C.inkOutline(g, [[5, 5, 3], [5, 5, 3]]); ok(g2.length === 2, 'a dot is one circle');
+  const poly = P => { const o = []; for (let i = 1; i < P.length; i++) for (let j = 0; j < 30; j++) { const w = 0.002 * Math.sin(i * 7 + j * 2.3); o.push([P[i - 1][0] + (P[i][0] - P[i - 1][0]) * j / 30 + w, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * j / 30 - w]); } o.push(P[P.length - 1]); return o; };
+  const R = P => { const r = C.recognizeShape(poly(P), 1.414); return r ? (r.poly ? 'poly' + (r.points.length - 1) : r.tool) : null; };
+  ok(R([[.2, .5], [.3, .3], [.4, .5], [.2, .5]]) === 'poly3', 'triangle'); ok(R([[.5, .3], [.6, .4], [.5, .5], [.4, .4], [.5, .3]]) === 'poly4', 'diamond'); ok(R([[.2, .5], [.6, .5], [.52, .45], [.6, .5], [.52, .55]]) === 'arrow', 'arrow drawn in one go');
+  ok([[[.2, .5], [.25, .55], [.4, .35]], [[.2, .2], [.3, .2], [.25, .35]], [[.2, .2], [.3, .2], [.2, .3], [.3, .3]], [[.2, .25], [.25, .2], [.25, .4]]].every(P => R(P) === null), 'a tick, 7, Z and 1 stay handwriting');
+  const pen = { page: 1, tool: 'pen', points: [[0.1, 0.1], [0.2, 0.2]] }; ok(C.validStroke(Object.assign({ sh: 0.4, poly: true }, pen)), 'shading and polygon fields valid'); bad(pen, { sh: 2 }, 'shading out of range rejected'); bad(pen, { poly: 1 }, 'poly must be boolean');
+  ok(C.tiltShade({ altitudeAngle: 1.2 }) === 0 && C.tiltShade({ altitudeAngle: 0.3 }) === 1 && C.tiltShade({ tiltX: 65, tiltY: 0 }) > 0.5 && C.tiltShade({}) === 0, 'tilt: writing 0, lying 1, old API too');
+}
+
 console.log('STUDIO INK CORE OK: ' + n + ' checks');
