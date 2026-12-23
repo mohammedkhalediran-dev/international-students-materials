@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS } from "./assistant-eval.js";
+import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS, runRetrievalCheck } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -636,7 +636,7 @@ export async function findSources(env, question, history, sem, isAdmin) {
   if (latinCount(words) < 2) words = [...(await englishTerms(env, question + (prev ? " (" + prev + ")" : ""))), ...words];
   // بحث هجين (كلمات + معنى) يصحّح نفسه؛ weak يعني أن المحاضرات لا تجيب السؤال على الأرجح
   const r = await retrieve(env, { query: question, words, courses: sem && !isAdmin ? courseIdsOf(sem) : null, expand: englishTerms });
-  const out = r.items; out.weak = r.weak; out.corrected = r.corrected;
+  const out = r.items; out.weak = r.weak; out.corrected = r.corrected; out.reranked = r.reranked; out.words = words;
   return out;
 }
 
@@ -905,6 +905,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "probe") return json(await runProbe(env, user, eo));
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
     if (set === "medtargets") { const all = url.searchParams.get("level") === "all", qs = await medRunList(env, all ? "all" : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => all || x.run).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "retrieval") return json(await runRetrievalCheck(env, { only: (url.searchParams.get("only") || "").split(",").filter(Boolean) || null }));
     if (set === "med") return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0, q: url.searchParams.get("q"), qid: url.searchParams.get("qid") }, url.searchParams.get("target")));
     return json(set === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
