@@ -78,7 +78,8 @@ export const FORMAT_V12 = [
    both    = المصادر أولاً ثم المعرفة الطبية في قسم منفصل (الافتراضي) */
 export const KMODES = ["source", "medical", "both"];
 export const kmodeOf = (v) => (KMODES.includes(v) ? v : "both");
-export function kmodeRule(kmode, explain) {
+// sources: هل أُعطي النموذج مقاطع أو نص محاضرة؟ بلاها لا قسم «من محاضراتك» فارغاً في كل جواب عام (رأيناه 23 ديسمبر، ومعه رقم صفحة وهمي «م0 · ص 0»)
+export function kmodeRule(kmode, explain, { sources = true } = {}) {
   const ar = explain === "ar";
   if (kmode === "source") return [
     "Knowledge mode: Medixa sources only.",
@@ -92,6 +93,12 @@ export function kmodeRule(kmode, explain) {
     "- No lecture excerpts are given: answer from your own medical knowledge, at the depth the student needs.",
     "- Where it matters, say how certain the point is (well established, debated, or depends on the case).",
     "- Name standard textbooks only in general terms (for example Guyton, Robbins, Harrison). Never invent a lecture, page, study or reference."
+  ].join("\n");
+  if (!sources) return [
+    "Knowledge mode: Medixa sources + medical knowledge.",
+    "- No lecture excerpts matched this question. Don't write a lecture section and don't cite any lecture or page.",
+    "- Begin with this one line, then answer from your own medical knowledge: " + (ar ? "«لم أجد هذا في محاضراتك المرفوعة، والجواب من المعرفة الطبية العامة.»" : "\"This isn't in your uploaded lectures; the answer is from general medical knowledge.\""),
+    "- For greetings, thanks or questions about the site, skip that line and just answer."
   ].join("\n");
   return [
     "Knowledge mode: Medixa sources + medical knowledge.",
@@ -131,7 +138,7 @@ export function parseSession(text) {
 export const REASONING_V14 = [
   "Medical reasoning:",
   "- A clinical case: list the key findings, then a differential diagnosis ranked from most to least likely with the finding for and against each, the most likely diagnosis, the next best test or step, and any missing or contradictory information.",
-  "- A multiple-choice question: the correct option first, then why it is right and why each other option is wrong.",
+  "- A multiple-choice question: first one or two lines with the step that decides it (the calculation with its numbers, or the deciding finding), then the correct option on its own line, then why each other option is wrong. The option you name must match that working.",
   "- Lab values or images: say what is abnormal, what it points to and what else could explain it. If an image is unclear, say what you can't see instead of guessing.",
   "- If the student describes a real patient, end with one line that Medixa is a learning tool and doesn't replace a clinician's assessment."
 ].join("\n");
@@ -1052,7 +1059,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
     // only=: نماذج بعينها (للمشرف حين يعيد فحص نموذج تعطل)، ويُقبل حتى إن لم يكن في تشغيل اليوم
     const only = String(url.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter(Boolean);
-    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" || lv === "dir" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" || lv === "dir" || lv === "trap" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
     if (set === "retrieval") return json(await runRetrievalCheck(env, { only: only.length ? only : null }));
     // خطأ غير متوقع أثناء فحص نموذج: رسالته نصاً (JSON) بدل صفحة خطأ، حتى يُعرف السبب الحقيقي
     if (set === "med") {
@@ -1249,7 +1256,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (follow) parts.push(FOLLOW_NOTE);
     // أسماء عربية معتمدة فقط للمصطلحات الظاهرة هنا، وإلا يبقى المصطلح الإنجليزي (النماذج تخترع ترجمات خاطئة)
     if (rulesLast && (explain === "ar" || replyLang !== "en")) parts.push(glossaryBlock([question, parts.slice(1).join("\n")].join("\n")));
-    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain) : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
+    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain, { sources: found.length > 0 || pages.length > 0 || !!context.trim() }) : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
     const asked = v12 ? question + v12Tail(question, history, explain, smallTalk) : question + langTail(replyLang); // v12: ذيل الإنجليزية فقط حين لم يطلب الطالب العربية
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
     return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
@@ -1275,10 +1282,11 @@ export async function handleAssistant(req, env, opts = {}) {
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
         if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
-        if (reg.size) {
+        // بلا مصادر أيضاً: «(م0، ص 0)» يخترعه النموذج أحياناً، فيظهر شارة صفحة وهمية
+        if (reg.size || /م\s?\d/.test(r.text || "")) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
-          send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) }); // تبقى فقط المصادر التي ذكرها الجواب فعلاً
+          if (reg.size) send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) }); // تبقى فقط المصادر التي ذكرها الجواب فعلاً
         }
         let conversation = null, msg = null;
         if (mode === "ask" && !evalRun && !gone) {
@@ -1324,7 +1332,7 @@ export async function handleAssistant(req, env, opts = {}) {
       if (!items.length) throw new Error("bad_json");
       return json({ ok: true, mode, items, via: r.via, quota });
     }
-    const chk = cards.length ? checkCitations(r.text, cards.length) : null;
+    const chk = cards.length || /م\s?\d/.test(r.text || "") ? checkCitations(r.text, cards.length) : null;
     return json({ ok: true, mode, answer: chk ? chk.text : r.text, sources: chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards, via: r.via, quota });
   } catch (e) {
     console.error("assistant", String(e && e.message).slice(0, 200));
