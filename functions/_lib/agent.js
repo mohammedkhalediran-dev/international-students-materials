@@ -9,6 +9,8 @@ import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { listMistakes } from "./assistant-study.js";
 
 export const MAX_STEPS = 4;
+// وضع «مصادري فقط»: لا ويكيبيديا. وضع «المعرفة الطبية»: الأدوات كلها (الاختبارات والخطط تُطلب صراحةً)
+export const toolsFor = (kmode) => (kmode === "source" ? AGENT_TOOLS.filter((t) => t.function.name !== "search_web") : AGENT_TOOLS);
 
 const fn = (name, description, properties, required = []) => ({ type: "function", function: { name, description, parameters: { type: "object", properties, required } } });
 export const AGENT_TOOLS = [
@@ -317,7 +319,7 @@ export async function runAgent(c) {
         // وكيل بطيء (مزوّد مزدحم): نتوقف ونجيب مباشرة بدل أن ينتظر الطالب دقائق
         if (c.deadline && Date.now() > c.deadline) throw new Error("agent_slow");
         let streamed = "";
-        const res = await chatStep(p, c, msgs, step < MAX_STEPS ? AGENT_TOOLS : null, (d) => { streamed += d; shown = true; c.emit({ d }); });
+        const res = await chatStep(p, c, msgs, step < MAX_STEPS ? toolsFor(c.kmode) : null, (d) => { streamed += d; shown = true; c.emit({ d }); });
         if (!res.calls.length) {
           if (!res.content.trim()) throw new Error(p.name + " empty");
           return { text: res.content, via: p.name, steps: step };

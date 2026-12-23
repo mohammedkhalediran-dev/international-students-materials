@@ -29,7 +29,7 @@
   var chat = AIChat.mount(root, {
     full: true, picker: true, home: "index.html",
     conversation: id && /^[A-Za-z0-9-]{8,40}$/.test(id) ? id : null,
-    note: "يعرف موادك ويذكر المحاضرة والصفحة. قد يخطئ، فراجع الملف."
+    note: "أداة تعليمية: يذكر المحاضرة والصفحة، وقد يخطئ، ولا يغني عن التقييم الطبي."
   });
   // سؤال كتبه الطالب في لوحة «ابحث واسأل» (js/quick.js): يُرسل مرة واحدة
   try { var now = sessionStorage.getItem("ms.askNow"); sessionStorage.removeItem("ms.askNow"); if (now && chat && !id) chat.ask(now.slice(0, 500), "ask"); } catch (e) { /* محجوب */ }

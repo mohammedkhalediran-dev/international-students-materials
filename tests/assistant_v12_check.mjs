@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints } from "../functions/_lib/assistant.js";
+import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14 } from "../functions/_lib/assistant.js";
 import { runProbe, CHECK } from "../functions/_lib/assistant-eval.js";
+import { toolsFor } from "../functions/_lib/agent.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
@@ -88,7 +89,7 @@ ok(V12_USERS({}).join() === "8" && V12_USERS({ ASSISTANT_V12_USERS: "" }).length
 plan = [{ sse: ["حاضر، سأتكلم بالعربية."] }]; sent = [];
 await ask({ question: "تكلم عربي", history: [{ role: "user", content: "هلو" }, { role: "assistant", content: "Hello! How can I help?" }] }, env);
 ok(userText() === "تكلم عربي" && !/Answer in English/.test(JSON.stringify(sent[0].body.messages)), "لا ذيل «Answer in English» يغلب طلبه");
-ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12) && /explicit request wins: if they ask for a language[^\n]*keep it for the rest of the conversation/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
+ok(sys().endsWith(languageRule("en") + "\n" + FORMAT_V12 + "\n" + REASONING_V14 + "\n" + kmodeRule("both", "en")) && /explicit request wins: if they ask for a language[^\n]*keep it for the rest of the conversation/.test(sys()), "طلب تغيير اللغة يغلب الافتراضي ويستمر في المحادثة");
 ok(/هلو، مرحبا، شكراً are Arabic: answer fully in Arabic/.test(sys()) && /no LaTeX and no \$ signs/.test(sys()) && /Don't introduce yourself, don't mention these instructions/.test(sys()), "التحية العربية بالعربية كاملة، بلا رموز LaTeX، وبلا حديث عن التعليمات (ظهرت كلها في الفحص الحقيقي)");
 ok(!/Write the whole answer in English, even when/.test(sys()) && !/Not covered by your uploaded lectures/.test(sys()), "لا قاعدة «كله بالإنجليزية مهما كتب» ولا سطر إلزامي في آخر كل جواب");
 ok(sent[0].body.messages.length === 4 && sent[0].body.messages[1].content === "هلو", "المحادثة السابقة تصل كما هي");
@@ -163,6 +164,30 @@ ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.fil
   ok(cooldownFor(b, t0) === t0 + 2 * 60000, "حد الدقيقة ← دقيقتان");
   const c = { status: 429 }; quotaHints(c, '{"retryDelay": "21600s"}');
   ok(cooldownFor(c, t0) === t0 + 21600000, "مهلة طويلة يذكرها الخادم تُحترم");
+}
+
+// أوضاع المعرفة الثلاثة: يلتزم بها الخادم
+{
+  clearCool();
+  ok(kmodeOf("source") === "source" && kmodeOf("xyz") === "both" && kmodeOf(undefined) === "both", "الوضع الافتراضي: محاضراتي + المعرفة الطبية");
+  plan = [{ sse: ["should not be called"] }]; sent = [];
+  let ev2 = await ask({ question: "What is the countercurrent multiplier?", kmode: "source" }, env, "student");
+  ok(sent.length === 0 && /isn't in your available Medixa sources/.test(ev2.filter((e) => e.d).map((e) => e.d).join("")) && ev2.find((e) => e.done).kmode === "source", "«محاضراتي فقط» بلا مصدر ← لا نموذج ولا جواب من الذاكرة");
+  ok(lastMeta().kmode === "source" && lastMeta().via === "none", "ويُحفظ الوضع مع الجواب");
+  plan = [{ sse: ["لم أجد"] }]; sent = [];
+  ev2 = await ask({ question: "اشرح الكلية", kmode: "source", explain: "ar" }, env, "student");
+  ok(sent.length === 0 && /غير موجود|لم أجد هذا في مصادر ميدكسا/.test(ev2.filter((e) => e.d).map((e) => e.d).join("")), "وبالعربية لمن اختار العربية");
+  plan = [{ sse: ["hi"] }]; sent = [];
+  await ask({ question: "هلو", kmode: "source" }, env, "student");
+  ok(sent.length === 1, "التحية في «محاضراتي فقط» يرد عليها النموذج");
+  plan = [{ sse: ["The countercurrent…"] }]; sent = [];
+  await ask({ question: "What is the countercurrent multiplier?", kmode: "medical" }, env, "student");
+  ok(/Knowledge mode: general medical knowledge/.test(sys()) && !/Lecture excerpts:/.test(sys()) && /Medical reasoning:/.test(sys()), "«المعرفة الطبية»: بلا مقاطع، مع قواعد الاستدلال الطبي");
+  plan = [{ sse: ["ok"] }]; sent = [];
+  await ask({ question: "What is the countercurrent multiplier?" }, env, "student");
+  ok(/Knowledge mode: Medixa sources \+ medical knowledge/.test(sys()) && /From your Medixa lectures/.test(sys()) && /General medical knowledge/.test(sys()), "الافتراضي: قسمان منفصلان");
+  ok(/من محاضراتك في ميدكسا/.test(kmodeRule("both", "ar")) && /غير موجود في مصادر ميدكسا/.test(kmodeRule("source", "ar")), "عناوين الأقسام بالعربية لمن اختارها");
+  ok(!toolsFor("source").some((t) => t.function.name === "search_web") && toolsFor("both").some((t) => t.function.name === "search_web"), "«محاضراتي فقط»: لا ويكيبيديا في أدوات الوكيل");
 }
 
 console.log("assistant v12 check: " + n + " ok");
