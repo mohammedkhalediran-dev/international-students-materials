@@ -89,6 +89,7 @@
       <div class="stats" id="stats" aria-label="إحصاءات الحسابات"></div>
       <div class="panel">
         <div class="panelhead"><h2>جميع الحسابات <span class="pill num" id="totalPill"></span></h2><span class="subtle">«نشط» = الحساب مفعّل، وليس بالضرورة متصلاً الآن</span></div>
+        <div class="limitreqs adm-only" id="limitReqs" hidden></div>
         <div class="toolbar" role="search">
           <div class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" class="field" type="search" placeholder="ابحث بالاسم أو البريد الإلكتروني…" aria-label="البحث عن مستخدم بالاسم أو البريد" autocomplete="off"></div>
           <select class="field" id="roleFilter" aria-label="تصفية حسب الدور"><option value="">كل الأدوار</option><option value="admin">مشرف</option><option value="student">طالب</option><option value="uploader">رافع ملفات</option><option value="rep">ممثل الدفعة</option></select>
@@ -205,6 +206,24 @@
   <div class="dialoghead"><h2 id="detailTitle">تفاصيل الحساب</h2><button type="button" class="iconbtn" data-close aria-label="إغلاق"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <div class="dialogbody" id="detailBody"></div>
   <div class="dialogfoot"><button type="button" class="btn" id="detailNotify">إشعار لهذا الطالب</button><button type="button" class="btn danger adm-only" id="detailSignout">إنهاء كل جلساته</button><button type="button" class="btn adm-only" id="detailResetPw">كلمة مرور مؤقتة</button><button type="button" class="btn danger adm-only" id="detailDelete">حذف الحساب نهائياً</button><button type="button" class="btn adm-only" id="detailEdit"><svg aria-hidden="true"><use href="#i-edit"/></svg>تعديل</button><button type="button" class="btn" data-close>إغلاق</button></div>
+</dialog>
+
+<dialog id="limitDlg" aria-labelledby="limitTitle">
+  <div class="dialoghead"><h2 id="limitTitle">حد أسئلة المساعد</h2><button type="button" class="iconbtn" data-close aria-label="إغلاق"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <div class="dialogbody">
+    <p><strong id="limitWho"></strong><br><span class="subtle">الآن: <span id="limitNow"></span></span></p>
+    <fieldset class="limitpick"><legend>عدد الأسئلة في اليوم</legend>
+      <label><input type="radio" name="limitPick" value="base"> الحد العام: <span id="limitBaseN">30</span></label>
+      <label><input type="radio" name="limitPick" value="60"> 60</label>
+      <label><input type="radio" name="limitPick" value="100"> 100</label>
+      <label><input type="radio" name="limitPick" value="200"> 200</label>
+      <label><input type="radio" name="limitPick" value="open"> مفتوح</label>
+      <label><input type="radio" name="limitPick" value="custom"> رقم آخر <input class="field num" id="limitCustom" type="number" min="1" max="500" inputmode="numeric" aria-label="رقم آخر"></label>
+    </fieldset>
+    <p class="hint">«مفتوح» يلغي حد هذا الطالب وحده، وتبقى الحصة المجانية اليومية للموقع كله كما هي، فما يستعمله يُنقص من نصيب الباقين.</p>
+    <p class="formerror" id="limitError" role="alert"></p>
+  </div>
+  <div class="dialogfoot"><button type="button" class="btn" data-close>إلغاء</button><button type="button" class="btn primary" id="limitSave">حفظ</button></div>
 </dialog>
 
 <dialog id="notifyDlg" aria-labelledby="notifyTitle">

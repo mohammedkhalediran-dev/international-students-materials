@@ -160,12 +160,14 @@
         '<td class="stagecol"><span class="muted">' + esc(u.semester ? SEM[u.semester] : "غير محدد") + "</span></td>" +
         "<td>" + roleBadge(u.role) + (u.role === "rep" && u.scope ? ' <small class="muted">' + esc(SEM[u.scope]) + "</small>" : "") + "</td><td>" + statusBadge(u) + "</td>" +
         '<td class="c-actions"><div class="rowactions">' +
+        '<button type="button" class="iconbtn qlim adm-only" data-action="qlimit" data-id="' + u.id + '" aria-label="حد أسئلة المساعد لـ ' + esc(u.name) + '" title="حد أسئلة المساعد اليومي">' + limLabel(u.id) + "</button>" +
         '<button type="button" class="iconbtn" data-action="detail" data-id="' + u.id + '" aria-label="تفاصيل ' + esc(u.name) + '" title="تفاصيل الحساب">' + icon("eye") + "</button>" +
         '<button type="button" class="iconbtn" data-action="edit" data-id="' + u.id + '" aria-label="تعديل ' + esc(u.name) + '" title="تعديل الحساب">' + icon("edit") + "</button>" +
         '<button type="button" class="iconbtn ' + (u.active ? "stop" : "go") + '" data-action="status" data-id="' + u.id + '"' + (lockStatus ? " disabled" : "") +
         ' aria-label="' + (u.active ? "إيقاف " : "إعادة تفعيل ") + esc(u.name) + '" title="' + esc(lockStatus || (u.active ? "إيقاف الحساب" : "إعادة التفعيل")) + '">' + icon(u.active ? "stop" : "check") + "</button>" +
         "</div></td></tr>";
     }).join("");
+    loadLimits(rows.map(function (u) { return u.id; }));
     var filtered = query().toString() !== "";
     if (!rows.length) {
       if (filtered) showState("empty", "لا توجد حسابات تطابق البحث.", "مسح الفلاتر وإظهار الجميع", resetFilters);
@@ -199,7 +201,72 @@
   $("rows").addEventListener("click", function (e) {
     var b = e.target.closest("[data-action]"); if (!b || b.disabled) return;
     var id = Number(b.getAttribute("data-id"));
-    ({ detail: detail, edit: edit, status: askStatus })[b.getAttribute("data-action")](id, b);
+    ({ detail: detail, edit: edit, status: askStatus, qlimit: openLimit })[b.getAttribute("data-action")](id, b);
+  });
+
+  /* ---------- حد أسئلة المساعد (المشرف فقط؛ الخادم يرفض غيره) ----------
+     الخادم نفسه الذي تستعمله لوحة المساعد: /api/assistant/limits. من ليس له حد خاص على الحد العام. */
+  var LIM = { base: 30, max: 500, of: {}, requests: [] };
+  function limLabel(id) { var x = LIM.of[id]; return '<span class="qlim-t">' + (x ? (x.open ? "مفتوح" : NUM.format(x.daily)) : NUM.format(LIM.base)) + "</span>"; }
+  function limText(x) { return x && x.open ? "مفتوح (بلا حد شخصي)" : x ? NUM.format(x.daily) + " سؤالاً يومياً" : NUM.format(LIM.base) + " سؤالاً يومياً (الحد العام)"; }
+  function loadLimits(ids) {
+    if (document.body.classList.contains("rep-mode") || !ids.length) return;
+    api("GET", "assistant/limits?ids=" + ids.join(",")).then(function (r) {
+      if (r.status !== 200 || !r.data || !r.data.ok) return;
+      LIM.base = r.data.base; LIM.max = r.data.max; LIM.requests = r.data.requests || [];
+      ids.forEach(function (id) { delete LIM.of[id]; });
+      (r.data.of || []).forEach(function (x) { LIM.of[x.id] = x; });
+      [].forEach.call(document.querySelectorAll('[data-action="qlimit"]'), function (b) { b.innerHTML = limLabel(Number(b.getAttribute("data-id"))); b.classList.toggle("is-custom", !!LIM.of[Number(b.getAttribute("data-id"))]); });
+      renderRequests();
+    });
+  }
+  function renderRequests() {
+    var box = $("limitReqs"); if (!box) return;
+    var open = LIM.requests.filter(function (x) { return x.status === "open"; });
+    box.hidden = !open.length;
+    if (!open.length) { box.innerHTML = ""; return; }
+    box.innerHTML = '<h3>' + icon("bell") + 'طلبات زيادة حد أسئلة المساعد <span class="pill num">' + NUM.format(open.length) + '</span></h3><p class="subtle">الطالب يرسل الطلب حين تنفد أسئلته. لا يتغير حده قبل قرارك.</p><ul class="reqlist">' +
+      open.map(function (x) {
+        return '<li data-req="' + x.id + '"><div><strong>' + esc(x.name) + "</strong>" + (x.username ? ' <span class="muted">@' + esc(x.username) + "</span>" : "") + (x.note ? '<p class="muted">' + esc(x.note) + "</p>" : "") + "</div>" +
+          '<div class="reqacts"><button type="button" class="btn" data-dec="approve" data-daily="100">اقبل 100</button><button type="button" class="btn" data-dec="approve" data-open="1">اقبل مفتوحاً</button><button type="button" class="btn" data-dec="refuse">ارفض</button></div></li>';
+      }).join("") + "</ul>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("#limitReqs [data-dec]"); if (!b) return;
+    var li = b.closest("[data-req]"), body = { request_id: Number(li.getAttribute("data-req")), decision: b.getAttribute("data-dec") };
+    if (b.getAttribute("data-daily")) body.daily = Number(b.getAttribute("data-daily"));
+    if (b.getAttribute("data-open")) body.open = true;
+    [].forEach.call(li.querySelectorAll("button"), function (x) { busy(x, true); });
+    api("POST", "assistant/limits", body).then(function (r) {
+      if (r.status !== 200 || !r.data || !r.data.ok) { [].forEach.call(li.querySelectorAll("button"), function (x) { busy(x, false); }); toast("تعذّر حفظ القرار. أعد المحاولة.", true); return; }
+      toast(body.decision === "refuse" ? "رُفض الطلب، وبقي حد الطالب كما هو." : "قُبل الطلب: " + limText(r.data.limit), false);
+      loadLimits((list.users || []).map(function (u) { return u.id; }).concat(r.data.user_id ? [r.data.user_id] : []));
+    });
+  });
+  var limitFor = null;
+  function openLimit(id, from) {
+    var u = findUser(id); if (!u) return;
+    limitFor = id;
+    $("limitWho").textContent = u.name; $("limitNow").textContent = limText(LIM.of[id]); $("limitError").textContent = "";
+    var x = LIM.of[id], v = !x ? "base" : x.open ? "open" : [60, 100, 200].indexOf(x.daily) !== -1 ? String(x.daily) : "custom";
+    [].forEach.call(document.querySelectorAll('input[name="limitPick"]'), function (r) { r.checked = r.value === v; });
+    $("limitCustom").value = v === "custom" ? x.daily : ""; $("limitBaseN").textContent = NUM.format(LIM.base); $("limitCustom").max = LIM.max;
+    openDialog("limitDlg", from);
+  }
+  if ($("limitSave")) $("limitSave").addEventListener("click", function () {
+    var pick = document.querySelector('input[name="limitPick"]:checked'); if (!pick || !limitFor) return;
+    var body = { user_id: limitFor };
+    if (pick.value === "base") body.reset = true; else if (pick.value === "open") body.open = true;
+    else body.daily = Number(pick.value === "custom" ? $("limitCustom").value : pick.value);
+    if (body.daily != null && !(body.daily >= 1 && body.daily <= LIM.max && Math.floor(body.daily) === body.daily)) { $("limitError").textContent = "اكتب رقماً صحيحاً من 1 إلى " + NUM.format(LIM.max) + "."; return; }
+    var btn = $("limitSave"); busy(btn, true);
+    api("POST", "assistant/limits", body).then(function (r) {
+      busy(btn, false);
+      if (r.status !== 200 || !r.data || !r.data.ok) { $("limitError").textContent = r.data && r.data.error === "bad_daily" ? "الرقم غير مسموح." : errText(r); return; }
+      if (r.data.custom) LIM.of[limitFor] = { id: limitFor, daily: r.data.daily, open: r.data.open }; else delete LIM.of[limitFor];
+      var b = document.querySelector('[data-action="qlimit"][data-id="' + limitFor + '"]'); if (b) { b.innerHTML = limLabel(limitFor); b.classList.toggle("is-custom", !!LIM.of[limitFor]); }
+      $("limitDlg").close(); toast("حُفظ: " + limText(LIM.of[limitFor]), false);
+    });
   });
 
   /* ---------- التفاصيل ---------- */
