@@ -796,7 +796,7 @@
         return r.text().then(function (t) { try { return JSON.parse(t); } catch (e) { return { ok: false, error: "HTTP " + r.status + " · " + String(t).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) }; } });
       });
     }
-    function chip(text, fn) { var c = el("button", "ai-chip", T(text)); c.type = "button"; c.addEventListener("click", fn); return c; }
+    function ocrChip(text, fn) { var c = el("button", "ai-chip", T(text)); c.type = "button"; c.addEventListener("click", fn); return c; }
     function ocrState(d) {
       if (d.staged) return T("قُرئ وينتظر مراجعتك");
       if (d.error === "ocr") return T("محفوظ في الفهرس") + " · " + d.pages + " " + T("صفحة");
@@ -825,7 +825,7 @@
             var out = el("div", ""); li.appendChild(out);
             var row = el("div", "ai-acts"); row.style.flexWrap = "wrap"; row.style.gap = "6px"; row.style.marginInlineStart = "0"; li.appendChild(row);
             function act(what, label) {
-              return chip(label, function () {
+              return ocrChip(label, function () {
                 if (busy) return;
                 setBusy(true); st.textContent = T("انتظر…") + (what === "read" ? " " + T("القراءة قد تأخذ دقيقة أو دقيقتين") : "");
                 ocrCall("api/assistant/kb/ocr?id=" + encodeURIComponent(d.id) + "&do=" + what, "POST").then(function (r) {
@@ -851,7 +851,7 @@
             }
             buttons(); ul.appendChild(li);
           });
-          var off = chip("أوقف الكل: أخرج كل ما قُرئ بالصور من الفهرس", function () {
+          var off = ocrChip("أوقف الكل: أخرج كل ما قُرئ بالصور من الفهرس", function () {
             if (off.dataset.sure !== "1") { off.dataset.sure = "1"; off.textContent = T("اضغط مرة أخرى للتأكيد"); return; }
             ocrCall("api/assistant/kb/ocr?do=off", "POST").then(function () { draw(); });
           });
