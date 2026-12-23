@@ -89,7 +89,7 @@
   const wrLevel = wr => { let best = 4, bd = Infinity; if (!Array.isArray(wr)) return best; WR_LEVELS.forEach((L, i) => { const d = Math.abs(wr[0] - L[0]) + Math.abs(wr[1] - L[1]) / 2; if (d < bd) { bd = d; best = i; } }); return best; };
   /* tools that have a settings sheet, and the engine style group behind each (shapes share one, text and sticky share one) */
   const SETG = { pen: 'pen', brush: 'pen', highlight: 'highlight', eraser: 'eraser', line: 'shape', rectangle: 'shape', ellipse: 'shape', arrow: 'shape', text: 'text', sticky: 'text' };
-  const TITLES = { pen: 'إعدادات القلم', brush: 'إعدادات الفرشاة', highlight: 'إعدادات التظليل', eraser: 'إعدادات الممحاة', line: 'إعدادات الخط', rectangle: 'إعدادات المستطيل', ellipse: 'إعدادات الدائرة', arrow: 'إعدادات السهم', text: 'إعدادات النص', sticky: 'إعدادات الملاحظة اللاصقة', lasso: 'إعدادات التحديد' };
+  const TITLES = { pen: 'إعدادات القلم', brush: 'إعدادات الفرشاة', highlight: 'إعدادات التظليل', eraser: 'إعدادات الممحاة', line: 'إعدادات الشكل', rectangle: 'إعدادات الشكل', ellipse: 'إعدادات الشكل', arrow: 'إعدادات الشكل', text: 'إعدادات النص', sticky: 'إعدادات الملاحظة اللاصقة', lasso: 'إعدادات التحديد' };
   const SHORT = { pen: 'القلم', brush: 'الفرشاة', highlight: 'التظليل' };   /* the sheet's visible title (Notewise: «Pen») */
   const HOLD = 500, HEX6 = /^#[0-9a-f]{6}$/i;
   /* lp: a long press that just opened a tool. Its trailing click is dropped once, wherever it lands (the bar re-renders and,
@@ -164,8 +164,10 @@
   const quickFor = () => tablet() && !!!!SETG[S.tool];
   const quickOn = () => quickFor() && cfg.quick !== false;   /* the chevron at the end of the bar hides / shows it (Notewise) */
   /* the quick bar's first button shows what is drawing: the line for the pen, the brush, or the tool itself */
-  const kindKey = () => S.tool === 'pen' ? (isBrush() ? 'brush' : 'pen') : S.tool;
-  const kindSvg = k => k === 'pen' ? svg(I.curve) : svg((byId[k] || byId.pen).icon);
+  const FORMS = { triangle: '<path d="M12 5 20.5 19h-17z"/>', diamond: '<path d="m12 3.5 8.5 8.5-8.5 8.5L3.5 12z"/>' };
+  const formNow = () => S.tool === 'rectangle' ? (S.styles.shape.form || 'rectangle') : S.tool;
+  const kindKey = () => S.tool === 'pen' ? (isBrush() ? 'brush' : 'pen') : formNow();
+  const kindSvg = k => k === 'pen' ? svg(I.curve) : FORMS[k] ? svg(FORMS[k]) : svg((byId[k] || byId.pen).icon);
   function render() {
     root.replaceChildren(); root.dataset.side = cfg.side; document.body.classList.remove('st-has-quick');
     const tab = tablet(), shown = cfg.order.filter(id => !cfg.hidden.includes(id));
@@ -403,6 +405,7 @@
     upd.push(() => { const c = String(sty().color || '').toLowerCase(); wrap.querySelectorAll('.ts-sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.color === c))); if (HEX6.test(c) && ci.value !== c) ci.value = c; });
     return wrap;
   }
+  function plainColors(list) { const b = div('ts-carea'), w = colors(list); b.append(txt('span', 'ts-ct', 'اللون'), w); return b; }
   function seg(label, attr, list, get, set) {
     const s = div('ts-seg'); s.setAttribute('role', 'group'); s.setAttribute('aria-label', label);
     for (const [v, t, hint] of list) { const b = document.createElement('button'); b.type = 'button'; b.dataset[attr] = v; b.append(txt('span', '', t)); if (hint) b.append(txt('small', '', hint)); b.onclick = () => set(v); s.append(b); }
@@ -623,23 +626,26 @@
       };
       clrSec.append(clrBtn);
     } else if (g === 'shape') {
-      ts.append(txt('p', 'ts-hint ts-shared', 'تنطبق على الخط والمستطيل والدائرة والسهم.'));
-      sec('اللون').append(colors(PEN_COLORS));
-      sec('نمط الخط').append(seg('نمط الخط', 'dash', [['solid', 'متصل'], ['dashed', 'متقطع'], ['dotted', 'منقط']], () => sty().dash || 'solid', v => put({ dash: v })));
-      sec('', 'ts-tight').append(range('ts-width', 'السُمك', 1, 20, 1, () => sty().width, v => put({ width: v }), v => String(+(+v).toFixed(1))),
-        toggle('ts-snap', 'محاذاة الزاوية (15°)', () => S.snap, v => { M.setSnap(v); const s2 = $('studio-snap'); if (s2) s2.checked = !!v; refreshSet(); }));
-      if (S.tool === 'arrow') sec('رأس السهم').append(seg('رأس السهم', 'head', [['end', 'طرف واحد'], ['both', 'طرفان']], () => sty().head || 'end', v => put({ head: v })));
+      const FN = { line: 'خط', arrow: 'سهم', rectangle: 'مستطيل', ellipse: 'دائرة', triangle: 'مثلث', diamond: 'معيّن' }, FI = { none: 'بلا', tint: 'شفافة', solid: 'ممتلئة' }, box = '<rect x="5" y="6" width="14" height="12" rx="2"';
+      const pick = v => { const t = FORMS[v] ? 'rectangle' : v; if (t === 'rectangle') M.setStyle('shape', { form: v }); if (S.tool !== t) { M.setTool(t); openSet(false); } else refreshSet(); };
+      const heads = crow('رأس السهم', iconSeg('رأس السهم', 'head', [['end', byId.arrow.icon, 'طرف واحد'], ['both', '<path d="M5 19 19 5"/><path d="M10 5h9v9M14 19H5v-9"/>', 'طرفان']], () => sty().head || 'end', v => put({ head: v })), { sub: () => sty().head === 'both' ? 'طرفان' : 'طرف واحد' });
+      const fills = crow('التعبئة', iconSeg('التعبئة', 'fill', [['none', box + '/>', 'بلا'], ['tint', box + ' fill="currentColor" fill-opacity=".25"/>', 'شفافة'], ['solid', box + ' fill="currentColor"/>', 'ممتلئة']], () => sty().fill || 'none', v => put({ fill: v })), { sub: () => FI[sty().fill || 'none'] });
+      upd.push(() => { heads.hidden = S.tool !== 'arrow'; fills.hidden = S.tool !== 'rectangle' && S.tool !== 'ellipse'; });
+      ts.append(crow('الشكل', iconSeg('الشكل', 'form', ['line', 'arrow', 'rectangle', 'ellipse', 'triangle', 'diamond'].map(k => [k, FORMS[k] || byId[k].icon, FN[k]]), formNow, pick), { sub: () => FN[formNow()] }), hr(),
+        plainColors(PEN_COLORS), hr(),
+        slider('ts-width', 'السُمك', 1, 20, 0.5, () => sty().width || 3, v => put({ width: v }), fmtW, { steppers: true }),
+        crow('نمط الخط', iconSeg('نمط الخط', 'dash', [['solid', I.solid, 'متصل'], ['dashed', I.dashed, 'متقطع'], ['dotted', I.dotted, 'منقط']], () => sty().dash || 'solid', v => put({ dash: v })), { sub: () => DASH_N[sty().dash || 'solid'] }),
+        fills, heads,
+        sw('ts-snap', 'محاذاة الزاوية (15°)', () => S.snap, v => { M.setSnap(v); const s2 = $('studio-snap'); if (s2) s2.checked = !!v; refreshSet(); },
+          'الخط يميل بزوايا ثابتة، والمستطيل يصير مربعاً، والدائرة منتظمة. وبدونها يستقيم الخط وحده إذا كان شبه أفقي أو عمودي.'),
+        txt('p', 'ts-ihint', 'بعد الرسم اسحب أطراف الشكل لتعديله، والمس أي شكل لتغيير لونه أو حذفه.'));
     } else if (g === 'text') {
-      ts.append(txt('p', 'ts-hint ts-shared', 'تنطبق على النص والملاحظة اللاصقة.'));
-      const row = div('ts-line'), lab = txt('label', '', 'الحجم'), sel = document.createElement('select'); sel.id = 'ts-size'; lab.htmlFor = 'ts-size';
-      const SZ = [12, 14, 16, 18, 20, 24, 28, 32, 40];
-      const fill = cur => { sel.replaceChildren(); for (const v of SZ.includes(cur) ? SZ : SZ.concat(cur).sort((a, b) => a - b)) { const o = document.createElement('option'); o.value = v; o.textContent = v; sel.append(o); } sel.value = String(cur); };
-      sel.onchange = () => put({ size: +sel.value });
-      const B = btn('ts-tog', 'عريض', '<b>B</b>', 'ts-bold'), It = btn('ts-tog', 'مائل', '<i>I</i>', 'ts-italic');
+      const SZ = [12, 14, 16, 18, 20, 24, 28, 32, 40], cur0 = Math.round(sty().size || 18), sizes2 = (SZ.includes(cur0) ? SZ : SZ.concat(cur0).sort((a, b) => a - b)).map(v => [v, String(v)]);
+      const B = btn('ts-isb', 'عريض', '<b>B</b>', 'ts-bold'), It = btn('ts-isb', 'مائل', '<i>I</i>', 'ts-italic'), bi = div('ts-isg'); bi.setAttribute('role', 'group'); bi.setAttribute('aria-label', 'نمط النص'); bi.append(B, It);
       B.onclick = () => put({ bold: !sty().bold }); It.onclick = () => put({ italic: !sty().italic });
-      upd.push(() => { const s = sty(), cur = Math.round(s.size || 18); if (sel.value !== String(cur)) fill(cur); B.setAttribute('aria-pressed', String(!!s.bold)); It.setAttribute('aria-pressed', String(!!s.italic)); });
-      fill(Math.round(sty().size || 18)); row.append(lab, sel, B, It); sec('النص').append(row);
-      sec('اللون').append(colors(INKS));
+      upd.push(() => { B.setAttribute('aria-pressed', String(!!sty().bold)); It.setAttribute('aria-pressed', String(!!sty().italic)); });
+      ts.append(plainColors(INKS), hr(), crow('الحجم', pillSelect('ts-size', 'حجم النص', sizes2, () => Math.round(sty().size || 18), v => put({ size: +v })), { forId: 'ts-size' }), crow('نمط النص', bi),
+        txt('p', 'ts-ihint', 'للنص والملاحظة اللاصقة. بعد الكتابة: اسحب النص لنقله، ومن زاويته لتغيير حجمه.'));
     } else if (g === 'lasso') {
       ts.append(
         crow('شكل التحديد', iconSeg('شكل التحديد', 'smode', [['free', I.lasso, 'حر'], ['rect', I.selrect, 'مستطيل']], selMode, setSelMode), { sub: () => selMode() === 'rect' ? 'اسحب مستطيلاً حوله' : 'ارسم حول ما تريد' }));
@@ -716,6 +722,8 @@
           item = { id: 'ts-sample', page: 1, tool: T, color: s.color, width: s.width, points: [uv(a[0], a[1], ch), uv(b[0], b[1], ch)], k: ch / 800 };
           if (s.dash && s.dash !== 'solid') item.dash = s.dash;
           if (T === 'arrow' && s.head === 'both') item.head = 'both';
+          if (T === 'rectangle' && s.form && s.form !== 'rectangle') Object.assign(item, { tool: 'pen', pen: 'technical', poly: true, points: C.formPoints(s.form, item.points[0], item.points[1]) });
+          if ((T === 'rectangle' || T === 'ellipse') && s.fill && s.fill !== 'none') { item.fill = s.color; if (s.fill === 'solid') item.fa = 1; }
         } else if (g === 'text') item = { id: 'ts-sample', page: 1, tool: S.tool, text: 'ملاحظتي Aa', color: s.color, size: s.size, bold: s.bold, italic: s.italic, points: [uv(10, 6, ch)], w: (cw - 20) / 800, h: (ch - 12) / ch };
         if (item) M.drawStroke(ctx, item, PW, H);
       }

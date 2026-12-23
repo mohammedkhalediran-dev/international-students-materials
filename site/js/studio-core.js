@@ -53,6 +53,7 @@
     if (s.wr != null && !(Array.isArray(s.wr) && s.wr.length === 2 && inR(s.wr[0], 0.1, 4) && inR(s.wr[1], s.wr[0], 4))) return false;
     if (s.sh != null && !inR(s.sh, 0, 1)) return false;
     if (s.poly != null && !isBool(s.poly)) return false;
+    if (s.fa != null && !inR(s.fa, 0.02, 1)) return false;
     if (s.rot != null && !inR(s.rot, -50, 50)) return false;
     if (s.k != null && !inR(s.k, 0.05, 20)) return false;
     if (s.bold != null && !isBool(s.bold)) return false;
@@ -591,6 +592,15 @@
     for (let i = 0; i < V.length; i++) { const a = V[i], b = V[(i + 1) % V.length]; if (Math.abs(b[1] - a[1]) < 0.12 * Math.abs(b[0] - a[0])) { const y = (a[1] + b[1]) / 2; a[1] = b[1] = y; } }
     return V;
   }
+  /* closed outline of a drawn form inside the box a-b */
+  function formPoints(form, a, b) {
+    const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    if (form === 'diamond') return [[mx, y0], [x1, my], [mx, y1], [x0, my], [mx, y0]];
+    return b[1] < a[1] ? [[x0, y0], [x1, y0], [mx, y1], [x0, y0]] : [[mx, y0], [x1, y1], [x0, y1], [mx, y0]];   /* drawn upwards: points down */
+  }
+  const isClosed = s => { const p = s.points, l = p.length - 1; return s.tool === 'rectangle' || s.tool === 'ellipse' || (!!s.poly && l > 2 && Math.hypot(p[0][0] - p[l][0], p[0][1] - p[l][1]) < 1e-6); };
+  /* A line almost level or upright becomes exactly so (within 2 degrees). dx, dy in px. */
+  function level(dx, dy) { const t = Math.tan(2 * Math.PI / 180); if (Math.hypot(dx, dy) < 40) return [dx, dy]; return Math.abs(dy) < Math.abs(dx) * t ? [dx, 0] : Math.abs(dx) < Math.abs(dy) * t ? [0, dy] : [dx, dy]; }
   /* Hold-to-snap: a hand-drawn line, ellipse or rectangle becomes the clean shape (axis-aligned corners a,b).
      Anything else (handwriting, scribbles, open curves) returns null so the ink stays as drawn. */
   function recognizeShape(pts, k) {
@@ -838,5 +848,5 @@
   }
 
   return { scribbleHits, LIMITS, TOOLS, SHAPES, PENS, DASHES, TIPS, OPS, MOUSE_PRESSURE, clamp, clamp01, validStroke, validList, migrate, newId, bounds, distToStroke, segDist, shapeSegments, SpatialIndex, thin, widthAt, History, transformStroke, TEMPLATES, BLANK_ID0, templateGeometry, validBlank, displayOrder, pointInPolygon, lassoHit, viewToPdf, displaySize, mergeById,
-    toIso, fromIso, rotateIso, boxCorners, arrowHead, arrowHeadSize, penStyle, penWidths, smoothPoints, strokeOutline, InkFilter, InkModeler, speedPressure, tiltShade, inkCurve, inkOutline, splitStroke, straighten, recognizeShape };
+    toIso, fromIso, rotateIso, boxCorners, arrowHead, arrowHeadSize, penStyle, penWidths, smoothPoints, strokeOutline, InkFilter, InkModeler, speedPressure, tiltShade, inkCurve, inkOutline, formPoints, isClosed, level, splitStroke, straighten, recognizeShape };
 });

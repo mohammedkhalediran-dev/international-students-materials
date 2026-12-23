@@ -17,11 +17,12 @@
   /* =============================== selection =============================== */
   const types = { ink: true, shape: true, text: true, img: true, hl: true };
   try { Object.assign(types, JSON.parse(localStorage.getItem('medixa.studio.lasso.v1') || '{}')); } catch {}
-  const kind = s => s.tool === 'text' || s.tool === 'sticky' ? 'text' : s.tool === 'image' ? 'img' : (s.tool === 'texthl' || s.tool === 'highlight') ? 'hl' : C.SHAPES.includes(s.tool) ? 'shape' : 'ink';
+  const kind = s => s.tool === 'text' || s.tool === 'sticky' ? 'text' : s.tool === 'image' ? 'img' : (s.tool === 'texthl' || s.tool === 'highlight') ? 'hl' : C.SHAPES.includes(s.tool) || s.poly ? 'shape' : 'ink';
   const MODE_KEY = 'medixa.studio.lassomode.v1', HIT_KEY = 'medixa.studio.lassohit.v1';
   let selMode = 'free'; try { if (localStorage.getItem(MODE_KEY) === 'rect') selMode = 'rect'; } catch {}
   let hitMode = 'inside'; try { if (localStorage.getItem(HIT_KEY) === 'touch') hitMode = 'touch'; } catch {}
   const sel = { page: 0, ids: [] };
+  let soft = false;  /* the shape just drawn: only its handles show, the next shape can start right away */
   let drag = null;   /* the gesture in progress: draw (lasso / rectangle) | move | resize | rotate | crop */
   let crop = null;   /* crop mode for one picture: {id, r:[a0,b0,a1,b1]} fractions of its box in its own (rotated) frame */
   const byId = id => S.items.find(s => s && s.id === id);
@@ -42,10 +43,10 @@
     for (const s of items) { const b = C.bounds(s); x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
     return [x0, y0, x1, y1];
   }
-  function clearSel() { endPreview(); const p = sel.page; sel.ids = []; sel.page = 0; crop = null; if (p) M.paint(M.page(p)); updateBar(); }
+  function clearSel() { soft = false; endPreview(); const p = sel.page; sel.ids = []; sel.page = 0; crop = null; if (p) M.paint(M.page(p)); updateBar(); }
   function select(ids, page) {
     const list = (Array.isArray(ids) ? ids : [ids]).map(byId).filter(Boolean), n = page || (list[0] && list[0].page) || 0;
-    if (S.tool !== 'lasso') M.setTool('lasso');
+    soft = false; if (S.tool !== 'lasso') M.setTool('lasso');
     endPreview(); const old = sel.page, keep = list.filter(s => s.page === n);
     sel.page = keep.length ? n : 0; sel.ids = keep.map(s => s.id); crop = null;
     if (old && old !== sel.page) M.paint(M.page(old)); if (sel.page) M.paint(M.page(sel.page));
@@ -74,6 +75,9 @@
     const b = boxOf(items), pu = PAD / pg.cssW, pv = PAD / pg.cssH, x0 = b[0] - pu, y0 = b[1] - pv, x1 = b[2] + pu, y1 = b[3] + pv, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const gap = ROT_GAP / pg.cssH, above = y0 - gap >= -pg.ext.t;   /* no room above the page: the handle goes below */
     const turns = items.some(s => s.tool !== 'text' && s.tool !== 'sticky');   /* notes stay upright: nothing to turn */
+    if (items.length === 1 && (items[0].tool === 'line' || items[0].tool === 'arrow')) {   /* a line is held by its two ends */
+      const q = items[0].points; return { b, x0, y0, x1, y1, c: [cx, cy], ends: true, h: { a: q[0], b: q[q.length - 1] }, rot: null, stem: [cx, y0] };
+    }
     const h = { nw: [x0, y0], ne: [x1, y0], sw: [x0, y1], se: [x1, y1] };
     if ((x1 - x0) * pg.cssW > 42) { h.n = [cx, y0]; h.s = [cx, y1]; }
     if ((y1 - y0) * pg.cssH > 42) { h.w = [x0, cy]; h.e = [x1, cy]; }
@@ -92,6 +96,7 @@
       const d = C.distToStroke(s, p[0], p[1], pg.cssW, pg.cssH);
       if (s.tool === 'image' || s.tool === 'texthl') { if (d <= 4) { const i = S.items.indexOf(s); if (i > fi) { fi = i; fill = s; } } continue; }   /* filled: the topmost under the finger */
       if (d < bd) { bd = d; best = s; }
+      else if (s.fill && C.isClosed(s)) { const g = C.shapeSegments(s); if (C.pointInPolygon(p[0], p[1], g ? g.map(x => x[0]) : s.points)) { const i = S.items.indexOf(s); if (i > fi) { fi = i; fill = s; } } }
     }
     return best || fill;                                          /* a line drawn over a picture wins over the picture */
   }
@@ -105,7 +110,7 @@
   const rectPoly = (a, b) => [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
   const norm = a => { a %= 2 * Math.PI; return a > Math.PI ? a - 2 * Math.PI : a <= -Math.PI ? a + 2 * Math.PI : a; };
 
-  M.registerTool('lasso', {
+  const lasso = {
     down(pg, e, p) {
       if (crop) return cropDown(pg, e, p);
       if (sel.ids.length && sel.page === pg.n) {
@@ -133,9 +138,10 @@
       const D = drag; if (!D) return;
       if (D.mode === 'crop') { drag = null; M.paint(pg); return; }
       if (D.mode === 'draw') { drag = null; finishSelect(pg, D, cancelled, p); return; }
-      finishTransform(pg, cancelled);
+      const tapped = !cancelled && !D.live; finishTransform(pg, cancelled); if (tapped && soft) { soft = false; updateBar(); }   /* a tap on the shape just drawn opens its bar */
     }
-  });
+  };
+  M.registerTool('lasso', lasso);
   function finishSelect(pg, D, cancelled, p) {
     let hit = [];
     if (!cancelled) {
@@ -158,19 +164,27 @@
       }
       D.ang = a; return live(pg, { rot: a, cx: c[0], cy: c[1], k: M.aspect(pg.n) });
     }
+    if (D.handle === 'a' || D.handle === 'b') return moveEnd(pg, p);
     const b = D.box, h = D.handle, ax = h.includes('w') ? b[2] : h.includes('e') ? b[0] : (b[0] + b[2]) / 2, ay = h.includes('n') ? b[3] : h.includes('s') ? b[1] : (b[1] + b[3]) / 2;
     const ow = Math.max(0.01, Math.abs(D.start[0] - ax)), oh = Math.max(0.01, Math.abs(D.start[1] - ay));
     let sx = h === 'n' || h === 's' ? 1 : Math.max(0.05, Math.abs(p[0] - ax) / ow);
     let sy = h === 'e' || h === 'w' ? 1 : Math.max(0.05, Math.abs(p[1] - ay) / oh);
     const one = D.orig.size === 1 ? [...D.orig.values()][0] : null;
-    if (h.length === 2 && !(one && !['pen', 'highlight', 'image', 'text', 'sticky'].includes(one.tool) && !e.shiftKey)) sx = sy = Math.max(sx, sy);   /* corner handles keep proportions */
+    if (h.length === 2 && !(one && !['pen', 'highlight', 'image', 'text', 'sticky'].includes(one.poly ? 'poly' : one.tool) && !e.shiftKey)) sx = sy = Math.max(sx, sy);   /* corner handles keep proportions */
     live(pg, { sx, sy, cx: ax, cy: ay });
   }
+  function moveEnd(pg, p) {
+    const D = drag, [id, o] = [...D.orig][0], n = o.points.length - 1, first = D.handle === 'a', fix = first ? o.points[n] : o.points[0];
+    const grab = first ? o.points[0] : o.points[n], q = M.snapEnd(fix, [C.clamp(grab[0] + p[0] - D.start[0], -pg.ext.l, 1 + pg.ext.r), C.clamp(grab[1] + p[1] - D.start[1], -pg.ext.t, 1 + pg.ext.b)], o.tool, pg);
+    if (dpx(pg, q, fix) < 6) return; startLive(pg); const t = { points: first ? [q, fix] : [fix, q], rev: (o.rev || 1) + 1 };
+    D.out.set(id, t); D.live.set(id, Object.assign({}, o, t)); M.paint(pg);
+  }
+  function startLive(pg) { const D = drag; if (!D.live) { D.live = new Map(); D.out = new Map(); S.skip = new Set(D.orig.keys()); pg.dirty = true; } }
   /* Live preview: the selection is hidden from the committed ink layer once (S.skip) and drawn on the page's live
      overlay each frame, so a drag never re-renders the whole page. */
   function live(pg, m) {
     const D = drag; m = Object.assign({}, m, bounds(pg));
-    if (!D.live) { D.live = new Map(); D.out = new Map(); S.skip = new Set(D.orig.keys()); pg.dirty = true; }
+    startLive(pg);
     for (const [id, o] of D.orig) { const t = noteSize(pg, o, C.transformStroke(o, m), m); D.out.set(id, t); D.live.set(id, Object.assign({}, o, t)); }
     M.paint(pg);
   }
@@ -232,8 +246,8 @@
     const f = frame(pg); if (!f) return;
     const a0 = P(f.x0, f.y0), a1 = P(f.x1, f.y1);
     ctx.save(); ctx.strokeStyle = TEAL; ctx.lineWidth = 1.6 * k; ctx.setLineDash([5 * k, 4 * k]);
-    ctx.strokeRect(a0[0], a0[1], a1[0] - a0[0], a1[1] - a0[1]); ctx.setLineDash([]);
-    for (const [hk, q] of Object.entries(f.h)) { const x = P(...q); dot(ctx, x[0], x[1], hk.length === 1 ? hr * 0.78 : hr, hk.length === 1 ? '#e3f3f1' : '#fff'); }
+    if (!f.ends) ctx.strokeRect(a0[0], a0[1], a1[0] - a0[0], a1[1] - a0[1]); ctx.setLineDash([]);
+    for (const [hk, q] of Object.entries(f.h)) { const x = P(...q); dot(ctx, x[0], x[1], hk.length === 1 && !f.ends ? hr * 0.78 : hr, hk.length === 1 && !f.ends ? '#e3f3f1' : '#fff'); }
     if (f.rot) {                                                  /* rotate handle: a teal knob on a stem, with a small turning arrow */
       const st = P(...f.stem), ro = P(...f.rot); ctx.beginPath(); ctx.moveTo(st[0], st[1]); ctx.lineTo(ro[0], ro[1]); ctx.stroke();
       dot(ctx, ro[0], ro[1], hr + 1.5 * k, TEAL);
@@ -241,6 +255,18 @@
     }
     ctx.restore();
   }
+  /* Shape tools: after drawing, the shape can be stretched by its handles or moved by its line at once; pressing anywhere else
+     starts the next one. A tap on any shape selects it with the full bar. */
+  M.shapeEdit = (pg, e, p) => {
+    if (!sel.ids.length) return null;
+    if (sel.page === pg.n) {
+      const f = frame(pg), one = selItems()[0];
+      if (f && one && (handleAt(pg, f, p, hitR(e)) || (sel.ids.length === 1 && C.distToStroke(one, p[0], p[1], pg.cssW, pg.cssH) <= 9))) return lasso;
+    }
+    clearSel(); return null;
+  };
+  M.on('shape-done', s => { sel.page = s.page; sel.ids = [s.id]; soft = true; M.paint(M.page(s.page)); updateBar(); });
+  M.on('shape-tap', ({ pg, p }) => { const s = pickAt(pg, p); if (!s || kind(s) !== 'shape') return; sel.page = pg.n; sel.ids = [s.id]; soft = false; M.paint(pg); updateBar(); });
   M.on('select-refresh', () => {
     sel.ids = sel.ids.filter(id => byId(id)); if (!sel.ids.length) sel.page = 0;
     if (crop && !(byId(crop.id) && sel.ids.includes(crop.id))) crop = null;
@@ -299,7 +325,8 @@
   const canDash = s => s.tool === 'pen' || C.SHAPES.includes(s.tool);
   function styleProps(s, props) {
     const p = {};
-    if (typeof props.color === 'string' && HEX6.test(props.color) && canColor(s) && s.color !== props.color) p.color = props.color;
+    if (typeof props.color === 'string' && HEX6.test(props.color) && canColor(s) && s.color !== props.color) { p.color = props.color; if (s.fill && C.isClosed(s)) p.fill = props.color; }
+    if (typeof props.fill === 'string' && C.isClosed(s)) { const f = props.fill === 'none' ? null : s.color, fa = props.fill === 'solid' ? 1 : null; if ((s.fill || null) !== f || (s.fa || null) !== fa) { p.fill = f; p.fa = fa; } }
     if (typeof props.width === 'number' && props.width > 0 && canWidth(s)) { const w = Math.min(40, props.width); if (s.width !== w) p.width = w; }
     if (typeof props.op === 'number' && Number.isFinite(props.op) && (canOp(s) || s.tool === 'pen' || C.SHAPES.includes(s.tool))) { const o = Math.round(C.clamp(props.op, 0.1, 1) * 100) / 100; if ((s.op || defOp(s)) !== o) p.op = o; }
     if (typeof props.dash === 'string' && (C.DASHES || ['solid', 'dashed', 'dotted']).includes(props.dash) && canDash(s)) { const d = props.dash === 'solid' ? null : props.dash; if ((s.dash || null) !== d) p.dash = d; }
@@ -545,6 +572,10 @@
       i.addEventListener('input', () => { o.textContent = id === 'sel-op' ? i.value + '%' : i.value; previewStyle(toProps(+i.value)); }); i.addEventListener('change', () => applyStyle(toProps(+i.value)));
       l.append(t, i, o); gs.append(l); return l;
     };
+    B.fillL = document.createElement('div'); B.fillL.className = 'sel-fill'; B.fillL.setAttribute('role', 'group'); B.fillL.setAttribute('aria-label', 'التعبئة');
+    const ft = document.createElement('span'); ft.textContent = 'التعبئة'; B.fillL.append(ft);
+    for (const [v, t] of [['none', 'بلا'], ['tint', 'شفافة'], ['solid', 'ممتلئة']]) { const x = document.createElement('button'); x.type = 'button'; x.className = 'sel-fb'; x.dataset.fill = v; x.textContent = t; x.onclick = () => applyStyle({ fill: v }); B.fillL.append(x); }
+    gs.append(B.fillL);
     B.widthL = range('sel-width', 'السُمك', 1, 20, 0.5, v => ({ width: v })); B.width = B.widthL.querySelector('input');
     B.opL = range('sel-op', 'الشفافية', 10, 100, 5, v => ({ op: v / 100 })); B.op = B.opL.querySelector('input');
     const gt = B.types = group('sel-what', 'ما يُحدَّد');              /* the five kinds are in the lasso's settings sheet */
@@ -561,7 +592,7 @@
     for (const [c, n] of ((M.palettes && M.palettes[k]) || SWATCHES)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'sel-sw'; b.dataset.color = c; b.title = n; b.setAttribute('aria-label', 'اللون ' + n); b.style.setProperty('--sw', c); b.addEventListener('click', () => applyStyle({ color: c })); B.colors.insertBefore(b, B.customL); }
   }
   function updateBar() {
-    const b = ensureBar(), items = selItems(), has = items.length > 0, key = sel.ids.join();
+    const b = ensureBar(), items = soft ? [] : selItems(), has = items.length > 0, key = sel.ids.join();
     if (key !== panKey || crop) { panKey = key; pan = null; }
     b.classList.toggle('open', S.tool === 'lasso' || has); b.classList.toggle('has-sel', has); b.classList.toggle('cropping', !!crop);
     for (const [m, el] of [['free', B.free], ['rect', B.rect]]) el.setAttribute('aria-pressed', String(selMode === m));
@@ -570,6 +601,7 @@
     const col = items.some(canColor), wid = items.some(canWidth), ops = items.some(canOp);
     B.mode.hidden = has || !!crop; B.acts.hidden = !!crop || !(has || (clip && clip.items.length));
     B.colors.hidden = !col; B.widthL.hidden = !wid; B.opL.hidden = !ops;
+    const fi = items.find(C.isClosed); B.fillL.hidden = !fi; if (fi) for (const x of B.fillL.querySelectorAll('.sel-fb')) x.setAttribute('aria-pressed', String(x.dataset.fill === (!fi.fill ? 'none' : fi.fa === 1 ? 'solid' : 'tint')));
     B.props.hidden = !has || !(col || wid || ops); B.copy.hidden = B.dup.hidden = B.more.hidden = !mov;
     if (pan === 'more' && !mov || !has) pan = null;
     B.style.hidden = pan !== 'style'; B.morePan.hidden = pan !== 'more';
@@ -589,7 +621,7 @@
     placeSelBar();
   }
   function placeSelBar() {
-    if (!bar || !bar.classList.contains('open')) return;
+    if (!bar || !bar.classList.contains('open') || soft) return;
     if (matchMedia('(max-width: 720px)').matches || !sel.ids.length || !sel.page) {
       bar.style.top = ''; bar.style.left = ''; bar.style.right = ''; bar.style.marginInline = '';
       return;
