@@ -1,4 +1,5 @@
 // node --no-warnings tests/assistant_agent_check.mjs — وكيل المساعد: أدوات المنصة خطوة بخطوة، الاختبار التفاعلي، ذاكرة المحادثات، الترتيب الأدق.
+// المسار القديم (ASSISTANT_V12=0): ما زال طريق الرجوع للطلاب إن أُطفئ المساعد الجديد
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
@@ -45,7 +46,7 @@ const users = { 1: { id: 1, role: "student" }, 2: { id: 2, role: "student" } };
 const env = { DB, GROQ_API_KEY: "qk", DAILY_QUOTA_UNITS: "50" };
 const ask = async (uid, body, e = env) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, ...body }) });
-  const res = await handleAssistant(req, e, { currentUser: async () => users[uid], now: () => t, fetch: fetchMock });
+  const res = await handleAssistant(req, { ASSISTANT_V12: "0", ...e }, { currentUser: async () => users[uid], now: () => t, fetch: fetchMock });
   const txt = await new Response(res.body).text();
   return txt.split("\n\n").filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, "")));
 };
