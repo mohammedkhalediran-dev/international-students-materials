@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { glossaryBlock, enTermsFromArabic } from "./glossary-ar.js";
+import { glossaryBlock, enTermsFromArabic, fixArabic } from "./glossary-ar.js";
 import { notifyUser } from "./push.js";
 import { audit } from "./admin.js";
 import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS, runRetrievalCheck } from "./assistant-eval.js";
@@ -25,7 +25,7 @@ const fail = (error, status, message) => json({ ok: false, error, message }, sta
 const clip = (s, n) => String(s == null ? "" : s).slice(0, n);
 
 export const dayKeyOf = (now) => new Date(now + 3 * 3600 * 1000).toISOString().slice(0, 10); // يوم بغداد
-const MODES = ["ask", "quiz", "cards", "anatomy", "sheet"];
+const MODES = ["ask", "quiz", "cards", "anatomy", "sheet", "session"];
 const PAGES_CHARS = 14000;
 
 /* ---------- ما يصل إلى النموذج: صغير وواضح ----------
@@ -78,7 +78,8 @@ export const FORMAT_V12 = [
    both    = المصادر أولاً ثم المعرفة الطبية في قسم منفصل (الافتراضي) */
 export const KMODES = ["source", "medical", "both"];
 export const kmodeOf = (v) => (KMODES.includes(v) ? v : "both");
-export function kmodeRule(kmode, explain) {
+// sources: هل أُعطي النموذج مقاطع أو نص محاضرة؟ بلاها لا قسم «من محاضراتك» فارغاً في كل جواب عام (رأيناه 23 ديسمبر، ومعه رقم صفحة وهمي «م0 · ص 0»)
+export function kmodeRule(kmode, explain, { sources = true } = {}) {
   const ar = explain === "ar";
   if (kmode === "source") return [
     "Knowledge mode: Medixa sources only.",
@@ -93,6 +94,12 @@ export function kmodeRule(kmode, explain) {
     "- Where it matters, say how certain the point is (well established, debated, or depends on the case).",
     "- Name standard textbooks only in general terms (for example Guyton, Robbins, Harrison). Never invent a lecture, page, study or reference."
   ].join("\n");
+  if (!sources) return [
+    "Knowledge mode: Medixa sources + medical knowledge.",
+    "- No lecture excerpts matched this question. Don't write a lecture section and don't cite any lecture or page.",
+    "- Begin with this one line, then answer from your own medical knowledge: " + (ar ? "«لم أجد هذا في محاضراتك المرفوعة، والجواب من المعرفة الطبية العامة.»" : "\"This isn't in your uploaded lectures; the answer is from general medical knowledge.\""),
+    "- For greetings, thanks or questions about the site, skip that line and just answer."
+  ].join("\n");
   return [
     "Knowledge mode: Medixa sources + medical knowledge.",
     "- Write two separate sections. First " + (ar ? "«**من محاضراتك في ميدكسا**»" : "\"**From your Medixa lectures**\"") + ": only what the excerpts say, each point cited like (م2، ص 5). If the excerpts cover nothing, say so in one line there.",
@@ -101,11 +108,43 @@ export function kmodeRule(kmode, explain) {
     "- For greetings, thanks or questions about the site, skip the sections and just answer."
   ].join("\n");
 }
+/* جلسة مذاكرة يقودها المساعد (23 ديسمبر، بطلب محمد «كلاهما»): الواجهة تقسم ملف المحاضرة أجزاء، وكل جزء طلب واحد
+   يرجع شرحه وسؤالين عنه. الطالب يجيب، وأخطاؤه تُحفظ في «راجع أخطائي»، وفي آخر الجلسة تُعاد عليه أسئلة الأجزاء التي أخطأ فيها (بلا طلب جديد). */
+export function sessionPrompt({ explain, part, of, course, lecture, missed = [] }) {
+  return [
+    "You are the Medixa study tutor leading a study session through one lecture, one part at a time. This is part " + part + " of " + of + ".",
+    "Teach this part from the lecture text below, then test the student on it. Return JSON only, nothing else, in this shape:",
+    '{"title":"short title of this part","explain":"the explanation","items":[{"q":"question","options":["A","B","C","D"],"correct":0,"page":3,"why":"short reason"}]}',
+    "- explain: cover every important point of this part in order, at medical exam level: short headings and bullet points, key terms in bold, the page after each point like (ص 3), and one memory trick for the hardest fact. Use only the pages given; don't invent pages. Plain text inside the string (newlines as \\n), no LaTeX.",
+    "- items: exactly 2 multiple-choice questions on the most important points of this part, exactly four options, correct is 0 to 3, page is the page holding the answer; vary the position of the right answer.",
+    missed.length ? "- The student got these questions wrong earlier in this session; where this part touches the same idea, make that point extra clear: " + missed.map((m) => "«" + clip(m, 160) + "»").join(" ") : "",
+    explain === "ar"
+      ? [
+        "- Language: write explain in Arabic, keeping each medical term in English as written in the lecture. Write the questions in English (the exam language) and «why» in Arabic.",
+        "- Layout of explain (the student reads Arabic and English mixed on one line as jumbled text): every English term goes on its own line in bold, and the Arabic explanation on the next line. An Arabic line never contains an English word or abbreviation: inside Arabic, refer to the term with its Arabic name from the list below, or describe it in plain Arabic words.",
+        "- Full names: the first time a term appears, write its full name with the abbreviation in brackets on its English line, like **Thyrotropin-releasing hormone (TRH)**. Never use an abbreviation or a numeral alone.",
+        "- For a hard term, add its pronunciation in Arabic letters on the Arabic line, in two or three chunks joined by hyphens, like هايبو-ثالاموس.",
+        "- Start straight with the first point: no greeting and no introduction."
+      ].join("\n")
+      : "- Language: write explain, the questions and «why» in English (the exam language). Write each term's full name the first time, with the abbreviation in brackets; never an abbreviation alone. Start straight with the first point.",
+    course ? "Course: " + course : "",
+    lecture ? "Lecture: " + lecture : ""
+  ].filter(Boolean).join("\n");
+}
+export function parseSession(text) {
+  const items = parseItems(text, "quiz");
+  let s = String(text || "").replace(/```(?:json)?/gi, ""), o = null;
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a !== -1 && b > a) { try { o = JSON.parse(s.slice(a, b + 1)); } catch { o = null; } }
+  const explain = o && typeof o.explain === "string" ? clip(o.explain, 8000).trim() : "";
+  const title = o && typeof o.title === "string" ? clip(o.title, 120).trim() : "";
+  return { title, explain, items: items.slice(0, 3) };
+}
 // استدلال طبي: حالة سريرية أو سؤال اختيار من متعدد
 export const REASONING_V14 = [
   "Medical reasoning:",
   "- A clinical case: list the key findings, then a differential diagnosis ranked from most to least likely with the finding for and against each, the most likely diagnosis, the next best test or step, and any missing or contradictory information.",
-  "- A multiple-choice question: the correct option first, then why it is right and why each other option is wrong.",
+  "- A multiple-choice question: first one or two lines with the step that decides it (the calculation with its numbers, or the deciding finding), then the correct option on its own line, then why each other option is wrong. The option you name must match that working.",
   "- Lab values or images: say what is abnormal, what it points to and what else could explain it. If an image is unclear, say what you can't see instead of guessing.",
   "- If the student describes a real patient, end with one line that Medixa is a learning tool and doesn't replace a clinician's assessment."
 ].join("\n");
@@ -1026,7 +1065,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
     // only=: نماذج بعينها (للمشرف حين يعيد فحص نموذج تعطل)، ويُقبل حتى إن لم يكن في تشغيل اليوم
     const only = String(url.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter(Boolean);
-    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" || lv === "dir" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" || lv === "dir" || lv === "trap" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
     if (set === "retrieval") return json(await runRetrievalCheck(env, { only: only.length ? only : null }));
     // خطأ غير متوقع أثناء فحص نموذج: رسالته نصاً (JSON) بدل صفحة خطأ، حتى يُعرف السبب الحقيقي
     if (set === "med") {
@@ -1113,9 +1152,12 @@ export async function handleAssistant(req, env, opts = {}) {
   if (!question && mode === "quiz") question = "اصنع 5 أسئلة اختيار من متعدد.";
   if (!question && mode === "cards") question = "اصنع 8 بطاقات مراجعة.";
   if (!question && mode === "sheet") question = "اكتب ورقة مذاكرة لهذه المحاضرة.";
+  if (!question && mode === "session") question = "اشرح هذا الجزء ثم اختبرني عليه.";
+  // جلسة المذاكرة: للمشرف ومن في ASSISTANT_V14_USERS أولاً، قبل أن تصل الطلاب
+  if (mode === "session" && !isV14(env, user)) return fail("not_allowed", 403, "جلسة المذاكرة غير متاحة لحسابك بعد.");
   if (!question && mode === "anatomy" && structure) question = "اشرح لي هذه البنية.";
   if (!question) return fail("bad_request", 400, "اكتب سؤالك.");
-  if ((mode === "quiz" || mode === "cards" || mode === "sheet") && !pages.length && !clip(b.context, 50).trim()) return fail("no_lecture", 400, "اختر محاضرة أولاً ليصنع المساعد الأسئلة من ملفها.");
+  if ((mode === "quiz" || mode === "cards" || mode === "sheet" || mode === "session") && !pages.length && !clip(b.context, 50).trim()) return fail("no_lecture", 400, "اختر محاضرة أولاً ليصنع المساعد الأسئلة من ملفها.");
   if (!providerChain(env).length) return fail("ai_not_configured", 503, "المساعد الذكي غير مفعّل بعد على الخادم.");
 
   const globalCap = Number(env.GLOBAL_DAILY_UNITS) > 0 ? Number(env.GLOBAL_DAILY_UNITS) : 0;
@@ -1137,7 +1179,7 @@ export async function handleAssistant(req, env, opts = {}) {
   const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
-  const json_ = mode === "quiz" || mode === "cards";
+  const json_ = mode === "quiz" || mode === "cards" || mode === "session";
   const fetchImpl = opts.fetch || fetch;
   // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
   let remembered = mode === "ask" && b.conversation ? await convHistory(env, user, b.conversation) : null;
@@ -1180,6 +1222,12 @@ export async function handleAssistant(req, env, opts = {}) {
 
   // يبني الرسائل: سياق المنصة والبحث في المحاضرات يجريان معاً
   const prepare = async () => {
+    if (mode === "session") {
+      const of = Math.max(1, Math.min(40, Number(b.part && b.part.of) || 1)), part = Math.max(1, Math.min(of, Number(b.part && b.part.n) || 1));
+      const missed = (Array.isArray(b.missed) ? b.missed : []).slice(0, 4).map((x) => clip(x, 200)).filter(Boolean);
+      const src = pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n");
+      return { messages: [{ role: "system", content: sessionPrompt({ explain, part, of, course, lecture, missed }) + (explain === "ar" ? "\n" + glossaryBlock(src) : "") + "\n\nLecture text:\n" + src }, { role: "user", content: question }], cards: [] };
+    }
     if (mode === "sheet") { // ورقة مذاكرة لملف المحاضرة المختار: المصطلح، النطق، الشرح، حيلة الحفظ، الصفحة
       const src = pages.length ? pages.map((x) => "[p." + x.p + "] " + x.t).join("\n") : context;
       return { messages: [{ role: "system", content: sheetPromptFor(replyLang) + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
@@ -1215,7 +1263,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (follow) parts.push(FOLLOW_NOTE);
     // أسماء عربية معتمدة فقط للمصطلحات الظاهرة هنا، وإلا يبقى المصطلح الإنجليزي (النماذج تخترع ترجمات خاطئة)
     if (rulesLast && (explain === "ar" || replyLang !== "en")) parts.push(glossaryBlock([question, parts.slice(1).join("\n")].join("\n")));
-    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain) : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
+    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain, { sources: found.length > 0 || pages.length > 0 || !!context.trim() }) : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
     const asked = v12 ? question + v12Tail(question, history, explain, smallTalk) : question + langTail(replyLang); // v12: ذيل الإنجليزية فقط حين لم يطلب الطالب العربية
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
     return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
@@ -1241,10 +1289,11 @@ export async function handleAssistant(req, env, opts = {}) {
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
         if (!r) r = await streamChain(env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
-        if (reg.size) {
+        // بلا مصادر أيضاً: «(م0، ص 0)» يخترعه النموذج أحياناً، فيظهر شارة صفحة وهمية
+        if (reg.size || /م\s?\d/.test(r.text || "")) {
           const chk = checkCitations(r.text, reg.size);
           if (chk.changed) { r.text = chk.text; send({ reset: 1 }); send({ d: chk.text }); }
-          send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) }); // تبقى فقط المصادر التي ذكرها الجواب فعلاً
+          if (reg.size) send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) }); // تبقى فقط المصادر التي ذكرها الجواب فعلاً
         }
         let conversation = null, msg = null;
         if (mode === "ask" && !evalRun && !gone) {
@@ -1275,18 +1324,28 @@ export async function handleAssistant(req, env, opts = {}) {
   try {
     const { messages, cards, direct } = await prepare();
     if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: [], via: "none", ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
-    const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true }) : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : maxOut, fetchImpl);
+    // الجلسة تمر بحدود المزوّدين اليومية وعدّ الاستهلاك (metered) مثل السؤال العادي، فلا تتجاوز الحصة المجانية
+    const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true })
+      : mode === "session" ? await streamChain(env, messages, 3000, fetchImpl, () => {}, () => {}, { v12: true, v14: true })
+      : await runChain(env, messages, json_ || mode === "sheet" ? 3000 : maxOut, fetchImpl);
     const quota = await quotaNow();
+    if (mode === "session") {
+      const ss = parseSession(r.text);
+      if (!ss.explain || !ss.items.length) throw new Error("bad_json");
+      if (explain === "ar") ss.explain = fixArabic(ss.explain, pages.map((x) => x.t).join("\n"));
+      return json({ ok: true, mode, title: ss.title, explain: ss.explain, items: ss.items, via: r.via, quota });
+    }
     if (json_) {
       const items = parseItems(r.text, mode);
       if (!items.length) throw new Error("bad_json");
       return json({ ok: true, mode, items, via: r.via, quota });
     }
-    const chk = cards.length ? checkCitations(r.text, cards.length) : null;
+    const chk = cards.length || /م\s?\d/.test(r.text || "") ? checkCitations(r.text, cards.length) : null;
     return json({ ok: true, mode, answer: chk ? chk.text : r.text, sources: chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards, via: r.via, quota });
   } catch (e) {
     console.error("assistant", String(e && e.message).slice(0, 200));
     await refund();
+    if (mode === "session" && quotaGone(e && e.attempts)) return fail("ai_quota", 429, "انتهت الحصة المجانية للمساعد لهذا اليوم، ويعود حين تتجدد بعد ساعات.");
     return fail("ai_failed", 502, "تعذّر الحصول على جواب الآن. حاول بعد قليل.");
   }
 }

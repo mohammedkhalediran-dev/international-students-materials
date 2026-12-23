@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-mt198";
+var V = "medixa-mt199";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -10,7 +10,7 @@ var SHELL = [
   "assistant.html",
   "chat.html",
   "course.html",
-  "css/ai-modal.css?v=ai195",
+  "css/ai-modal.css?v=ai197",
   "css/chat.css?v=ra159",
   "css/convert.css?v=cv174",
   "css/dafter.css?v=ly188",
@@ -49,21 +49,21 @@ var SHELL = [
   "fonts/ibm-plex-sans-arabic-400-arabic.woff2",
   "grades.html",
   "index.html",
-  "js/ai-chat.js?v=ai195",
+  "js/ai-chat.js?v=ai197",
   "js/anki-scheduler.js",
   "js/app.js?v=dk168",
   "js/assistant-page.js?v=ai183",
-  "js/auth.js?v=ai195",
+  "js/auth.js?v=ai197",
   "js/chat.js?v=up161",
   "js/convert.js?v=go195",
   "js/dafter.js?v=ly188",
-  "js/delete-account.js?v=ai195",
+  "js/delete-account.js?v=ai197",
   "js/dm.js?v=up161",
   "js/exams-home.js?v=lz105",
   "js/exams.js?v=dk164",
   "js/grades.js?v=step66",
   "js/home.js?v=dk162",
-  "js/i18n.js?v=ai195",
+  "js/i18n.js?v=ai197",
   "js/lab-card.js?v=lab129",
   "js/login-i18n.js?v=go197",
   "js/login.js?v=my136",
@@ -200,7 +200,7 @@ self.addEventListener("install", function (e) {
       // الملف الثابت المحفوظ سابقاً لا يُنزَّل مرة ثانية (رقم الإصدار في رابطه)
       return (isStatic ? stat.match(u) : Promise.resolve(null)).then(function (hit) {
         if (hit) return null;
-        return fetch(u, { cache: isStatic ? "default" : "reload" }).then(function (res) {
+        return fetch(u, { cache: isStatic ? "no-cache" : "reload" }).then(function (res) { // no-cache: never pin a copy the browser kept from mid-deploy
           return res.status === 200 ? clean(res).then(function (r) { return (isStatic ? stat : pages).put(u, r); }) : null;
         }).catch(function () {});
       });

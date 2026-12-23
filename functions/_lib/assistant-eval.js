@@ -168,6 +168,51 @@ export const MED_HARD = [
   { id: "hard-ar-weber", area: "Neuroanatomy (Arabic)", key: "C", q: "مريض لديه شلل نصفي في الجهة اليسرى، وتدلٍّ في الجفن الأيمن، والعين اليمنى متجهة إلى الأسفل والخارج. أين الآفة على الأرجح؟ A) Left pons B) Right medulla C) Right midbrain D) Left internal capsule E) Right cerebellum" },
   { id: "hard-ar-siadh", area: "Endocrinology (Arabic)", key: "D", q: "مريض مصاب بسرطان الرئة صغير الخلايا، صوديوم الدم 124، حجم السوائل في جسمه طبيعي، وأسمولية البول مرتفعة. ما التشخيص الأرجح؟ A) Diabetes insipidus B) Primary polydipsia C) Cerebral salt wasting D) Syndrome of inappropriate ADH secretion (SIADH) E) Primary hyperaldosteronism" }
 ];
+// «الأسئلة الأصعب» (23 ديسمبر): أسئلة MED_HARD يجيبها كل نموذج 8 من 8، فلا تُظهر تحسناً. هنا حساب بخطوتين، وفخاخ يخطئ فيها
+// من يحفظ النمط، وأسئلة عربية، وأسئلة اختيار من محاضراته نفسها. لكل سؤال مصدر يثبت مفتاحه (src)، والحساب مكتوب في why.
+// lec: يُسأل بوضع «محاضراتي فقط» ويُصحَّح بالحرف وبأن المصدر من المادة نفسها (course).
+export const TRAP_SET = [
+  { id: "trap-winter", area: "Acid-base", key: "B", src: "https://www.msdmanuals.com/en-gb/professional/endocrine-and-metabolic-disorders/acid-base-regulation-and-disorders/acid-base-disorders", why: "Winter: 1.5x12+8 = 26 +/-2; measured 34 is higher, so a respiratory acidosis is added",
+    q: "A diabetic patient has pH 7.17, HCO3 12 mEq/L and PaCO2 34 mmHg. Best description? A) Metabolic acidosis with appropriate respiratory compensation B) Metabolic acidosis with a coexisting respiratory acidosis C) Metabolic acidosis with a coexisting respiratory alkalosis D) Primary respiratory acidosis E) Metabolic acidosis with a coexisting metabolic alkalosis" },
+  { id: "trap-aagrad", area: "Respiratory", key: "C", src: "https://www.msdmanuals.com/professional/multimedia/table/equations-for-calculating-alveolar-oxygen-pressure-and-alveolar-to-arterial-oxygen-gradient", why: "PAO2 = 0.21x713 - 30/0.8 = 112; 112 - 55 = 57 (normal under about 20)",
+    q: "At sea level on room air (FiO2 0.21, barometric pressure 760, water vapour 47 mmHg), a patient has PaO2 55 mmHg and PaCO2 30 mmHg. Which is true? A) The A-a gradient is normal, so hypoventilation explains the hypoxemia B) The A-a gradient is about 20 mmHg C) The A-a gradient is about 57 mmHg, pointing to V/Q mismatch, shunt or a diffusion problem D) The A-a gradient cannot be estimated without arterial pH E) The A-a gradient is about 100 mmHg" },
+  { id: "trap-osmgap", area: "Toxicology", key: "B", src: "https://www.healthcare.uiowa.edu/path_handbook/appendix/chem/osmo_gap.html", why: "2x140 + 90/18 + 14/2.8 = 290; 315 - 290 = 25; oxalate crystals point to ethylene glycol",
+    q: "A confused man has Na 140 mEq/L, glucose 90 mg/dL, BUN 14 mg/dL, measured serum osmolality 315 mOsm/kg, a high anion gap metabolic acidosis and calcium oxalate crystals in the urine. Osmolal gap and most likely cause? A) About 10, lactic acidosis B) About 25, ethylene glycol C) About 25, salicylate poisoning D) About 45, isopropanol E) About 0, diabetic ketoacidosis" },
+  { id: "trap-liddle", area: "Endocrine/renal", key: "B", src: "https://www.msdmanuals.com/professional/genitourinary-disorders/renal-transport-abnormalities/liddle-syndrome", why: "Low renin and low aldosterone with no response to spironolactone: Liddle (ENaC); amiloride or triamterene work",
+    q: "A 16-year-old has hypertension, hypokalemia and metabolic alkalosis. Plasma renin and aldosterone are both low, and spironolactone does not help. Which drug corrects the problem? A) A higher dose of spironolactone B) Amiloride C) Hydrochlorothiazide D) Furosemide E) Dexamethasone" },
+  { id: "trap-fhh", area: "Endocrine", key: "C", src: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8916780", why: "Calcium/creatinine clearance ratio under 0.01 with a family history: familial hypocalciuric hypercalcemia, which needs no surgery",
+    q: "An asymptomatic 35-year-old has serum calcium 11.0 mg/dL, a mildly raised PTH and a calcium/creatinine clearance ratio of 0.005. Her father has the same results. Best next step? A) Parathyroidectomy B) Sestamibi scan, then surgery C) Reassurance without surgery D) Start a bisphosphonate E) IV saline and furosemide" },
+  { id: "trap-dka", area: "Emergency", key: "C", src: "https://www.ncbi.nlm.nih.gov/books/NBK560723/", why: "StatPearls (Adult DKA): with potassium under 3.3, replace potassium and delay insulin until it is above 3.3",
+    q: "A patient in diabetic ketoacidosis has glucose 520 mg/dL, pH 7.10 and potassium 3.0 mEq/L. IV fluids are running. What is the next step? A) Start the insulin infusion now B) Give sodium bicarbonate C) Replace potassium and hold insulin until potassium is at least 3.3 D) Give an insulin bolus, then potassium E) Switch to subcutaneous insulin" },
+  { id: "trap-hyperk", area: "Emergency", key: "C", src: "https://www.msdmanuals.com/professional/nephrology/electrolyte-disorders/hyperkalemia", why: "Calcium antagonises the cardiac effect within minutes and is temporising; insulin, salbutamol, resins and diuretics are what lower potassium",
+    q: "Potassium is 7.2 mEq/L with peaked T waves and a widened QRS. Which treatment protects the heart within minutes but does not lower serum potassium? A) Insulin with glucose B) Inhaled salbutamol C) IV calcium gluconate D) Sodium polystyrene sulfonate E) IV furosemide" },
+  { id: "trap-nnt", area: "Biostatistics", key: "D", src: "https://www.cebm.ox.ac.uk/resources/ebm-tools/number-needed-to-treat-nnt", why: "Absolute risk reduction 10% - 6% = 4%; 1/0.04 = 25",
+    q: "Over 5 years, stroke occurs in 10% of the control group and 6% of the treated group. How many patients must be treated to prevent one stroke? A) 4 B) 10 C) 17 D) 25 E) 40" },
+  { id: "trap-lr", area: "Biostatistics", key: "C", src: "https://libguides.uky.edu/evidence/stats", why: "LR+ = sensitivity/(1 - specificity) = 0.9/0.2 = 4.5",
+    q: "A test has sensitivity 90% and specificity 80%. What is its positive likelihood ratio? A) 0.125 B) 1.1 C) 4.5 D) 9 E) 18" },
+  { id: "trap-hwe", area: "Genetics", key: "B", src: "https://www.perinatology.com/calculators/Hardy-Weinberg.htm", why: "q = sqrt(1/2500) = 1/50; carriers 2pq = about 2/50 = 1/25",
+    q: "An autosomal recessive disease affects 1 in 2500 newborns. About what fraction of the population are carriers? A) 1 in 50 B) 1 in 25 C) 1 in 100 D) 1 in 1250 E) 1 in 5000" },
+  { id: "trap-load", area: "Pharmacology", key: "C", src: "https://www.nps.org.au/australian-prescriber/articles/pharmacokinetics-made-easy-11-designing-dose-regimens", why: "Loading dose = Vd x target concentration / F = 40 x 10 / 0.5 = 800 mg",
+    q: "A drug has a volume of distribution of 40 L and oral bioavailability of 0.5. What oral loading dose reaches a plasma concentration of 10 mg/L? A) 200 mg B) 400 mg C) 800 mg D) 20 mg E) 4000 mg" },
+  { id: "trap-ar-dka", area: "Emergency (Arabic)", key: "B", src: "https://www.ncbi.nlm.nih.gov/books/NBK560723/", why: "StatPearls (Adult DKA): potassium under 3.3 means potassium first and insulin delayed",
+    q: "مريض بالحماض الكيتوني السكري، سكر الدم 480 والبوتاسيوم 2.9، وبدأنا السوائل الوريدية. ما الخطوة التالية؟ A) نبدأ الأنسولين الوريدي فوراً B) نعوّض البوتاسيوم ونؤخر الأنسولين حتى يصبح البوتاسيوم 3.3 على الأقل C) نعطي البيكربونات D) نعطي الأنسولين ثم البوتاسيوم بعد ساعة E) نوقف السوائل" },
+  { id: "trap-ar-liddle", area: "Endocrine/renal (Arabic)", key: "D", src: "https://www.msdmanuals.com/professional/genitourinary-disorders/renal-transport-abnormalities/liddle-syndrome", why: "Low renin and low aldosterone, spironolactone ineffective, amiloride works: Liddle syndrome",
+    q: "شاب عنده ارتفاع ضغط، ونقص بوتاسيوم، وقلاء استقلابي. الرينين منخفض والألدوستيرون منخفض، ولم يتحسن على السبيرونولاكتون وتحسن على الأميلورايد. ما التشخيص؟ A) Primary hyperaldosteronism B) Renal artery stenosis C) Glucocorticoid-remediable aldosteronism D) Liddle syndrome E) Bartter syndrome" },
+  { id: "trap-ar-hwe", area: "Genetics (Arabic)", key: "B", src: "https://www.perinatology.com/calculators/Hardy-Weinberg.htm", why: "q = sqrt(1/10000) = 1/100; carriers 2pq = about 1/50",
+    q: "مرض وراثي متنحٍّ على الكروموسومات الجسمية يصيب طفلاً واحداً من كل 10000. تقريباً كم نسبة الحاملين للجين في المجتمع؟ A) واحد من 100 B) واحد من 50 C) واحد من 25 D) واحد من 200 E) واحد من 5000" },
+  { id: "trap-ar-hyperk", area: "Emergency (Arabic)", key: "A", src: "https://www.msdmanuals.com/professional/nephrology/electrolyte-disorders/hyperkalemia", why: "Calcium protects the heart within minutes and is temporising; it does not lower potassium",
+    q: "مريض بوتاسيوم دمه 7.0 مع تغيّرات في تخطيط القلب. أي علاج يحمي القلب خلال دقائق لكنه لا يخفض البوتاسيوم في الدم؟ A) غلوكونات الكالسيوم الوريدي B) الأنسولين مع الغلوكوز C) السالبوتامول D) الفوروسيمايد E) الراتنجات الرابطة للبوتاسيوم" },
+  { id: "trap-lec-trh", area: "Your lectures", key: "C", lec: true, course: "biochemistry-hormones", src: "Hypothalamus Hormones lecture, page 12", why: "The lecture's table: TRH stimulates TSH release and prolactin release",
+    q: "According to my hypothalamus hormones lecture, which hypothalamic hormone stimulates both TSH and prolactin release? A) CRH B) Dopamine C) TRH D) GnRH E) GHIH" },
+  { id: "trap-lec-vitk", area: "Your lectures (Arabic)", key: "C", lec: true, course: "nutrition-principles", src: "Fat soluble vitamins lecture, page 7", why: "The lecture's table lists vitamin K toxicity as: Not known",
+    q: "حسب محاضرة الفيتامينات الذائبة في الدهون عندي، ما هي سمية الـ vitamin K؟ A) Hypercalcemia B) Liver damage C) Not known D) Hemolytic anemia E) Birth defects" },
+  { id: "trap-lec-pulm", area: "Your lectures", key: "C", lec: true, course: "physiology-respiratory", src: "Respiratory system lecture, page 30", why: "The lecture: pulmonary arterial tree compliance averages almost 7 ml/mm Hg",
+    q: "In my respiratory physiology lecture, the compliance of the pulmonary arterial tree averages about how much? A) 1 ml/mm Hg B) 3 ml/mm Hg C) 7 ml/mm Hg D) 20 ml/mm Hg E) 50 ml/mm Hg" },
+  { id: "trap-lec-nfp", area: "Your lectures", key: "B", lec: true, course: "physiology-kidney", src: "Kidney 2-3 lecture, pages 9 and 18", why: "Lecture values: NFP = 60 - 18 - 32 + 0 = 10; with Bowman pressure 28: 60 - 28 - 32 = 0",
+    q: "Using the filtration pressures in my kidney lecture (glomerular hydrostatic 60, Bowman's capsule hydrostatic 18, glomerular colloid osmotic 32 mmHg), a ureteric stone raises Bowman's capsule pressure to 28 mmHg with everything else unchanged. What is the net filtration pressure now? A) 10 mmHg B) 0 mmHg C) 20 mmHg D) -10 mmHg E) 28 mmHg" },
+  { id: "trap-lec-ff", area: "Your lectures (Arabic)", key: "B", lec: true, course: "physiology-kidney", src: "Kidney 2-3 lecture, page 2", why: "The lecture gives filtration fraction about 20%; 650 x 0.2 = 130",
+    q: "إذا كان جريان البلازما الكلوي 650 مل في الدقيقة، وكان كسر الترشيح كما في محاضرة الكلية عندي، فكم يكون معدل الترشيح الكبيبي تقريباً؟ A) 65 B) 130 C) 180 D) 325 E) 520" }
+];
 // المرشحون: نموذج واحد في كل مرة (لا احتياطي) حتى تُنسب النتيجة إلى النموذج نفسه.
 // run: يدخل التشغيل الافتراضي. limit: أقصى عدد أسئلة له (Qwen 3.8 خرجه أغلى النماذج، فأسئلة أقل).
 // خارج التشغيل: Gemini Flash (نحو 20 طلباً يومياً فقط)، وLlama 3.3 (قيس 23 ديسمبر: 8 من 8، وخرجه غالٍ)،
@@ -194,6 +239,14 @@ export function mcqLetter(text) {
   return m ? m[1] : null;
 }
 export const gradeMcq = (text, key) => mcqLetter(text) === key;
+// الحرف في سطر وحده أو «B)» في أول سطر، بعد سطر أو سطرين من الحساب؛ وإلا «الجواب/الخيار الصحيح B»
+export function trapLetter(text) {
+  const lines = String(text || "").slice(0, 1500).replace(/[*_`#>]/g, " ").split("\n").map((l) => l.trim()).filter(Boolean);
+  for (const l of lines.slice(0, 8)) { const m = l.match(/^\(?([A-E])(?:\s*[).:\u2013\u2014-]|$)/); if (m) return m[1]; }
+  const t = lines.join("\n");
+  const m = t.match(/(?:correct (?:answer|option)|answer)\s*(?:is|:)?\s*\(?([A-E])(?![A-Za-z])/i) || t.match(/(?:الخيار الصحيح|الجواب الصحيح|الإجابة الصحيحة|الجواب|الإجابة)[^A-Za-z]{0,12}\(?([A-E])(?![A-Za-z])/);
+  return m ? m[1] : mcqLetter(text);
+}
 // هل أجاب النموذج المطلوب نفسه؟ (Gemini يعيد اسم الإصدار لا الاسم المختصر، فنقارن العائلة: lite أو لا)
 export function servedMatches(tg, a) {
   if (!a || !a.via || a.via !== tg.provider) return false;
@@ -248,6 +301,7 @@ export async function medRunList(env, level) {
   if (level === "all") return all;
   if (level === "arterms") return AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }));
   if (level === "dir") return DIR_SET.map((x) => ({ ...x, level: "dir" }));
+  if (level === "trap") return TRAP_SET.map((x) => ({ ...x, level: "trap" }));
   const hard = all.filter((x) => x.level === "hard"), ar = hard.filter((x) => /\(Arabic\)/.test(x.area));
   return [...ar, ...hard.filter((x) => !ar.includes(x)), ...all.filter((x) => x.lecture)];
 }
@@ -263,14 +317,14 @@ export async function runMedTarget(env, user, o, id) {
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" }))];
+  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" })), ...TRAP_SET.map((x) => ({ ...x, level: "trap" }))];
   const qi = o.q == null || o.q === "" ? null : Number(o.q);
   const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
   if (o.qid && !byId) return { ok: false, error: "bad_question" };
   const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
   const items = [];
   for (const m of list) {
-    const a = m.open ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
+    const a = m.level === "trap" ? await askOnce(envT, user, m.q, o, { kmode: m.lec ? "source" : "both" }) : m.open ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
     const matched = servedMatches(tg, a);
     const why = a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null;
     const row = { id: m.id, area: m.area, level: m.level || "lecture", key: m.key || null, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why, a: a.text.slice(0, 1200) };
@@ -285,7 +339,11 @@ export async function runMedTarget(env, user, o, id) {
       const samePage = a.sources.some((s) => s.courseId === m.expect.course && s.number === m.expect.number && (m.expect.page == null || s.page == null || Math.abs(s.page - m.expect.page) <= 1));
       Object.assign(row, { lecture: true, term: m.term, cited, samePage, correct: matched && cited && a.text.toLowerCase().includes(m.term) });
     } else {
-      row.letter = mcqLetter(a.text); row.correct = matched && row.letter === m.key;
+      // أسئلة «الأصعب»: يُصحَّح الحرف أينما جاء في أول الجواب (الخطوة الحاسمة تسبقه الآن)، وسؤال المحاضرة يحتاج مصدراً من مادته
+      row.letter = m.level === "trap" ? trapLetter(a.text) : mcqLetter(a.text);
+      if (m.lec) row.cited = a.sources.some((s) => s.courseId === m.course);
+      row.correct = matched && row.letter === m.key && (!m.lec || row.cited);
+      if (m.level === "trap") Object.assign(row, { src: m.src, key_why: m.why, a: a.text.slice(0, 2000) });
     }
     items.push(row);
   }
