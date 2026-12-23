@@ -49,3 +49,10 @@ Citations: every `(مN، ص X)` is checked against what the search returned; inv
 - Auth and roles checked on the server for every request; students see only their own conversations and their semester's courses.
 - Keys are Cloudflare secrets only. Lecture text and the question go to the model provider; no student identity is sent.
 - Conversations are not used for training. The UI says it is a learning tool and does not replace clinical assessment.
+
+## Workers AI models (checked against Cloudflare docs, 23 Dec 2026)
+
+- Live chain on Workers: gpt-oss-120b, then Llama 3.3 70B, then gpt-oss-20b. Llama 3.1 8B fp8 was removed: Cloudflare retired it on 20 Nov 2026 (HTTP 410).
+- Gemma 4 26B runs with `chat_template_kwargs.enable_thinking=false`; Qwen 3.8 27B with `reasoning_effort=low` (default is xhigh).
+- Neurons per million output tokens: gpt-oss-20b 27,273; Gemma 4 27,273; gpt-oss-120b 68,182; Llama 4 Scout 77,273; DeepSeek V4.1 Flash 109,091; Llama 3.3 204,805; Qwen 3.8 290,909.
+- DeepSeek V4.1 Flash (1017 and 1214) requires the Workers Paid plan, so it is outside the zero-cost budget.

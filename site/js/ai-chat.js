@@ -663,7 +663,7 @@
       // المشرف: الفحص أول القائمة حتى يظهر بلا تمرير
       if (isAdmin()) menuItem("gauge", "فحص جودة المساعد", "للمشرف: أسئلة من محاضرات حقيقية", runCheck);
       if (isAdmin()) menuItem("gauge", "افحص المساعد على النماذج الحقيقية", "للمشرف: كل نموذج، ثم 7 محادثات مثل محادثات الطلاب", runRealCheck);
-      if (isAdmin()) menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: 8 أسئلة بإجابات معروفة على كل نموذج مجاني", runMedCompare);
+      if (isAdmin()) menuItem("gauge", "قارن النماذج على أسئلة طبية", "للمشرف: أسئلة سهلة وصعبة وعربية ومن محاضراتك، على كل نموذج مجاني", runMedCompare);
       if (files.length) menuItem("book", current ? "غيّر المحاضرة" : "اختر محاضرة", "يجيب من ملفها مع رقم الصفحة", openPicker);
       menuItem("image", "أرفق صورة", "سؤال امتحان أو شكل أو جدول", function () { fileIn.click(); });
       menuHead("من المحاضرة");
@@ -743,7 +743,8 @@
     function attText(a) {
       return [a.provider || a.p, a.model || a.m, a.status || a.s ? "HTTP " + (a.status || a.s) : "", a.first != null ? T("أول كلمة") + " " + sec(a.first) : "", a.ms != null ? T("المجموع") + " " + sec(a.ms) : "", a.why || a.w || ""].filter(Boolean).join(" · ");
     }
-    /* مقارنة النماذج (المشرف): كل نموذج وحده على أسئلة طبية بإجابات معروفة — الصحيح من الكل ومتوسط الزمن */
+    /* مقارنة النماذج (المشرف): كل نموذج وحده، سؤال واحد لكل طلب. النموذج الأبطأ من الحد يُوقف ولا يُكمل.
+       الصحيح يُحسب فقط حين أجاب النموذج المطلوب نفسه (لا نموذج احتياطي). */
     function runMedCompare() {
       if (busy) return;
       showHero(false); setBusy(true);
@@ -753,23 +754,37 @@
         b.textContent = "";
         b.appendChild(el("p", "ai-sheet-h", T("مقارنة النماذج") + " · " + j.questions + " " + T("أسئلة")));
         var ul = el("ul", "ai-eval"); b.appendChild(ul);
-        var i = 0;
-        function next() {
+        var i = 0, total = j.list.length, slow = j.slow_ms || 30000;
+        function nextTarget() {
           if (i >= j.targets.length) return Promise.resolve();
-          var tg = j.targets[i++];
+          var tg = j.targets[i++], k = 0, items = [], stop = "", lim = Math.min(total, tg.limit || total);
           var li = el("li", "", tg.id + " …"); li.dir = "ltr"; ul.appendChild(li); toEnd();
-          return post("api/assistant/eval?set=med&target=" + encodeURIComponent(tg.id)).then(function (r) {
+          function draw(done) {
             li.textContent = "";
-            if (!r || !r.ok) { li.className = "is-fail"; li.textContent = tg.id + " · " + ((r && (r.message || r.error)) || "error"); return next(); }
-            if (r.skipped) { li.textContent = tg.id + " · " + T("تُخطّي") + ": " + r.skipped; return next(); }
-            li.className = r.correct >= Math.ceil(r.total * 0.75) ? "is-pass" : "is-fail";
-            var h = el("p", "ai-eval-q", tg.id + " · " + r.correct + "/" + r.total + " · " + (r.avg_ms != null ? sec(r.avg_ms) : "—") + " · " + T("أجاب") + " " + r.answered + "/" + r.total); h.dir = "ltr"; li.appendChild(h);
-            var wrong = (r.items || []).filter(function (x) { return !x.correct; });
-            if (wrong.length) { var d = el("small", "", T("أخطأ أو لم يُجب") + ": " + wrong.map(function (x) { return x.id + (x.error ? " (" + x.error + ")" : ""); }).join("، ")); d.dir = "auto"; li.appendChild(d); }
-            return next();
-          }, function () { li.className = "is-fail"; li.textContent = tg.id + " · " + T("تعذر الاتصال"); return next(); });
+            var ok = items.filter(function (x) { return x.correct; }).length, own = items.filter(function (x) { return x.matched && !x.error; });
+            var avg = own.length ? Math.round(own.reduce(function (s, x) { return s + x.ms; }, 0) / own.length) : null;
+            var mis = items.filter(function (x) { return x.via && !x.matched; }).length;
+            li.className = done ? (ok >= Math.ceil(lim * 0.75) && !stop ? "is-pass" : "is-fail") : "";
+            var h = el("p", "ai-eval-q", tg.id + " · " + ok + "/" + items.length + (done ? "" : " …") + " · " + (avg != null ? sec(avg) : "—") + (mis ? " · " + T("أجاب نموذج آخر") + " " + mis : "")); h.dir = "ltr"; li.appendChild(h);
+            if (stop) li.appendChild(el("small", "", T("أُوقف") + ": " + stop));
+            var wrong = items.filter(function (x) { return !x.correct; });
+            if (done && wrong.length) { var d = el("small", "", T("أخطأ أو لم يُجب") + ": " + wrong.map(function (x) { return x.id + (x.error ? " (" + (x.why || x.error) + ")" : x.letter ? " (" + x.letter + ")" : ""); }).join("، ")); d.dir = "auto"; li.appendChild(d); }
+          }
+          function nextQ() {
+            if (k >= lim || stop) { draw(true); return nextTarget(); }
+            var q = j.list[k++].id;
+            return post("api/assistant/eval?set=med&target=" + encodeURIComponent(tg.id) + "&qid=" + encodeURIComponent(q)).then(function (r) {
+              if (!r || !r.ok) { stop = (r && (r.message || r.error)) || "error"; return nextQ(); }
+              if (r.skipped) { stop = r.skipped; return nextQ(); }
+              var it = (r.items || [])[0];
+              if (it) { items.push(it); if (it.ms > slow) stop = T("أبطأ من") + " " + sec(slow); }
+              draw(false); toEnd();
+              return nextQ();
+            }, function () { stop = T("تعذر الاتصال"); return nextQ(); });
+          }
+          return nextQ();
         }
-        return next();
+        return nextTarget();
       }).catch(function () { fail(b, T("تعذر الاتصال، تحقق من الإنترنت.")); })
         .then(function () { setBusy(false); toEnd(); });
     }

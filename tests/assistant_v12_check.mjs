@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant, cooldownFor, V12_USERS, languageRule, FORMAT_V12, TOOL_INTENT, TOOL_INTENT_V12, PLATFORM_RE, PLATFORM_RE_V12, isSmallTalk, resetCooling, askedLang, v12Tail, keepLastAnswer, LAST_ANSWER, quotaHints, kmodeOf, kmodeRule, REASONING_V14, neuronsFor, overCap, quotaGone, dailyCap, isV14 } from "../functions/_lib/assistant.js";
-import { runProbe, CHECK, MED_SET, MED_TARGETS, gradeMcq, runMedTarget } from "../functions/_lib/assistant-eval.js";
+import { runProbe, CHECK, MED_SET, MED_TARGETS, gradeMcq, runMedTarget, mcqLetter, MED_HARD, medQuestions, servedMatches, medRunList } from "../functions/_lib/assistant-eval.js";
+import { workersModels, providerChain, workersParams } from "../functions/_lib/assistant.js";
 import { toolsFor } from "../functions/_lib/agent.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -290,6 +291,31 @@ const envV14 = { ...env, ASSISTANT_V14: "1" }; // الطلاب في الاختب
   const mr = await runMedTarget(env, { id: 1, role: "admin" }, { now: t, fetch: fetchMock, origin: "https://m.test", n: 2 }, "gemini-lite");
   ok(mr.ok && mr.total === 2 && mr.correct === 2 && sent.every((x) => x.body.model === "gemini-flash-lite-latest") && /Knowledge mode: general medical knowledge/.test(sent[0].body.messages[0].content), "كل نموذج وحده، بوضع «المعرفة الطبية»، والنتيجة تُحسب");
   DB._db.exec("DELETE FROM ai_usage");
+}
+
+// أداة المقارنة بعد فحص 23 ديسمبر: المصحّح، ونسبة الجواب إلى النموذج الصحيح، وسؤال واحد لكل طلب
+{
+  ok(["**B**\n- Leads", "C  \n\nMetformin", "C. **Metformin**", "D    **Explanation", "(E) High", "A) Vibrio", "**A) GFR**", "Answer: B", "The answer is C.", "الجواب: D"].map(mcqLetter).join("") === "BCCDEAABCD", "المصحّح يقرأ الحرف بكل الصيغ التي ظهرت في الفحص الحقيقي");
+  ok(mcqLetter("A patient with…") === null && mcqLetter("") === null, "ولا يقرأ أول كلمة إنجليزية حرفاً");
+  ok(MED_HARD.length === 8 && MED_HARD.filter((x) => /[\u0600-\u06FF]/.test(x.q)).length === 2 && new Set(MED_HARD.map((x) => x.key)).size >= 4, "8 أسئلة أصعب، منها سؤالان بالعربية، والإجابات موزعة");
+  ok(!MED_TARGETS.some((x) => /qwen3-30b|deepseek/.test(x.model)) && ["@cf/openai/gpt-oss-20b", "@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/qwen/qwen3.8-27b"].every((m) => MED_TARGETS.some((x) => x.model === m && x.run)) && MED_TARGETS.find((x) => /qwen3\.8/.test(x.model)).limit === 4, "النماذج التي طلبها محمد في التشغيل، بلا النموذج الموقوف، وQwen 3.8 بأسئلة أقل لغلائه");
+  ok(JSON.stringify(workersParams("@cf/google/gemma-4-26b-a4b-it")) === '{"chat_template_kwargs":{"enable_thinking":false}}' && workersParams("@cf/qwen/qwen3.8-27b").reasoning_effort === "low" && !Object.keys(workersParams("@cf/openai/gpt-oss-120b")).length, "Gemma 4 بلا تفكير طويل، وQwen 3.8 بتفكير قليل، والباقي كما هو");
+  ok(!workersModels({}).some((m) => /llama-3\.1-8b-instruct-fp8$/.test(m)) && workersModels({}).includes("@cf/openai/gpt-oss-20b"), "لا نموذج أوقفته Cloudflare في قائمة الاحتياط");
+  const rl = await medRunList(env, "hard");
+  ok(/\(Arabic\)/.test(rl[0].area) && /\(Arabic\)/.test(rl[1].area) && rl.filter((x) => x.level === "hard").length === 8 && rl.every((x) => x.level !== "basic"), "تشغيل اليوم: الصعبة (العربية أولاً) وأسئلة المحاضرات");
+  ok(workersModels({ CF_AI_MODEL: "@cf/x", CF_AI_STRICT: "1" }).join() === "@cf/x" && workersModels({ CF_AI_MODEL: "@cf/x" }).length === 3, "في المقارنة: نموذج Workers المطلوب وحده بلا احتياطي");
+  ok(!providerChain({ AI, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", WORKERS_CHAT: "0" }).some((p) => p.name === "workers") && providerChain({ AI, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini" }).some((p) => p.name === "workers"), "وGemini بلا Workers خلفه في المقارنة فقط");
+  ok(servedMatches({ provider: "gemini", model: "gemini-flash-latest" }, { via: "workers", model: "@cf/openai/gpt-oss-120b" }) === false && servedMatches({ provider: "gemini", model: "gemini-flash-lite-latest" }, { via: "gemini", model: "gemini-3.5-flash-lite" }) && !servedMatches({ provider: "gemini", model: "gemini-flash-latest" }, { via: "gemini", model: "gemini-3.5-flash-lite" }) && !servedMatches({ provider: "workers", model: "@cf/qwen/qwen3-30b-a3b-fp8" }, { via: "workers", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" }), "جواب نموذج آخر لا يُنسب إلى المطلوب");
+  const qs = await medQuestions(env);
+  ok(qs.length >= 16 && qs.slice(0, 16).every((x) => x.level === "basic" || x.level === "hard"), "16 سؤالاً طبياً ثم أسئلة من المحاضرات المفهرسة");
+  clearCool(); DB._db.exec("DELETE FROM ai_usage");
+  plan = [{ sse: ["**D**\n- Hypercalcemia with low PTH…"], model: "gemini-3.5-flash-lite" }]; sent = [];
+  const one = await runMedTarget(env, { id: 1, role: "admin" }, { now: t, fetch: fetchMock, origin: "https://m.test", qid: "hard-myeloma" }, "gemini-lite");
+  ok(one.ok && one.total === 1 && one.items[0].id === "hard-myeloma" && one.items[0].correct && one.items[0].matched && sent.length === 1, "سؤال واحد لكل طلب (رقمه في الرابط)، ويُصحّح «**D**»");
+  plan = [{ status: 500, body: "{}" }, { status: 500, body: "{}" }]; sent = []; const c0 = aiCalls;
+  const miss = await runMedTarget(env, { id: 1, role: "admin" }, { now: t, fetch: fetchMock, origin: "https://m.test", q: "0" }, "gemini-flash");
+  ok(aiCalls === c0 && miss.items[0].correct === false && miss.answered === 0, "Gemini يتعطل في المقارنة ← لا يجيب Workers بدلاً منه، ولا يُحسب صحيحاً");
+  clearCool(); DB._db.exec("DELETE FROM ai_usage");
 }
 
 console.log("assistant v12 check: " + n + " ok");

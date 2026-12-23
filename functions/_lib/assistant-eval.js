@@ -147,35 +147,109 @@ export const MED_SET = [
   { id: "radiology", area: "Radiology", key: "B", q: "On a chest X-ray, a meniscus-shaped opacity blunting the right costophrenic angle in an upright patient most likely represents: A) Pneumothorax B) Pleural effusion C) Lobar pneumonia D) Atelectasis E) Pulmonary embolism" },
   { id: "ar-micro", area: "Microbiology (Arabic)", key: "A", q: "مريض بإسهال مائي غزير يشبه ماء الأرز بعد السفر. ما المسبب الأرجح؟ A) Vibrio cholerae B) Shigella dysenteriae C) Entamoeba histolytica D) Clostridioides difficile E) Salmonella typhi" }
 ];
-// المرشحون: نموذج واحد في كل مرة (لا احتياطي) حتى تُنسب النتيجة إلى النموذج نفسه
+// أسئلة أصعب: استدلال بخطوتين أو أكثر، وسؤالان بالعربية
+export const MED_HARD = [
+  { id: "hard-myeloma", area: "Hematology", key: "D", q: "A 66-year-old has back pain, fatigue, calcium 12.8 mg/dL with low PTH, creatinine 2.4 mg/dL, normocytic anemia and punched-out lytic skull lesions. Most likely diagnosis? A) Primary hyperparathyroidism B) Sarcoidosis C) Vitamin D toxicity D) Multiple myeloma E) Paget disease of bone" },
+  { id: "hard-alkalosis", area: "Acid-base", key: "B", q: "After 4 days of vomiting: pH 7.50, PaCO2 48 mmHg, HCO3 36 mEq/L, urine chloride 8 mEq/L. Best description? A) Respiratory alkalosis B) Metabolic alkalosis that responds to saline C) Metabolic alkalosis that does not respond to saline D) Respiratory acidosis E) High anion gap metabolic acidosis" },
+  { id: "hard-interaction", area: "Pharmacology", key: "D", q: "A patient stable on warfarin starts rifampin for tuberculosis. What happens over the next two weeks? A) INR rises B) INR is unchanged C) Warfarin plasma levels rise D) INR falls because liver CYP enzymes are induced E) Bleeding risk rises" },
+  { id: "hard-ebv", area: "Microbiology", key: "E", q: "A 19-year-old has fever, sore throat, posterior cervical lymphadenopathy and splenomegaly. A rash appears after amoxicillin, and the smear shows atypical lymphocytes. Most likely cause? A) Streptococcus pyogenes B) Cytomegalovirus C) Acute HIV infection D) Adenovirus E) Epstein-Barr virus" },
+  { id: "hard-ppv", area: "Biostatistics", key: "C", q: "A screening test is given to 1000 people. 200 have the disease and 180 of them test positive. Of the 800 without the disease, 80 test positive. What is the positive predictive value? A) 18% B) 90% C) 69% D) 92% E) 97%" },
+  { id: "hard-murmur", area: "Cardiology", key: "A", q: "A 72-year-old has exertional syncope and angina. There is a harsh crescendo-decrescendo systolic murmur at the right second intercostal space radiating to the carotids, with a soft S2. Most likely lesion? A) Aortic stenosis B) Mitral regurgitation C) Aortic regurgitation D) Mitral stenosis E) Ventricular septal defect" },
+  { id: "hard-ar-weber", area: "Neuroanatomy (Arabic)", key: "C", q: "مريض لديه شلل نصفي في الجهة اليسرى، وتدلٍّ في الجفن الأيمن، والعين اليمنى متجهة إلى الأسفل والخارج. أين الآفة على الأرجح؟ A) Left pons B) Right medulla C) Right midbrain D) Left internal capsule E) Right cerebellum" },
+  { id: "hard-ar-siadh", area: "Endocrinology (Arabic)", key: "D", q: "مريض مصاب بسرطان الرئة صغير الخلايا، صوديوم الدم 124، حجم السوائل في جسمه طبيعي، وأسمولية البول مرتفعة. ما التشخيص الأرجح؟ A) Diabetes insipidus B) Primary polydipsia C) Cerebral salt wasting D) Syndrome of inappropriate ADH secretion (SIADH) E) Primary hyperaldosteronism" }
+];
+// المرشحون: نموذج واحد في كل مرة (لا احتياطي) حتى تُنسب النتيجة إلى النموذج نفسه.
+// run: يدخل التشغيل الافتراضي. limit: أقصى عدد أسئلة له (Qwen 3.8 خرجه أغلى النماذج، فأسئلة أقل).
+// خارج التشغيل: Gemini Flash (نحو 20 طلباً يومياً فقط)، وLlama 3.3 (قيس 23 ديسمبر: 8 من 8، وخرجه غالٍ)،
+// وGroq (يحتاج مفتاحاً). DeepSeek V4.1 Flash ليس هنا: Cloudflare تقول إنه للخطة المدفوعة فقط. Qwen3 30B أُوقف في 20 نوفمبر.
 export const MED_TARGETS = [
-  { id: "gemini-lite", provider: "gemini", model: "gemini-flash-lite-latest" },
+  { id: "gemini-lite", provider: "gemini", model: "gemini-flash-lite-latest", run: true },
+  { id: "workers-gpt-oss-120b", provider: "workers", model: "@cf/openai/gpt-oss-120b", run: true },
+  { id: "workers-gpt-oss-20b", provider: "workers", model: "@cf/openai/gpt-oss-20b", run: true },
+  { id: "workers-gemma-4-26b", provider: "workers", model: "@cf/google/gemma-4-26b-a4b-it", run: true },
+  { id: "workers-llama-4-scout", provider: "workers", model: "@cf/meta/llama-4-scout-17b-16e-instruct", run: true },
+  { id: "workers-qwen3.8-27b", provider: "workers", model: "@cf/qwen/qwen3.8-27b", run: true, limit: 4 },
   { id: "gemini-flash", provider: "gemini", model: "gemini-flash-latest" },
-  { id: "workers-gpt-oss-120b", provider: "workers", model: "@cf/openai/gpt-oss-120b" },
-  { id: "workers-gpt-oss-20b", provider: "workers", model: "@cf/openai/gpt-oss-20b" },
-  { id: "workers-qwen3-30b", provider: "workers", model: "@cf/qwen/qwen3-30b-a3b-fp8" },
-  { id: "workers-gemma-4-26b", provider: "workers", model: "@cf/google/gemma-4-26b-a4b-it" },
-  { id: "workers-llama-4-scout", provider: "workers", model: "@cf/meta/llama-4-scout-17b-16e-instruct" },
+  { id: "workers-llama-3.3-70b", provider: "workers", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
   { id: "groq-gpt-oss-120b", provider: "groq", model: "openai/gpt-oss-120b" }
 ];
-export const gradeMcq = (text, key) => { const t = String(text || "").slice(0, 400); const m = t.match(/(?:^|[\s*(:])([A-E])\)/) || t.match(/\b(?:answer|option)\s*(?:is|:)?\s*\**\(?([A-E])\b/i); return !!m && m[1] === key; };
+export const MED_SLOW_MS = 30000; // سؤال أبطأ من هذا: يُوقف النموذج في الواجهة (لا يصلح للطلاب)
+// الحرف الأول في الجواب، مهما كُتب: «B»، «**B**»، «B)»، «C.»، «(D)»، «Answer: E»، «الجواب: A»
+export function mcqLetter(text) {
+  const t = String(text || "").slice(0, 600).replace(/[*_`#>]/g, " ");
+  // بعد الحرف: قوس أو نقطة أو شرطة، أو نهاية السطر، أو فراغان (مكان الخط العريض). «A patient…» ليست جواباً
+  let m = t.match(/^\s*\(?([A-E])(?:\s*[).:\u2013\u2014-]|[ \t]*(?:\n|$)|\s{2,})/);
+  if (!m) m = t.match(/(?:answer|option|choice)\s*(?:is|:)?\s*\(?([A-E])(?![A-Za-z])/i);
+  if (!m) m = t.match(/(?:الجواب|الإجابة)[^A-Za-z]{0,12}\(?([A-E])(?![A-Za-z])/);
+  return m ? m[1] : null;
+}
+export const gradeMcq = (text, key) => mcqLetter(text) === key;
+// هل أجاب النموذج المطلوب نفسه؟ (Gemini يعيد اسم الإصدار لا الاسم المختصر، فنقارن العائلة: lite أو لا)
+export function servedMatches(tg, a) {
+  if (!a || !a.via || a.via !== tg.provider) return false;
+  const m = String(a.model || "");
+  if (tg.provider === "gemini") return /lite/.test(m) === /lite/.test(tg.model) && /flash/.test(m);
+  return !m || m === tg.model;
+}
+// أسئلة من محاضراته المفهرسة نفسها (بوضع «محاضراتي فقط»): هل يستشهد بالمحاضرة الصحيحة والصفحة؟ تُختار ثابتة لكل النماذج.
+export async function medLectureCases(env, n = 2) {
+  let rows = [];
+  try { rows = (await env.DB.prepare("SELECT f.doc_id, f.course_id, f.page, f.title, f.body, d.number FROM kb_fts f JOIN kb_docs d ON d.doc_id = f.doc_id WHERE f.course_id != ? AND d.kind = 'lecture' AND d.status = 'indexed' AND length(f.body) > 300 ORDER BY f.doc_id, f.page LIMIT 400").bind(SITE_COURSE).all()).results || []; } catch { /* لا فهرس */ }
+  const out = [], seen = new Set();
+  for (const r of rows) {
+    if (out.length >= n || seen.has(r.doc_id)) continue;
+    const term = pickTerm(r.body, r.title);
+    if (!term) continue;
+    seen.add(r.doc_id);
+    const i = out.length;
+    out.push({ id: "lec-" + (i + 1), area: "Your lectures" + (i % 2 ? " (Arabic)" : ""), lecture: true, term, expect: { course: r.course_id, number: r.number, page: r.page },
+      q: i % 2 ? "اشرح لي " + term + " كما في محاضرتي." : "Explain " + term + " as described in my lecture." });
+  }
+  return out;
+}
+export async function medQuestions(env) { return [...MED_SET.map((x) => ({ ...x, level: "basic" })), ...MED_HARD.map((x) => ({ ...x, level: "hard" })), ...(await medLectureCases(env))]; }
+// تشغيل اليوم: الأسئلة الصعبة (العربية أولاً، فمن له حد أقل يُسأل بالعربية أيضاً) وأسئلة المحاضرات. «all» = الكل.
+export async function medRunList(env, level) {
+  const all = await medQuestions(env);
+  if (level === "all") return all;
+  const hard = all.filter((x) => x.level === "hard"), ar = hard.filter((x) => /\(Arabic\)/.test(x.area));
+  return [...ar, ...hard.filter((x) => !ar.includes(x)), ...all.filter((x) => x.lecture)];
+}
+
+// سؤال واحد لكل طلب (o.q رقمه)، حتى لا ينقطع الاتصال مع نموذج بطيء، وتوقف الواجهة نموذجاً أبطأ من MED_SLOW_MS
 export async function runMedTarget(env, user, o, id) {
   const tg = MED_TARGETS.find((x) => x.id === id);
   if (!tg) return { ok: false, error: "bad_target" };
-  const envT = tg.provider === "workers" ? { ...env, AI_PROVIDERS: "workers", CF_AI_MODEL: tg.model }
-    : tg.provider === "gemini" ? { ...env, AI_PROVIDERS: "gemini", GEMINI_MODEL: tg.model, GEMINI_LITE_MODEL: tg.model }
-    : { ...env, AI_PROVIDERS: tg.provider, GROQ_MODEL: tg.model, GROQ_FALLBACK_MODEL: tg.model };
+  // بلا احتياطي: Workers بالنموذج المطلوب وحده، وGemini/Groq بلا Workers خلفهما
+  const envT = tg.provider === "workers" ? { ...env, AI_PROVIDERS: "workers", CF_AI_MODEL: tg.model, CF_AI_STRICT: "1" }
+    : tg.provider === "gemini" ? { ...env, WORKERS_CHAT: "0", AI_PROVIDERS: "gemini", GEMINI_MODEL: tg.model, GEMINI_LITE_MODEL: tg.model }
+    : { ...env, WORKERS_CHAT: "0", AI_PROVIDERS: tg.provider, GROQ_MODEL: tg.model, GROQ_FALLBACK_MODEL: tg.model };
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const n = Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)), items = [];
-  for (const m of MED_SET.slice(0, n)) {
-    const a = await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
-    items.push({ id: m.id, area: m.area, key: m.key, correct: gradeMcq(a.text, m.key), ms: a.ms, model: a.model || null, via: a.via, error: a.error || null, a: a.text.slice(0, 1200) });
+  const all = await medQuestions(env);
+  const qi = o.q == null || o.q === "" ? null : Number(o.q);
+  const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
+  if (o.qid && !byId) return { ok: false, error: "bad_question" };
+  const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
+  const items = [];
+  for (const m of list) {
+    const a = m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
+    const matched = servedMatches(tg, a);
+    const why = a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null;
+    const row = { id: m.id, area: m.area, level: m.level || "lecture", key: m.key || null, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why, a: a.text.slice(0, 1200) };
+    if (m.lecture) {
+      const cited = a.sources.some((s) => s.courseId === m.expect.course && (m.expect.number == null || s.number === m.expect.number));
+      const samePage = a.sources.some((s) => s.courseId === m.expect.course && s.number === m.expect.number && (m.expect.page == null || s.page == null || Math.abs(s.page - m.expect.page) <= 1));
+      Object.assign(row, { lecture: true, term: m.term, cited, samePage, correct: matched && cited && a.text.toLowerCase().includes(m.term) });
+    } else {
+      row.letter = mcqLetter(a.text); row.correct = matched && row.letter === m.key;
+    }
+    items.push(row);
   }
-  const done = items.filter((x) => !x.error && x.via);
-  const result = { ok: true, at: o.now, id, provider: tg.provider, model: tg.model, total: items.length, answered: done.length, correct: items.filter((x) => x.correct).length, avg_ms: done.length ? Math.round(done.reduce((s, x) => s + x.ms, 0) / done.length) : null, items };
-  await save(env, user, "med:" + id, result, o.now);
+  const done = items.filter((x) => !x.error && x.via && x.matched);
+  const result = { ok: true, at: o.now, id, provider: tg.provider, model: tg.model, questions: all.length, total: items.length, answered: done.length, mismatched: items.filter((x) => x.via && !x.matched).length, correct: items.filter((x) => x.correct).length, avg_ms: done.length ? Math.round(done.reduce((s, x) => s + x.ms, 0) / done.length) : null, slow: items.some((x) => x.ms > MED_SLOW_MS), items };
+  await save(env, user, "med:" + id + (qi != null || byId ? ":" + (list[0] && list[0].id) : ""), result, o.now);
   return result;
 }
 async function save(env, user, kind, result, now) {
