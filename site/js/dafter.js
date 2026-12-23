@@ -529,13 +529,13 @@
     tools(groups.reduce(function (n, g) { return n + g.items.length; }, 0));
     if (up && !up.course) { var u = upRow(); u.classList.add("daf-list-up"); list.appendChild(u); }
     if (searching) groups.forEach(function (g) { var part = matching(g.items); if (part.length) section(g, part, el("h2", "", g.tab)); });
-    else if (cur) section(cur, cur.items, groups.length > 1 ? tabs(groups, cur) : el("h2", "", MS.subjectsLabel(cur.items.length)));
+    else if (cur) section(cur, cur.items, groups.length > 1 ? tabs(groups, cur) : null);
     showEmpty(searching ? "لا نتائج لهذا البحث." : "لا توجد مواد بعد.");
 
     function section(g, part, head) {
-      var sec = el("section", "daf-part"), hd = el("div", "daf-lead"), subj = g.id === "subj"; hd.appendChild(head); sec.appendChild(hd); list.appendChild(sec);
+      var sec = el("section", "daf-part"), hd = el("div", "daf-lead"), subj = g.id === "subj"; if (head) hd.appendChild(head); if (subj && st.filter === "fav" && !searching) hd.appendChild(offButton("المفضلة")); if (hd.firstChild) sec.appendChild(hd); list.appendChild(sec);
       if (!subj) { if (!searching) sec.appendChild(privateNote()); sec.appendChild(grid("daf-shelf", sortItems(part, sort))); return; }
-      if (st.filter === "fav" && !searching) { part = part.filter(function (i) { return i.tags.indexOf("fav") !== -1; }); hd.appendChild(offButton("المفضلة")); }
+      if (st.filter === "fav" && !searching) { part = part.filter(function (i) { return i.tags.indexOf("fav") !== -1; }); }
       if (!part.length) { sec.appendChild(el("p", "daf-hint", L("لا مواد في المفضلة بعد. افتح مادة وأضفها من زر ⋯.", "No favorites yet. Open a subject and add it from the ⋯ menu.", "هنوز درسی در علاقه‌مندی‌ها نیست. درسی را باز کن و از دکمه ⋯ اضافه کن."))); return; }
       // ما فيه محاضرات أولاً، وما لم يُرفع له شيء بعده باهتاً على الرف نفسه
       sec.appendChild(grid("daf-shelf", sortItems(part.filter(function (i) { return !i.empty; }), sort).concat(sortItems(part.filter(function (i) { return i.empty; }), "name"))));
