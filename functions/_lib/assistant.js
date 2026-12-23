@@ -904,8 +904,14 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "cases") return json({ ok: true, cases: CHECK.map((c) => ({ id: c.id, turns: c.turns })) });
     if (set === "probe") return json(await runProbe(env, user, eo));
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
-    if (set === "medtargets") { const all = url.searchParams.get("level") === "all", qs = await medRunList(env, all ? "all" : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => all || x.run).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
-    if (set === "med") return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0, q: url.searchParams.get("q"), qid: url.searchParams.get("qid") }, url.searchParams.get("target")));
+    // only=: نماذج بعينها (للمشرف حين يعيد فحص نموذج تعطل)، ويُقبل حتى إن لم يكن في تشغيل اليوم
+    const only = String(url.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (set === "medtargets") { const all = url.searchParams.get("level") === "all", qs = await medRunList(env, all ? "all" : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    // خطأ غير متوقع أثناء فحص نموذج: رسالته نصاً (JSON) بدل صفحة خطأ، حتى يُعرف السبب الحقيقي
+    if (set === "med") {
+      try { return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0, q: url.searchParams.get("q"), qid: url.searchParams.get("qid") }, url.searchParams.get("target"))); }
+      catch (e) { return json({ ok: false, error: "exception", message: String((e && (e.stack || e.message)) || e).slice(0, 600) }); }
+    }
     return json(set === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)

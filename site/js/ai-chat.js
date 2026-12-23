@@ -739,6 +739,12 @@
     /* فحص حقيقي (المشرف): أولاً طلب صغير لكل نموذج (هل يجيب؟ بعد كم ثانية؟ ما الخطأ؟)، ثم محادثات كاملة واحدة بعد الأخرى.
        كل نتيجة تُحفظ في الخادم، وتظهر هنا كاملة. */
     function post(u) { return fetch(u, { method: "POST", credentials: "same-origin" }).then(function (r) { return r.json(); }); }
+    // مثل post، لكن الرد غير المقروء يعود برقم HTTP وأول النص بدل «تعذر الاتصال» وحده
+    function postRaw(u) {
+      return fetch(u, { method: "POST", credentials: "same-origin" }).then(function (r) {
+        return r.text().then(function (t) { try { return JSON.parse(t); } catch (e) { return { ok: false, error: "HTTP " + r.status + " · " + t.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160) }; } });
+      });
+    }
     function sec(ms) { return ms == null ? "—" : Math.round(ms / 100) / 10 + " " + T("ث"); }
     function attText(a) {
       return [a.provider || a.p, a.model || a.m, a.status || a.s ? "HTTP " + (a.status || a.s) : "", a.first != null ? T("أول كلمة") + " " + sec(a.first) : "", a.ms != null ? T("المجموع") + " " + sec(a.ms) : "", a.why || a.w || ""].filter(Boolean).join(" · ");
@@ -749,7 +755,9 @@
       if (busy) return;
       showHero(false); setBusy(true);
       var b = add("ai-bot", T("أقارن النماذج على أسئلة طبية…"));
-      post("api/assistant/eval?set=medtargets").then(function (j) {
+      // ?cmp=نموذج1,نموذج2 في رابط الصفحة: يفحص هذه النماذج وحدها، و&cmpn=1 سؤالاً واحداً لكل منها
+      var qs = new URLSearchParams(location.search), only = qs.get("cmp") || "", cmpn = Number(qs.get("cmpn")) || 0;
+      post("api/assistant/eval?set=medtargets" + (only ? "&only=" + encodeURIComponent(only) : "")).then(function (j) {
         if (!j || !j.ok) { fail(b, (j && j.message) || T("حدث خطأ، حاول مرة أخرى.")); return; }
         b.textContent = "";
         b.appendChild(el("p", "ai-sheet-h", T("مقارنة النماذج") + " · " + j.questions + " " + T("أسئلة")));
@@ -757,7 +765,7 @@
         var i = 0, total = j.list.length, slow = j.slow_ms || 30000;
         function nextTarget() {
           if (i >= j.targets.length) return Promise.resolve();
-          var tg = j.targets[i++], k = 0, items = [], stop = "", lim = Math.min(total, tg.limit || total);
+          var tg = j.targets[i++], k = 0, items = [], stop = "", lim = Math.min(total, tg.limit || total, cmpn || total);
           var li = el("li", "", tg.id + " …"); li.dir = "ltr"; ul.appendChild(li); toEnd();
           function draw(done) {
             li.textContent = "";
@@ -773,8 +781,8 @@
           function nextQ() {
             if (k >= lim || stop) { draw(true); return nextTarget(); }
             var q = j.list[k++].id;
-            return post("api/assistant/eval?set=med&target=" + encodeURIComponent(tg.id) + "&qid=" + encodeURIComponent(q)).then(function (r) {
-              if (!r || !r.ok) { stop = (r && (r.message || r.error)) || "error"; return nextQ(); }
+            return postRaw("api/assistant/eval?set=med&target=" + encodeURIComponent(tg.id) + "&qid=" + encodeURIComponent(q)).then(function (r) {
+              if (!r || !r.ok) { stop = String((r && (r.message || r.error)) || "error").slice(0, 300); return nextQ(); }
               if (r.skipped) { stop = r.skipped; return nextQ(); }
               var it = (r.items || [])[0];
               if (it) { items.push(it); if (it.ms > slow) stop = T("أبطأ من") + " " + sec(slow); }
