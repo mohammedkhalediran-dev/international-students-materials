@@ -9,8 +9,14 @@
   // إعداد «تقليل الحركة» في الموقع يلغي انتقال الصفحات أيضاً
   // عند فتح الموقع (أول ثانيتين) ومن صفحة الدخول لا ينزلق شيء: كان المشهد السابق يظهر متداخلاً مع الرئيسية في أول الفتح
   function quiet() { return still() || performance.now() < 2000 || /login/.test(location.pathname); }
-  window.addEventListener("pageswap", function (e) { if (e.viewTransition && quiet()) e.viewTransition.skipTransition(); });
-  window.addEventListener("pagereveal", function (e) { if (e.viewTransition && quiet()) e.viewTransition.skipTransition(); });
+  // الانتقال المتخطّى أو الملغى يرفض وعوده، فنلتقطها كي لا تظهر أخطاء في الصفحة
+  function calm(e) {
+    var t = e.viewTransition; if (!t) return;
+    [t.ready, t.finished, t.updateCallbackDone].forEach(function (p) { if (p) p.catch(function () {}); });
+    if (quiet()) t.skipTransition();
+  }
+  window.addEventListener("pageswap", calm);
+  window.addEventListener("pagereveal", calm);
   if (still()) return;
 
   /* ---- Step 60: صورة المادة تنتقل من بطاقتها إلى رأس صفحة المادة ---- */
