@@ -14,7 +14,7 @@ import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, r
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
 import { runDeep, DEEP_UNITS, DEEP_DAILY } from "./assistant-deep.js";
-import { glossaryBlock, enTermsFromArabic } from "./glossary-ar.js";
+import { glossaryBlock, enTermsFromArabic, fixArabic } from "./glossary-ar.js";
 import { notifyUser } from "./push.js";
 import { audit } from "./admin.js";
 import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS, runRetrievalCheck } from "./assistant-eval.js";
@@ -120,8 +120,14 @@ export function sessionPrompt({ explain, part, of, course, lecture, missed = [] 
     "- items: exactly 2 multiple-choice questions on the most important points of this part, exactly four options, correct is 0 to 3, page is the page holding the answer; vary the position of the right answer.",
     missed.length ? "- The student got these questions wrong earlier in this session; where this part touches the same idea, make that point extra clear: " + missed.map((m) => "«" + clip(m, 160) + "»").join(" ") : "",
     explain === "ar"
-      ? "- Language: write explain in Arabic, keeping each medical term in English as written in the lecture; put each English term on its own line in bold with the Arabic explanation on the next line, and never start an Arabic line with an English word. Write the questions in English (the exam language) and «why» in Arabic."
-      : "- Language: write explain, the questions and «why» in English (the exam language).",
+      ? [
+        "- Language: write explain in Arabic, keeping each medical term in English as written in the lecture. Write the questions in English (the exam language) and «why» in Arabic.",
+        "- Layout of explain (the student reads Arabic and English mixed on one line as jumbled text): every English term goes on its own line in bold, and the Arabic explanation on the next line. An Arabic line never contains an English word or abbreviation: inside Arabic, refer to the term with its Arabic name from the list below, or describe it in plain Arabic words.",
+        "- Full names: the first time a term appears, write its full name with the abbreviation in brackets on its English line, like **Thyrotropin-releasing hormone (TRH)**. Never use an abbreviation or a numeral alone.",
+        "- For a hard term, add its pronunciation in Arabic letters on the Arabic line, in two or three chunks joined by hyphens, like هايبو-ثالاموس.",
+        "- Start straight with the first point: no greeting and no introduction."
+      ].join("\n")
+      : "- Language: write explain, the questions and «why» in English (the exam language). Write each term's full name the first time, with the abbreviation in brackets; never an abbreviation alone. Start straight with the first point.",
     course ? "Course: " + course : "",
     lecture ? "Lecture: " + lecture : ""
   ].filter(Boolean).join("\n");
@@ -1239,7 +1245,8 @@ export async function handleAssistant(req, env, opts = {}) {
     if (mode === "session") {
       const of = Math.max(1, Math.min(40, Number(b.part && b.part.of) || 1)), part = Math.max(1, Math.min(of, Number(b.part && b.part.n) || 1));
       const missed = (Array.isArray(b.missed) ? b.missed : []).slice(0, 4).map((x) => clip(x, 200)).filter(Boolean);
-      return { messages: [{ role: "system", content: sessionPrompt({ explain, part, of, course, lecture, missed }) + "\n\nLecture text:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n") }, { role: "user", content: question }], cards: [] };
+      const src = pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n");
+      return { messages: [{ role: "system", content: sessionPrompt({ explain, part, of, course, lecture, missed }) + (explain === "ar" ? "\n" + glossaryBlock(src) : "") + "\n\nLecture text:\n" + src }, { role: "user", content: question }], cards: [] };
     }
     if (mode === "sheet") { // ورقة مذاكرة لملف المحاضرة المختار: المصطلح، النطق، الشرح، حيلة الحفظ، الصفحة
       const src = pages.length ? pages.map((x) => "[p." + x.p + "] " + x.t).join("\n") : context;
@@ -1354,6 +1361,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (mode === "session") {
       const ss = parseSession(r.text);
       if (!ss.explain || !ss.items.length) throw new Error("bad_json");
+      if (explain === "ar") ss.explain = fixArabic(ss.explain, pages.map((x) => x.t).join("\n"));
       return json({ ok: true, mode, title: ss.title, explain: ss.explain, items: ss.items, via: r.via, quota });
     }
     if (json_) {

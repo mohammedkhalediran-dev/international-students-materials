@@ -141,3 +141,18 @@ export function wrongArabic(text) {
   const t = String(text || "");
   return AR_WRONG.filter(([, re]) => re.test(t)).map(([en]) => en);
 }
+
+// تصحيح آلي لخطأين رأيناهما في جلسة مذاكرة حقيقية (23 ديسمبر)، ولا يمس غيرهما:
+// «المهاد» للـ hypothalamus حين يذكر المصدر hypothalamus ولا يذكر thalamus وحده، و«الهيبرثلاموس» (hyper بدل hypo)
+const HYPER_RE = /(?<![\u0600-\u06FF])(?:ال)?(?:هيبر|هايبر)\s?-?ثا?لا?موس(?![\u0600-\u06FF])/g;
+export function fixArabic(text, source) {
+  let t = String(text || "");
+  const src = String(source || "");
+  t = t.replace(HYPER_RE, "الوطاء");
+  if (/hypothalam/i.test(src) && !/(?<!hypo)thalamus/i.test(src)) t = t.replace(new RegExp(AR_WRONG[0][1].source, "g"), "الوطاء");
+  return t;
+}
+// سطور عربية فيها كلمة إنجليزية (يريد الطالب المصطلح الإنجليزي في سطر وحده). للقياس والاختبار.
+export function mixedLines(text) {
+  return String(text || "").split("\n").filter((l) => /[\u0600-\u06FF]/.test(l) && /[A-Za-z]{2,}/.test(l.replace(/\((?:ص|p\.?)\s*\d+\)/g, ""))).length;
+}

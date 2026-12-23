@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant, sessionPrompt, parseSession, resetCooling } from "../functions/_lib/assistant.js";
+import { fixArabic, mixedLines } from "../functions/_lib/glossary-ar.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
@@ -19,7 +20,7 @@ ok(!sessionParts([pg(1, 5), pg(2, 0)]).length && !sessionParts([]).length && ses
 // ---- تعليمات الجلسة
 const pr = sessionPrompt({ explain: "ar", part: 2, of: 5, course: "Physiology", lecture: "Kidney 2", missed: ["What is the filtration fraction?"] });
 ok(/part 2 of 5/.test(pr) && /"explain"/.test(pr) && /exactly 2 multiple-choice/.test(pr) && /\(ص 3\)/.test(pr), "جزء N من M: شرح بالصفحات ثم سؤالان");
-ok(/explain in Arabic/.test(pr) && /never start an Arabic line with an English word/.test(pr) && /questions in English/.test(pr) && /filtration fraction/.test(pr), "شرح بالعربية لمن اختارها والأسئلة بالإنجليزية، ويعود إلى ما أخطأ فيه");
+ok(/explain in Arabic/.test(pr) && /An Arabic line never contains an English word/.test(pr) && /questions in English/.test(pr) && /filtration fraction/.test(pr), "شرح بالعربية لمن اختارها والأسئلة بالإنجليزية، ويعود إلى ما أخطأ فيه");
 ok(/in English \(the exam language\)/.test(sessionPrompt({ explain: "en", part: 1, of: 1 })) && !/got these questions wrong/.test(sessionPrompt({ explain: "en", part: 1, of: 1 })), "بالإنجليزية افتراضياً، وبلا أخطاء لا سطر عنها");
 const good = '{"title":"GFR","explain":"**GFR**\\n- 125 mL/min (ص 2)","items":[{"q":"Normal GFR?","options":["60","125","180","20"],"correct":1,"page":2,"why":"p.2"},{"q":"FF?","options":["5%","10%","20%","50%"],"correct":2,"page":2,"why":"p.2"}]}';
 let ps = parseSession("```json\n" + good + "\n```");
@@ -58,4 +59,18 @@ ok(u.length === 1 && u[0].provider === "gemini" && u[0].requests === 1, "ويُ�
 reply = "Sorry, I can't."; sent = [];
 r = await call("admin", { mode: "session", pages, part: { n: 1, of: 1 } });
 ok(r.s === 502 && used(1) === 1, "جواب غير صالح: خطأ، والسؤال يُرد إلى حصته");
+
+// ---- ترتيب الشرح العربي (عيوب جلسة حقيقية 23 ديسمبر: «الهيبرثلاموس»، و«المهاد» للـ hypothalamus، وإنجليزي داخل السطر العربي، واختصارات وحدها)
+const prAr = sessionPrompt({ explain: "ar", part: 1, of: 2 });
+ok(/own line in bold/.test(prAr) && /An Arabic line never contains an English word or abbreviation/.test(prAr) && /Thyrotropin-releasing hormone \(TRH\)/.test(prAr) && /Never use an abbreviation or a numeral alone/.test(prAr) && /two or three chunks joined by hyphens/.test(prAr) && /no greeting/.test(prAr), "تعليمات الشرح العربي: سطر للمصطلح، لا إنجليزي داخل العربي، الاسم الكامل، النطق بمقطعين أو ثلاثة، بلا تحية");
+ok(/full name the first time/.test(sessionPrompt({ explain: "en", part: 1, of: 1 })), "وبالإنجليزية أيضاً: الاسم الكامل أول مرة");
+ok(fixArabic("مقدمة الهيبرثلاموس والغدة النخامية", "Hypothalamus") === "مقدمة الوطاء والغدة النخامية" && fixArabic("وظائف الهايبر-ثالاموس", "") === "وظائف الوطاء", "«الهيبرثلاموس» يُصحَّح");
+ok(fixArabic("هرمونات المهاد تُنقل داخل المهاد", "The hypothalamus releases hormones") === "هرمونات الوطاء تُنقل داخل الوطاء", "«المهاد» تُصحَّح حين يتكلم المصدر عن hypothalamus وحده");
+ok(fixArabic("المهاد محطة للإحساس", "The thalamus relays sensation; the hypothalamus controls") === "المهاد محطة للإحساس" && fixArabic("تحت المهاد", "hypothalamus") === "تحت المهاد" && fixArabic("هايبو-ثالاموس", "hypothalamus") === "هايبو-ثالاموس", "ولا يمس «المهاد» حين يذكر المصدر thalamus، ولا «تحت المهاد» ولا النطق الصحيح");
+ok(mixedLines("**Releasing hormones**\nتُصنع في أجسام الخلايا (ص 4)\nمثل Somatostatin و PIH (ص 8)") === 1, "عدّ السطور العربية التي فيها إنجليزي (رقم الصفحة لا يُحسب)");
+// المعالج: الشرح العربي يصل مصحَّحاً، والقائمة المعتمدة في التعليمات
+reply = '{"title":"t","explain":"**Hypothalamus**\\nمقدمة الهيبرثلاموس (ص 3)\\nهرمونات المهاد (ص 7)","items":[{"q":"Q1?","options":["a","b","c","d"],"correct":0,"page":3,"why":"w"},{"q":"Q2?","options":["a","b","c","d"],"correct":1,"page":3,"why":"w"}]}'; sent = [];
+r = await call("admin", { mode: "session", pages: [{ p: 3, t: "The hypothalamus controls the pituitary gland through releasing hormones." }], part: { n: 1, of: 2 }, explain: "ar" });
+ok(r.s === 200 && !/الهيبرثلاموس|(?<!تحت )المهاد/.test(r.j.explain) && /مقدمة الوطاء/.test(r.j.explain) && /الوطاء \(ص 7\)/.test(r.j.explain), "الشرح العربي يصل بلا الخطأين");
+ok(/Arabic medical names/.test(sent[0].messages[0].content) && /hypothalamus = الوِطاء/.test(sent[0].messages[0].content), "والأسماء العربية المعتمدة لمصطلحات الصفحات في التعليمات");
 console.log("ASSISTANT SESSION OK: " + n + " checks");
