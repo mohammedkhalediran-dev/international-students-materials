@@ -547,4 +547,4 @@
 - js/convert.js (مشترك): PDF يُفحص صفحة صفحة قبل الرفع، والصور ← PDF بـvendor/pdf-lib، وOffice يتحول تلقائياً عبر Google Drive للرافع (بقرار محمد 2026-12-23؛ DRIVE_CONVERT=0 يطفئه؛ يصل معرّف العميل في /api/tools/config؛ يلزم تفعيل Drive API)؛ وإلا رسالة صادقة بطريقة الحفظ من iPad. لا ربط أي خدمة أو مفتاح دون موافقة محمد. التفاصيل في UPLOAD-CONVERT.md.
 - صفحة الرفع: الملف غير المفحوص لا يُرفع ولا يمنع غيره؛ الناتج من Office لا يُرفع قبل مراجعة صفحاته. صفحة الرفع باقية.
 - دفتري: زر «إضافة» ← «للطلاب» ← «نشر محاضرة للطلاب» (js/publish.js) للمشرف والرافع، وللممثل في مواد كورسه فقط (api/check يحدد النطاق، والخادم يتحقق). منفصل عن «رفع PDF لي» الخاص.
-- الإصدار ?v=cv174 وV = "medixa-cv176". فحوص: tests/convert_browser.py وtests/publish_browser.py (tests/make_pdf.cjs ينشئ ملفات الفحص).
+- الإصدار ?v=cv174 وV = "medixa-cv181". فحوص: tests/convert_browser.py وtests/publish_browser.py (tests/make_pdf.cjs ينشئ ملفات الفحص).

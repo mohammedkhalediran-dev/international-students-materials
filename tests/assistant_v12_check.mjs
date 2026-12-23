@@ -318,4 +318,19 @@ const envV14 = { ...env, ASSISTANT_V14: "1" }; // الطلاب في الاختب
   clearCool(); DB._db.exec("DELETE FROM ai_usage");
 }
 
+// فحص 23 ديسمبر الثاني: نموذجان رجع لهما الخادم بصفحة خطأ فلم يُعرف السبب
+{
+  const adm = (path, e = env) => handleAssistant(new Request("https://m.test" + path, { method: "POST", headers: { origin: "https://m.test" } }), e, { currentUser: async () => ({ id: 1, role: "admin" }), now: () => t, fetch: fetchMock });
+  const only = await (await adm("/api/assistant/eval?set=medtargets&only=workers-qwen3.8-27b,workers-llama-4-scout")).json();
+  ok(only.ok && only.targets.map((x) => x.id).sort().join() === "workers-llama-4-scout,workers-qwen3.8-27b", "only= يفحص النموذجين المطلوبين وحدهما");
+  const allT = await (await adm("/api/assistant/eval?set=medtargets")).json();
+  ok(allT.targets.length === MED_TARGETS.filter((x) => x.run).length, "وبلا only تبقى قائمة اليوم كما هي");
+  const boom = { ...env }; Object.defineProperty(boom, "AI", { get() { throw new Error("binding exploded"); }, enumerable: true });
+  const ex = await adm("/api/assistant/eval?set=med&target=workers-llama-4-scout&qid=hard-ppv", boom);
+  const exj = await ex.json();
+  ok(ex.headers.get("content-type").includes("json") && exj.ok === false && exj.error === "exception" && /binding exploded/.test(exj.message), "خطأ غير متوقع يعود نصاً مقروءاً بسببه، لا صفحة خطأ");
+  const ui = readFileSync(new URL("../site/js/ai-chat.js", import.meta.url), "utf8");
+  ok(/function postRaw/.test(ui) && /"HTTP " \+ r\.status/.test(ui) && /only=/.test(ui), "الواجهة تعرض رقم HTTP وأول النص حين لا يكون الرد مقروءاً، وتقبل ?cmp=");
+}
+
 console.log("assistant v12 check: " + n + " ok");
