@@ -648,6 +648,22 @@
       sy.speak(u);
     } catch {}
   }
+  const SPEAK = '<path d="M4 9.5h3.5L12 6v12l-4.500-3.500H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>';
+  function iconBtn(id, label, icon, fn) { const b = btn(id, '', fn); b.classList.add('st-tx-ic'); b.innerHTML = svg(icon); b.title = label; b.setAttribute('aria-label', label); return b; }
+  /* under a result: listen and copy, with a short «done» mark on the copy button itself */
+  function tools(out, to) {
+    const say = btn('st-tx-speak', '', () => speak(out, to === 'en' ? 'en' : to)), cp = btn('st-tx-copy', '', async () => { await copyText(out, 'نُسخت الترجمة.'); cp.lastChild.textContent = 'نُسخ ✓'; setTimeout(() => { cp.lastChild.textContent = 'نسخ'; }, 1600); });
+    say.innerHTML = svg(SPEAK) + '<span>استماع</span>'; cp.innerHTML = svg(ICON.copy) + '<span>نسخ</span>'; say.classList.add('st-tx-tool'); cp.classList.add('st-tx-tool');
+    return [cp, say];
+  }
+  /* phones: the sheet is dragged down by its header to close */
+  function swipeClose(P, head) {
+    let y0 = null; const d = P.el;
+    head.addEventListener('pointerdown', e => { if (!PHONE.matches || e.target.closest('button')) return; y0 = e.clientY; head.setPointerCapture(e.pointerId); });
+    head.addEventListener('pointermove', e => { if (y0 != null) d.style.transform = 'translateY(' + Math.max(0, e.clientY - y0) + 'px)'; });
+    const end = e => { if (y0 == null) return; const dy = e.clientY - y0; y0 = null; d.style.transform = ''; if (dy > 70 && e.type === 'pointerup') closePanel(P); };
+    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+  }
   function quoteView(text) { const q = el('p', 'st-ta-quote', text.length > 240 ? text.slice(0, 240) + '…' : text); q.dir = 'auto'; return q; }
   function slots(P, d) {
     P.msg = el('p', 'st-ta-msg'); P.msg.id = P.pre + '-msg'; P.msg.setAttribute('role', 'status'); P.msg.setAttribute('aria-live', 'polite');
@@ -701,34 +717,49 @@
   function openTranslate(a, from) {
     const mine = localStorage.getItem('ms.lang') === 'fa' ? 'fa' : 'ar';
     TX.a = a; TX.to = langOf(textOf(a)) === 'ar' ? 'en' : mine; TX.online = false;
-    const d = panel(TX, 'ترجمة');
-    d.append(quoteView(textOf(a)), btn('st-tx-speak-src', 'نطق النص', () => speak(textOf(a), langOf(textOf(a)))), seg('اتجاه الترجمة', 'to', (mine === 'fa' ? [['fa', 'إلى الفارسية'], ['ar', 'إلى العربية']] : [['ar', 'إلى العربية']]).concat([['en', 'إلى الإنجليزية']]), TX.to, v => { TX.to = v; TX.online = false; runTranslate(false); }));
+    const d = panel(TX, 'ترجمة'), head = d.firstChild, src = textOf(a);
+    const mark = el('span', 'st-tx-mark'); mark.innerHTML = svg(ICON.tr); head.prepend(mark);
+    TX.badge = el('span', 'st-tx-badge', 'بلا إنترنت'); TX.badge.hidden = true; head.querySelector('h2').after(TX.badge);
+    const card = el('div', 'st-tx-src'), q = el('p', 'st-tx-q', src.replace(/\s*\n\s*/g, ' ')); q.dir = 'auto';
+    q.onclick = () => { q.classList.toggle('open'); placeAgain(d); };   /* a long selection: tap to read it all */
+    card.append(q, iconBtn('st-tx-speak-src', 'نطق النص', SPEAK, () => speak(src, langOf(src))));
+    d.append(card);   /* a choice of direction only where there is one: an English line is not offered «to English» */
+    const ways = langOf(src) === 'ar' ? [['en', 'إلى الإنجليزية']] : mine === 'fa' ? [['fa', 'إلى الفارسية'], ['ar', 'إلى العربية']] : [['ar', 'إلى العربية']];
+    if (ways.length > 1) d.append(seg('اتجاه الترجمة', 'to', ways, TX.to, v => { TX.to = v; TX.online = false; runTranslate(false); }));
     slots(TX, d);
-    TX.note = el('p', 'st-ta-note', 'يُرسل النص المحدد فقط إلى خدمة الترجمة في MEDIXA.'); TX.gnote = el('p', 'st-ta-note', 'زر Google يفتح موقع Google في تبويب جديد ويرسل إليه النص المحدد.'); TX.gnote.hidden = true;
-    d.append(TX.note, TX.gnote);
+    TX.bar = el('div', 'st-tx-bar'); TX.bar.hidden = true; TX.bar.setAttribute('role', 'progressbar'); TX.bar.setAttribute('aria-label', 'تنزيل المترجم'); TX.bar.append(el('i'));
+    TX.msg.after(TX.bar);
+    TX.note = el('p', 'st-ta-note', ''); TX.gnote = el('p', 'st-ta-note', 'زر Google يفتح موقع Google في تبويب جديد ويرسل إليه النص المحدد.'); TX.gnote.hidden = true;
+    d.append(TX.note, TX.gnote); swipeClose(TX, head);
     openPanel(TX, from, a); runTranslate(false);
   }
   async function runTranslate(first2000) {
     const P = TX, tok = ++P.tok, text = textOf(P.a);
     if (P.ctl) { P.ctl.abort(); P.ctl = null; }
     const google = () => btn('st-tx-google', 'افتح في Google Translate', () => openExternal(gtUrl(text, P.to)));
-    const show_ = s => { if (tok !== P.tok) return; P.gnote.hidden = !(s.acts || []).some(b => b.id === 'st-tx-google'); render(P, s); };
+    const show_ = s => {
+      if (tok !== P.tok) return;
+      P.gnote.hidden = !(s.acts || []).some(b => b.id === 'st-tx-google');
+      P.el.classList.toggle('is-done', !!s.out); P.el.classList.toggle('is-wait', !!s.busy && s.pct == null);
+      P.bar.hidden = s.pct == null; if (s.pct != null) { P.bar.firstChild.style.width = s.pct + '%'; P.bar.setAttribute('aria-valuenow', s.pct); }
+      P.out.lang = s.out ? (s.to || P.to) : ''; render(P, s);
+    };
     /* on the device first: English into Arabic or Persian needs no internet and sends nothing */
     const MT = window.MedixaMT, local = !P.online && P.to !== 'en' && langOf(text) !== 'ar' && MT && MT.supported;
-    P.note.textContent = local ? 'الترجمة تجري على جهازك: لا يُرسل النص إلى أي مكان.' : 'يُرسل النص المحدد فقط إلى خدمة الترجمة في MEDIXA.';
+    P.badge.hidden = !local; P.note.textContent = local ? '' : 'يُرسل النص المحدد فقط إلى خدمة الترجمة في MEDIXA.'; P.note.hidden = !!local;
     if (local) {
-      const net = () => btn('st-tx-online', 'ترجمة عبر الإنترنت', () => { P.online = true; runTranslate(false); });
+      const net = () => { const b = btn('st-tx-online', 'ترجمة عبر الإنترنت', () => { P.online = true; runTranslate(false); }); b.classList.add('st-tx-link'); return b; };
       try {
         if (!(await MT.has(P.to))) {
           if (!navigator.onLine) return show_({ msg: 'المترجم لم يتحمّل على هذا الجهاز بعد. اتصل بالإنترنت مرة واحدة ليتحمّل، ثم يعمل بلا إنترنت.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true)] });
-          show_({ busy: true, msg: 'جارٍ تنزيل المترجم (مرة واحدة)…', acts: [net()] });
-          await MT.download(P.to, n => show_({ busy: true, msg: 'جارٍ تنزيل المترجم (مرة واحدة): ' + n + '%', acts: [net()] }));
+          show_({ busy: true, pct: 0, msg: 'جارٍ تنزيل المترجم، مرة واحدة فقط…', acts: [net()] });
+          await MT.download(P.to, n => show_({ busy: true, pct: n, msg: 'جارٍ تنزيل المترجم: ' + n + '%', acts: [net()] }));
           if (tok !== P.tok) return;
         }
         show_({ busy: true, msg: 'جارٍ الترجمة على جهازك…' });
         const out = await MT.translate(text, P.to); if (tok !== P.tok) return;
         if (!out) throw new Error('empty');
-        return show_({ msg: 'ترجمة آلية على جهازك؛ راجع المصطلح الطبي مع النص الإنجليزي.', out, acts: [btn('st-tx-speak', 'نطق الترجمة', () => speak(out, P.to)), btn('st-tx-copy', 'نسخ الترجمة', () => copyText(out, 'نُسخت الترجمة.')), net()] });
+        return show_({ msg: 'ترجمة آلية على جهازك؛ راجع المصطلح الطبي مع النص الإنجليزي.', out, acts: [...tools(out, P.to), net()] });
       } catch (e) {
         if (tok !== P.tok) return;
         return show_({ msg: 'تعذّر المترجم على الجهاز الآن.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true), net(), google()] });
@@ -743,7 +774,7 @@
     show_({ busy: true, msg: 'جارٍ الترجمة…' });
     const r = await aiPost(P, 'translate', { text: cut(text), to: P.to }); if (tok !== P.tok) return;
     const out = r.status === 200 && r.j.ok === true && typeof r.j.text === 'string' ? r.j.text.trim() : '';
-    if (out) return show_({ msg: 'ترجمة آلية ' + ((r.j.to || P.to) === 'en' ? 'إلى الإنجليزية' : 'إلى العربية') + (first2000 ? ' لأول 2000 حرف' : '') + '؛ راجعها مع المحاضرة.', out, acts: [btn('st-tx-speak', 'نطق الترجمة', () => speak(out, (r.j.to || P.to) === 'en' ? 'en' : 'ar')), btn('st-tx-copy', 'نسخ الترجمة', () => copyText(out, 'نُسخت الترجمة'))] });
+    if (out) return show_({ msg: 'ترجمة آلية ' + ((r.j.to || P.to) === 'en' ? 'إلى الإنجليزية' : 'إلى العربية') + (first2000 ? ' لأول 2000 حرف' : '') + '؛ راجعها مع المحاضرة.', out, to: r.j.to || P.to, acts: [...tools(out, r.j.to || P.to)] });
     const f = failure(P, r, runTranslate, first2000, []);
     if (r.status === 401 || r.status === 503 || r.status === 0 || r.status >= 500) f.acts.push(google());
     show_(f);
