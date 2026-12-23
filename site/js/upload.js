@@ -452,7 +452,9 @@
     try {
       if (C.kind(row.source) === "office") {
         row.office = true;
-        note(row, (await C.officeReady()) ? "ملف Office: اضغط «حوّل عبر Google». يُرفع مؤقتاً إلى Drive الخاص بك ثم يُحذف." : C.officeHelp());
+        var ready = await C.officeReady();
+        if (ready && C.hasToken()) return convertOffice(row);
+        note(row, ready ? "اضغط «حوّل إلى PDF» ووافق على Google (مرة واحدة). يُرفع مؤقتاً إلى Drive الخاص بك ثم يُحذف." : C.officeHelp());
         return;
       }
       accept(row, row.images ? await C.fromImages(row.images, step(row)) : await C.prepare(row.source, step(row)));
@@ -460,10 +462,15 @@
     paintRowState(row); updateSendState();
   }
   async function convertOffice(row) {
-    row.error = ""; row.bad = false; note(row, "جارٍ التحويل عبر Google...");
+    if (row.busy || queue.indexOf(row) < 0) return;
+    row.busy = true; row.error = ""; row.bad = false; note(row, "جارٍ التحويل عبر Google...");
     try { accept(row, await C.viaDrive(row.source, step(row))); }
     catch (e) { row.bad = true; row.note = e.text || "تعذّر التحويل."; }
+    row.busy = false;
     paintRowState(row); updateSendState();
+    // الإذن صار موجوداً: باقي ملفات Office المنتظرة تتحول وحدها
+    var next = queue.filter(function (r) { return r.office && !r.result && !r.bad && r !== row; })[0];
+    if (next && C.hasToken()) await convertOffice(next);
   }
   async function reviewRow(row) {
     var ok = await C.preview(row.result, !row.ready);
@@ -581,7 +588,7 @@
       root.appendChild(status);
 
       type.classList.add("r-type"); number.classList.add("r-number"); title.classList.add("r-title"); label.classList.add("r-label");
-      var tools = el("div", "up-actions"), convert = el("button", "btn btn-primary btn-sm", "حوّل عبر Google"), view = el("button", "btn btn-secondary btn-sm", "معاينة الصفحات");
+      var tools = el("div", "up-actions"), convert = el("button", "btn btn-primary btn-sm", "حوّل إلى PDF"), view = el("button", "btn btn-secondary btn-sm", "معاينة الصفحات");
       convert.type = view.type = "button";
       convert.addEventListener("click", function () { convertOffice(row); });
       view.addEventListener("click", function () { reviewRow(row); });

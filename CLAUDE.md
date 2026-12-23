@@ -544,7 +544,7 @@
 - نافذة «في أي كورس أنت؟» وطلب إذن الإشعارات ينتظران نهاية الجولة (js/my-course.js). النصوص بالعربية والإنجليزية والفارسية داخل tour.js. الفحص: tests/tour_check.cjs.
 
 ## رفع كل أنواع الملفات، والنشر من دفتري (2026-12-23، بطلب محمد)
-- js/convert.js (مشترك): PDF يُفحص صفحة صفحة قبل الرفع، والصور ← PDF بـvendor/pdf-lib، وOffice عبر Google Drive فقط إن ضُبط DRIVE_CONVERT=1 (يصل معرّف العميل في /api/tools/config)؛ وإلا رسالة صادقة بطريقة الحفظ من iPad. لا ربط أي خدمة أو مفتاح دون موافقة محمد. التفاصيل في UPLOAD-CONVERT.md.
+- js/convert.js (مشترك): PDF يُفحص صفحة صفحة قبل الرفع، والصور ← PDF بـvendor/pdf-lib، وOffice يتحول تلقائياً عبر Google Drive للرافع (بقرار محمد 2026-12-23؛ DRIVE_CONVERT=0 يطفئه؛ يصل معرّف العميل في /api/tools/config؛ يلزم تفعيل Drive API)؛ وإلا رسالة صادقة بطريقة الحفظ من iPad. لا ربط أي خدمة أو مفتاح دون موافقة محمد. التفاصيل في UPLOAD-CONVERT.md.
 - صفحة الرفع: الملف غير المفحوص لا يُرفع ولا يمنع غيره؛ الناتج من Office لا يُرفع قبل مراجعة صفحاته. صفحة الرفع باقية.
 - دفتري: زر «إضافة» ← «للطلاب» ← «نشر محاضرة للطلاب» (js/publish.js) للمشرف والرافع، وللممثل في مواد كورسه فقط (api/check يحدد النطاق، والخادم يتحقق). منفصل عن «رفع PDF لي» الخاص.
-- الإصدار ?v=cv174 وV = "medixa-cv175". فحوص: tests/convert_browser.py وtests/publish_browser.py (tests/make_pdf.cjs ينشئ ملفات الفحص).
+- الإصدار ?v=cv174 وV = "medixa-cv176". فحوص: tests/convert_browser.py وtests/publish_browser.py (tests/make_pdf.cjs ينشئ ملفات الفحص).
