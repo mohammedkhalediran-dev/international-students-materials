@@ -372,7 +372,9 @@ body.ai-modal-open { overflow: hidden; }
 }
 
 /* صفحة المساعد الكاملة */
-body.ai-page { margin: 0; background: var(--color-bg); overflow: hidden; }
+/* مثبتة على الجزء الظاهر من الشاشة (--app-h و--app-top من js/assistant-page.js)، فلا تُزاح ولا تزحف عند فتح لوحة المفاتيح */
+html:has(> body.ai-page) { scroll-behavior: auto; background: var(--color-bg); }
+body.ai-page { position: fixed; inset-inline: 0; top: var(--app-top, 0px); height: 100vh; height: var(--app-h, 100dvh); margin: 0; background: var(--color-bg); overflow: hidden; }
 
 /* الحركة */
 @keyframes ai-rise { from { opacity: 0; transform: translateY(8px); } }
