@@ -160,6 +160,7 @@
 /* الآيباد والكمبيوتر: أسماء الجلسات تحت كل يوم، والمهام والتركيز في عمود جانبي */
 @media (min-width: 721px) {
   .pl-week { padding: var(--space-4); }
+  .pl-sheet { top: 8vh; max-height: 84vh; }
   .pl-days { gap: var(--space-1); }
   .pl-d { grid-template-rows: auto auto 1fr; min-height: 148px; padding: var(--space-2); }
   .pl-dots { display: none; }
