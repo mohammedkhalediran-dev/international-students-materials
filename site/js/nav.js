@@ -23,7 +23,7 @@
       { id: "professors", label: "الأساتذة", icon: "users", href: "workspace.html?view=professors", enabled: true }
     ] },
     { title: "تنظيم الدراسة", items: [
-      { id: "tools", label: "أدوات الطالب", icon: "tools", href: "index.html#tools", enabled: true },
+      { id: "tools", label: "أدوات الدراسة", icon: "tools", href: "workspace.html?view=tools", enabled: true },
       { id: "dafter", label: "دفتري", icon: "quill", href: "dafter.html", enabled: true },
       { id: "plan", label: "مخطط الدراسة", icon: "list", href: "workspace.html?view=planner", enabled: true },        // لا صفحة بعد
       { id: "calendar", label: "التقويم والامتحانات", icon: "calendar", href: "exams.html", enabled: true }
@@ -48,12 +48,12 @@
     { id: "logout", label: "تسجيل الخروج", icon: "logout", enabled: false }     // لا تسجيل دخول في الموقع
   ];
   /* قسم الصفحة الرئيسية الظاهر ← عنصر القائمة */
-  var SPY = { home: "home", semesters: "courses", subjects: "courses", latest: "latest", professors: "professors", tools: "tools", help: "help" };
-  var HASH = { "": "home", "#home": "home", "#semesters": "courses", "#subjects": "courses", "#search": "courses", "#latest": "latest", "#favorites": "favorites", "#professors": "professors", "#tools": "tools", "#help": "help" };
+  var SPY = { home: "home", semesters: "courses", subjects: "courses", latest: "latest", professors: "professors", help: "help" };
+  var HASH = { "": "home", "#home": "home", "#semesters": "courses", "#subjects": "courses", "#search": "courses", "#latest": "latest", "#favorites": "favorites", "#professors": "professors", "#help": "help" };
 
   /* ---------- أدوات صغيرة ---------- */
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  function page() { var p = location.pathname.split("/").pop() || "index.html"; return p; }
+  function page() { var p = location.pathname.split("/").pop() || "index"; return p.replace(/\.html$/, "") + ".html"; } // Cloudflare يختصر ‎.html من الرابط
   function semName(s) { return MS.lang === "en" && s.nameEn ? s.nameEn : s.name; }
   function mySem() { var v = MS.load ? MS.load(KEY_SEM, null) : null; return typeof v === "number" ? v : null; }
   function lastCourse() { try { return MS.getLast ? MS.course(MS.getLast()) : null; } catch (e) { return null; } }
@@ -210,7 +210,7 @@
   function resolveActive() {
     var p = page();
     if (p === "workspace.html") {
-      return {search:"courses",lectures:"latest",favorites:"favorites",professors:"professors",planner:"plan",questions:"qbank",results:"results",settings:"settings",help:"help"}[new URLSearchParams(location.search).get("view")] || "courses";
+      return {tools:"tools",search:"courses",lectures:"latest",favorites:"favorites",professors:"professors",planner:"plan",questions:"qbank",results:"results",settings:"settings",help:"help"}[new URLSearchParams(location.search).get("view")] || "courses";
     }
     if (p === "grades.html") return "grades";
     if (p === "profile.html") return "profile";
