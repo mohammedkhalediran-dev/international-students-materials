@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-dk162";
+var V = "medixa-dk163";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -36,8 +36,8 @@ var SHELL = [
   "css/study-mode-v5.css",
   "css/study-suite-v85.css",
   "css/style.css?v=dk162",
-  "css/timetable.css?v=home128",
-  "css/workspace.css?v=dk162",
+  "css/timetable.css?v=dk163",
+  "css/workspace.css?v=dk163",
   "dafter.html",
   "data/courses.js?v=step67",
   "dm.html",

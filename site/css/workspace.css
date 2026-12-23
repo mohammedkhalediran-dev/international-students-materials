@@ -135,6 +135,10 @@ html[dir=ltr] .semester-tile>div { padding-left:0; padding-right:var(--space-6);
 @media(max-width:1080px) { .welcome { min-height:300px; } .workspace-grid { grid-template-columns:1fr; } }
 @media(max-width:720px) {
  .home-main,.workspace-main { padding-top:var(--space-3); }
+ .home-main > .section { padding-top:var(--space-5); }
+ .home-main .section-head { margin-bottom:var(--space-2); }
+ .home-duo .lab-card { padding:var(--space-2) var(--space-3); min-height:0; }
+ .home-duo .lab-art { width:76px; height:60px; }
  .welcome { min-height:230px; }
  .welcome-art { width:62%; left:-12%; top:-4%; height:110%; opacity:.75; }
  .welcome-copy { width:74%; padding:var(--space-4); }

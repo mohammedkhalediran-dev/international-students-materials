@@ -199,6 +199,19 @@ a.tt-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px var(--tt-
 @media (max-width: 430px) { #ttHome .tt-pill { display: none; } }
 /* بلا محاضرات: سطر واحد تحت العنوان بدل الصندوق، والقسم ينزل تحت «أحدث المحاضرات» (timetable.js) */
 #ttHome.is-empty .tt-cards, #ttHome.is-empty .tt-sub-more { display: none; }
+@media (max-width: 760px) { /* الجدول الفارغ على الهاتف: سطر واحد؛ الإخفاء ✕ وفتح الأسبوع سهم، وإدارة الجدول من صفحة الأسبوع */
+  #ttHome.is-empty .tt-panel { padding: var(--space-2) var(--space-3); }
+  #ttHome.is-empty .tt-head { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: var(--space-2); }
+  #ttHome.is-empty .tt-title { flex: 1; min-width: 0; }
+  #ttHome.is-empty .tt-title > div { min-width: 0; }
+  #ttHome.is-empty h2 { font-size: var(--text-sm); }
+  #ttHome.is-empty .tt-pill, #ttHome.is-empty #ttManage { display: none; }
+  #ttHome.is-empty .tt-sub { margin: 0; font-size: var(--text-xs); line-height: 1.5; }
+  #ttHome.is-empty .tt-toolbar { flex: none; gap: 0; }
+  #ttHome.is-empty .tt-btn { flex: none; width: 40px; min-height: 44px; padding: 0; border: 0; background: none; box-shadow: none; font-size: 0; }
+  #ttHome.is-empty .tt-btn svg { width: 18px; height: 18px; }
+  #ttHome.is-empty #ttHide::before { content: "✕"; content: "✕" / ""; font-size: var(--text-sm); }
+}
 
 /* ---------- العرض الأسبوعي ---------- */
 .tt-page { padding-block: var(--space-5) var(--space-7); }
