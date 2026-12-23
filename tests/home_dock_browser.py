@@ -42,9 +42,15 @@ try:
         ok(sum("IgG" in x for x in sent) == 1 or "IgG" in v.inner_text("#aiRoot"), "السؤال وصل إلى المساعد"); shot(v, "hd_asked")
         n = len(sent); v.reload(); time.sleep(1.2); ok(not any("IgG" in x for x in sent[n:]), "لا يُعاد إرساله")
         # الأدوات
-        v.goto(B + "dafter.html"); v.locator(".mobile-dock a[href*='view=tools']").tap(); v.wait_for_selector(".q-sheet[open]"); ok(v.locator(".q-tool").count() == 6, "ست أدوات"); shot(v, "hd_tools")
-        v.locator(".q-tool").first.tap(); v.wait_for_url("**view=planner"); ok("أدوات" in v.inner_text(".mobile-dock a[aria-current]"), "الأدوات مميّزة في صفحاتها")
-        v.goto(B + "index.html#tools"); v.wait_for_url("**view=tools"); ok(v.locator(".tool-tile").count() == 6 and "أدوات الدراسة" in v.inner_text("#viewTitle"), "صفحة الأدوات والرابط القديم")
+        v.goto(B + "dafter.html"); v.locator(".mobile-dock a[href*='view=tools']").tap(); v.wait_for_selector(".q-sheet[open]"); ok(v.locator(".q-sheet .qt").count() == 6, "ست أدوات"); ok(v.evaluate("document.activeElement.tagName") == "H2", "لا إطار على زر الإغلاق عند الفتح"); shot(v, "hd_tools")
+        # السحب إلى الأسفل يغلق اللوحة، والسحب القصير يعيدها
+        drag = "(n) => { const d = document.querySelector('.q-sheet'), T = (y) => [new Touch({identifier: 1, target: d, clientX: 200, clientY: y})], f = (k, y) => d.dispatchEvent(new TouchEvent(k, {touches: k === 'touchend' ? [] : T(y), changedTouches: T(y), cancelable: true, bubbles: true})); f('touchstart', 500); f('touchmove', 500 + n); return new Promise(r => setTimeout(() => { f('touchend', 500 + n); r(); }, 300)); }"
+        v.evaluate(drag, 40); time.sleep(.4); ok(v.locator(".q-sheet[open]").count() == 1, "سحب قصير: تبقى"); v.evaluate(drag, 160); time.sleep(.4); ok(v.locator(".q-sheet[open]").count() == 0, "سحب إلى الأسفل: تُغلق")
+        # البطاقات ترسم بيانات الطالب
+        v.evaluate("""() => { const d = new Date(), i = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); MS.save('ms.planner', [{id: 'a', title: '<b>المناعة</b>', date: i, time: '18:30', done: false}]); MS.save('ms.quizHistory', [{correct: 8, total: 10}]); }""")
+        v.locator(".mobile-dock a[href*='view=tools']").tap(); w = v.inner_text(".q-sheet"); ok("<b>المناعة</b> · 18:30" in w and "80%" in w and v.locator(".qt-week .is-now.has").count() == 1, "المخطط والنتيجة من بيانات الطالب، والنص نص")
+        v.locator(".q-sheet a[href*='view=planner']").tap(); v.wait_for_url("**view=planner"); ok("أدوات" in v.inner_text(".mobile-dock a[aria-current]"), "الأدوات مميّزة في صفحاتها")
+        v.goto(B + "index.html#tools"); v.wait_for_url("**view=tools"); ok(v.locator("main .qt").count() == 6 and "أدوات الدراسة" in v.inner_text("#viewTitle"), "صفحة الأدوات والرابط القديم")
         for u in ("chat.html", "semester.html?id=3", "exams.html", "timetable.html"):
             v.goto(B + u); time.sleep(.4); ok(flat(v) and v.locator(".mobile-dock").count() == 1 and v.locator("#menuBtn .ico").count() == 1, u + ": الشريط والقائمة موجودان وبلا تمرير أفقي")
         # هاتف كبير بحساب مسجّل وجدول فارغ (مقاس هاتف محمد 440×894 بلا شريط الحالة): كل الرئيسية تقريباً في شاشة واحدة

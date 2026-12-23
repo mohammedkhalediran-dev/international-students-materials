@@ -1,6 +1,6 @@
 /* js/quick.js — زرا الشريط السفلي على الهاتف (بطلب محمد 2026-12-23):
    «ابحث واسأل»: لوحة واحدة بحقل واحد؛ النتائج تظهر أثناء الكتابة، والسؤال نفسه يُرسل إلى المساعد الذكي (assistant.html).
-   «أدوات الدراسة»: لوحة سفلية فيها الأدوات التي كانت في الرئيسية. القائمة TOOLS نفسها ترسم workspace.html?view=tools. */
+   «أدوات الدراسة»: لوحة سفلية فيها الأدوات التي كانت في الرئيسية. toolGrid نفسها ترسم workspace.html?view=tools. */
 (function () {
   "use strict";
   if (!window.MS) return;
@@ -8,22 +8,64 @@
   function t(s) { return window.I18N && I18N.t ? I18N.t(s) : s; }
   function name(c) { return MS.lang === "en" ? c.name : MS.lang === "fa" ? (c.nameFa || c.name) : c.nameAr; }
 
-  var TOOLS = [
-    ["calendar", "مخطط الدراسة", "نظّم دراستك خطوة بخطوة", "workspace.html?view=planner"],
-    ["help", "بنك الأسئلة", "تدرّب على أسئلة محاضراتك", "workspace.html?view=questions"],
-    ["star", "المفضلة", "موادك المحفوظة", "workspace.html?view=favorites"],
-    ["bell", "التقويم والامتحانات", "مواعيد امتحاناتك القادمة", "exams.html"],
-    ["chart", "نتائج التدريب", "نتائجك في بنك الأسئلة", "workspace.html?view=results"],
-    ["cap", "درجاتي الجامعية", "درجاتك ومعدلك في كل كورس", "grades.html"]
-  ];
-  function toolGrid(withText) {
-    var g = el("div", withText ? "tool-tiles" : "q-tools");
-    TOOLS.forEach(function (x) {
-      var a = el("a", withText ? "tool-tile card" : "q-tool"), i = el("span", "tile"), w = el("div");
-      a.href = x[3]; i.appendChild(MS.icon(x[0], 22)); a.appendChild(i);
-      w.appendChild(el(withText ? "h3" : "strong", "", t(x[1]))); if (withText) w.appendChild(el("p", "", t(x[2])));
-      a.appendChild(w); g.appendChild(a);
+  /* ---------- أدوات الدراسة: كل بطاقة ترسم حالة الأداة نفسها من بيانات الطالب (لا أرقام مفترضة) ----------
+     الكبيرتان للوقت: الامتحانات (ورقة تقويم بتاريخ أقرب امتحان) والمخطط (أيام الأسبوع). والأربع الصغيرة سطر واحد لكل منها. */
+  function L(ar, en, fa) { return MS.lang === "en" ? en : MS.lang === "fa" ? fa : ar; }
+  function count(n, one, two, few, many) { return n === 1 ? one : n === 2 ? two : n + " " + (n % 100 >= 3 && n % 100 <= 10 ? few : many); }
+  function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function parse(x) { var p = String(x).split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function list(k) { var v = MS.load(k, []); return Array.isArray(v) ? v : []; }
+  function weekday(d, w) { try { return d.toLocaleDateString(L("ar-IQ-u-nu-latn", "en-GB", "fa-IR-u-nu-latn"), { weekday: w }); } catch (e) { return ""; } }
+  function dayNo(d) { try { return d.toLocaleDateString(L("ar-IQ-u-nu-latn", "en-GB", "fa-IR-u-nu-latn"), { day: "numeric" }); } catch (e) { return String(d.getDate()); } }
+  function svg(cls, body) { var i = el("span", "qt-art " + cls); i.setAttribute("aria-hidden", "true"); i.innerHTML = '<svg viewBox="0 0 36 36">' + body + "</svg>"; return i; }
+  function tool(cls, art, title, sub, href) {
+    var a = el("a", "qt " + cls), w = el("span", "qt-t"); a.href = href; a.appendChild(art);
+    w.appendChild(el("strong", "", t(title))); sub = el("small", "", sub); w.appendChild(sub); a.appendChild(w); a.sub = sub; return a;
+  }
+  function note(a, text, user) { a.sub.textContent = ""; if (user) { var b = document.createElement("bdi"); b.setAttribute("data-i18n-skip", ""); b.textContent = user; a.sub.className = "qt-one"; a.sub.appendChild(b); if (text) a.sub.appendChild(document.createTextNode(" · " + text)); } else a.sub.textContent = text; }
+
+  var exams = null; // أقرب امتحان: يُطلب مرة واحدة في الصفحة لمن سجّل الدخول، والخادم يقرر من يراه
+  function loadExams() {
+    if (!exams) exams = (localStorage.getItem("ms.authed") ? fetch("api/exams", { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }) : Promise.resolve(null))
+      .then(function (d) { return d && d.ok && Array.isArray(d.items) ? d.items : null; }).catch(function () { exams = null; return null; });
+    return exams;
+  }
+  function examTool() {
+    var art = el("span", "qt-art qt-leaf"), wd = el("span", "", weekday(new Date(), "long")), no = el("b", "", dayNo(new Date())), pill = el("span", "qt-pill");
+    art.setAttribute("aria-hidden", "true"); art.appendChild(wd); art.appendChild(no); pill.hidden = true;
+    var a = tool("qt-lead qt-exam", art, "التقويم والامتحانات", L("مواعيد امتحاناتك", "Your exam dates", "تاریخ امتحان‌های شما"), "exams.html"); a.insertBefore(pill, a.lastChild);
+    loadExams().then(function (items) {
+      if (!items) return;
+      var now = parse(iso(new Date())), next = items.filter(function (x) { return parse(x.date) >= now; }).sort(function (x, y) { return x.date < y.date ? -1 : 1; })[0];
+      if (!next) return note(a, L("لا امتحانات قادمة", "No upcoming exams", "امتحانی در پیش نیست"));
+      var d = parse(next.date), n = Math.round((d - now) / 864e5);
+      wd.textContent = weekday(d, "long"); no.textContent = dayNo(d); note(a, "", next.subject); pill.hidden = false;
+      pill.textContent = n === 0 ? L("اليوم", "Today", "امروز") : n === 1 ? L("غداً", "Tomorrow", "فردا") : L("بعد " + count(n, "", "يومين", "أيام", "يوماً"), "In " + n + " days", n + " روز دیگر");
     });
+    return a;
+  }
+  function planTool() {
+    var S = list("ms.planner"), today = iso(new Date()), art = el("span", "qt-art qt-week"), d = new Date(), i; art.setAttribute("aria-hidden", "true");
+    d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 1) % 7); // الأسبوع يبدأ السبت كما في المخطط
+    for (i = 0; i < 7; i++) {
+      var x = iso(d), c = el("i", (x === today ? "is-now" : "") + (S.some(function (s) { return s.date === x; }) ? " has" : ""));
+      c.textContent = L("سحنثرخج"[i], "SSMTWTF"[i], "شیدسچپج"[i]); art.appendChild(c); d.setDate(d.getDate() + 1);
+    }
+    var a = tool("qt-lead", art, "مخطط الدراسة", L("نظّم أسبوعك", "Plan your week", "هفته‌ات را بچین"), "workspace.html?view=planner");
+    var left = S.filter(function (s) { return s.date === today && !s.done; }).sort(function (x, y) { return String(x.time) < String(y.time) ? -1 : 1; }), open = list("ms.tasks").filter(function (k) { return !k.done; }).length;
+    if (left.length) note(a, String(left[0].time || ""), left[0].title);
+    else if (open) note(a, L(count(open, "مهمة واحدة باقية", "مهمتان باقيتان", "مهام باقية", "مهمة باقية"), open + (open === 1 ? " task left" : " tasks left"), open + " کار مانده"));
+    return a;
+  }
+  function toolGrid() {
+    var g = el("div", "qt-grid"), H = list("ms.quizHistory").filter(function (h) { return h && h.total > 0; }), last = H[H.length - 1], pc = last ? Math.round(100 * last.correct / last.total) : 0, fav = MS.favs.all().length;
+    g.appendChild(examTool()); g.appendChild(planTool());
+    g.appendChild(tool("", svg("", '<rect class="tint" x="4.5" y="4.5" width="27" height="27" rx="7"/><circle class="on" cx="12" cy="13" r="2.8"/><path class="bold" d="M18.5 13h7"/><circle cx="12" cy="23" r="2.8"/><path d="M18.5 23h7"/>'), "بنك الأسئلة", L("أسئلة محاضراتك", "Your lectures", "از درس‌های خودت"), "workspace.html?view=questions"));
+    var ring = svg("qt-ring", '<circle class="track" cx="18" cy="18" r="14.5"/>' + (last ? '<circle class="arc" cx="18" cy="18" r="14.5" pathLength="100" stroke-dasharray="' + pc + ' 100"/>' : '<path d="M12.5 21v-3M18 21v-6M23.5 21v-9"/>'));
+    if (last) ring.appendChild(el("b", "", String(pc)));
+    g.appendChild(tool("", ring, "نتائج التدريب", last ? L("آخر نتيجة", "Last score", "آخرین نتیجه") + " " + pc + "%" : L("لا نتائج بعد", "No results yet", "هنوز نتیجه‌ای نیست"), "workspace.html?view=results"));
+    g.appendChild(tool("", svg(fav ? "is-on" : "", '<path class="tint" d="M18 4.8l4 8.2 9 1.3-6.5 6.3 1.5 9L18 25.4l-8 4.2 1.5-9L5 14.3l9-1.3z"/>'), "المفضلة", fav ? L(count(fav, "مادة واحدة", "مادتان", "مواد", "مادة"), fav + (fav === 1 ? " subject" : " subjects"), fav + " درس") : L("لا مواد بعد", "Nothing saved yet", "هنوز چیزی نیست"), "workspace.html?view=favorites"));
+    g.appendChild(tool("", svg("", '<path class="tint" d="M18 7.5L33 14.5 18 21.5 3 14.5z"/><path d="M9.5 18v7c2.2 2.2 5.2 3.3 8.5 3.3s6.3-1.1 8.5-3.3v-7M31.5 15.3V23"/>'), L("درجاتي الجامعية", "My grades", "نمرات دانشگاهی"), L("درجاتك ومعدلك", "Your average", "نمره‌ها و معدل"), "grades.html"));
     return g;
   }
 
@@ -38,15 +80,32 @@
     return { d: d, box: box, x: x, show: function () { document.documentElement.classList.add("q-open"); if (!d.open) d.showModal(); } };
   }
 
-  /* ---------- أدوات الدراسة ---------- */
-  var tp = null;
+  /* ---------- لوحة أدوات الدراسة: تُغلق بـ× أو بالضغط خارجها أو بسحبها إلى الأسفل ---------- */
+  var tp = null, tools;
   function openTools() {
     if (!tp) {
       tp = panel("q-sheet", "أدوات الدراسة");
-      var h = el("div", "q-head"); h.appendChild(el("h2", "", t("أدوات الدراسة"))); h.appendChild(tp.x);
-      tp.box.appendChild(h); tp.box.appendChild(toolGrid(false));
+      var h = el("div", "q-head"), h2 = el("h2", "", t("أدوات الدراسة")); h2.tabIndex = -1; h2.autofocus = true; h2.setAttribute("autofocus", ""); // التركيز على العنوان لا على زر الإغلاق
+      h.appendChild(h2); h.appendChild(tp.x); tp.box.appendChild(h); swipeDown(tp.d);
     }
-    tp.show();
+    if (tools) tools.remove();
+    tp.box.appendChild(tools = toolGrid()); // تُرسم عند كل فتح لأن الأرقام تتغير
+    tp.d.style.transform = ""; tp.show();
+  }
+  function swipeDown(d) {
+    var y0 = null, dy = 0, t0 = 0;
+    d.addEventListener("touchstart", function (e) { y0 = e.touches.length === 1 && d.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0; t0 = e.timeStamp; }, { passive: true });
+    d.addEventListener("touchmove", function (e) {
+      if (y0 === null) return;
+      dy = e.touches[0].clientY - y0; if (dy <= 0) { d.style.transform = ""; return; }
+      if (e.cancelable) e.preventDefault(); d.style.transition = "none"; d.style.transform = "translateY(" + dy + "px)";
+    }, { passive: false });
+    function end(e) {
+      if (y0 === null) return; y0 = null; d.style.transition = "";
+      if (e.type === "touchend" && (dy > 90 || (dy > 30 && dy / Math.max(1, e.timeStamp - t0) > .5))) { d.style.transform = "translateY(100%)"; setTimeout(function () { d.close(); d.style.transform = ""; }, 180); }
+      else d.style.transform = "";
+    }
+    d.addEventListener("touchend", end); d.addEventListener("touchcancel", end);
   }
 
   /* ---------- ابحث واسأل ---------- */
@@ -107,5 +166,5 @@
   }
 
   MS.quick = { ask: openAsk, tools: openTools };
-  (window.MEDIXA_VIEWS = window.MEDIXA_VIEWS || {}).tools = function (ctx) { ctx.root.appendChild(toolGrid(true)); };
+  (window.MEDIXA_VIEWS = window.MEDIXA_VIEWS || {}).tools = function (ctx) { ctx.root.appendChild(toolGrid()); };
 })();
