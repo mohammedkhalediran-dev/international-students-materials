@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>banner check</title><meta name="robots" content="noindex">
+<style>body{margin:0;background:#888;font:12px sans-serif}#g{display:flex;flex-wrap:wrap;gap:8px;padding:8px}.c{position:relative;overflow:hidden;background:#000}.c iframe{border:0;position:absolute;left:0;top:0;transform-origin:0 0}.ok{outline:2px solid #0a0}</style></head><body><div id="g" aria-hidden="true"></div>
+<script>
+// ?w=440&h=300&y=0&k=1.5&t=.08,.36&th=dark,light&lg=ar&u=1&a=1&r=1
+var P=new URLSearchParams(location.search),n=function(k,d){return +(P.get(k)||d)},L=function(k,d){return (P.get(k)||d).split(',')};
+localStorage.setItem('ms.guest','1');localStorage.setItem('ms.sem','3');localStorage.setItem('ms.bannerMotion','off');
+if(P.get('r'))localStorage.setItem('ms.last',JSON.stringify(P.get('r')));else localStorage.removeItem('ms.last');
+var w=n('w',440),h=n('h',300),y=n('y',0),k=n('k',1),jobs=[];
+L('lg','ar').forEach(function(lg){L('th','dark').forEach(function(th){L('t','.08,.36,.58,.8').forEach(function(t){jobs.push([lg,th,+t])})})});
+setTimeout(async function(){for(var i=0;i<jobs.length;i++){await new Promise(function(done){var j=jobs[i];
+ localStorage.setItem('ms.lang',JSON.stringify(j[0]));localStorage.setItem('ms.theme',JSON.stringify(j[1]));
+ var c=document.createElement('div');c.className='c';c.style.width=w*k+'px';c.style.height=h*k+'px';
+ var f=document.createElement('iframe');f.style.width=w+'px';f.style.height=Math.max(h+y,n('vh',900))+'px';f.style.transform='scale('+k+') translateY('+(-y)+'px)';
+ f.onload=function(){setTimeout(function(){try{var W=f.contentWindow,D=f.contentDocument;
+  D.documentElement.style.scrollbarWidth='none';if(P.get('u'))W.localStorage.setItem('ms.authed','1');else W.localStorage.removeItem('ms.authed');
+  if(P.get('u'))D.dispatchEvent(new W.CustomEvent('ms:user',{detail:{name:P.get('u')==='1'?'Mohammed Khaled':P.get('u')}}));
+  if(P.get('a'))D.dispatchEvent(new W.CustomEvent('ms:announcements',{detail:[{title:P.get('a')==='1'?'تأجيل محاضرة الفسيولوجي إلى يوم الأحد':P.get('a')}]}));
+  D.querySelectorAll('dialog[open]').forEach(function(d){d.close()});
+  W.MedixaBanner.seek(j[2]);W.localStorage.removeItem('ms.authed');c.classList.add('ok')}catch(e){c.textContent=String(e)}done()},1300)};
+ f.src='index.html?demo='+i;c.append(f);document.getElementById('g').append(c)})}document.title='READY'},2500);
+</script></body></html>
