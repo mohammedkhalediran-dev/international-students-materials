@@ -117,14 +117,17 @@ plan = [{ sse: ["ok"] }]; sent = [];
 await ask({ question: "What is metformin?" }, env);
 ok(sent.length === 0 && lastMeta().via === "workers", "Flash (اسم غير موجود) وLite (429) يُتخطّيان مباشرة إلى Workers بلا انتظار");
 
-// 5) الطالب على المسار القديم حتى يُفعَّل v12 للجميع
+// 5) v12 مفتوح للطلاب افتراضياً، وASSISTANT_V12=0 يعيدهم إلى المساعد القديم
 clearCool();
-plan = [{ sse: ["The nephron…"] }]; sent = [];
-await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: undefined, GROQ_API_KEY: "k" }, "student");
-ok(/\(Answer in English\.\)$/.test(userText()), "الطالب: لا تغيير قبل التفعيل");
 plan = [{ sse: ["الكلية…"] }]; sent = [];
-await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: undefined, GROQ_API_KEY: "k", ASSISTANT_V12: "1" }, "student");
-ok(userText() === "ما هي الكلية؟\n\n(Explain in English.)" && /Language:/.test(sys()), "ASSISTANT_V12=1 يفعّله للجميع");
+await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: undefined, GROQ_API_KEY: "k" }, "student");
+ok(userText() === "ما هي الكلية؟\n\n(Explain in English.)" && /Language:/.test(sys()), "الطالب يأخذ المساعد الجديد بلا إعداد");
+plan = [{ sse: ["The nephron…"] }]; sent = [];
+await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: undefined, GROQ_API_KEY: "k", ASSISTANT_V12: "0" }, "student");
+ok(/\(Answer in English\.\)$/.test(userText()) && !/Language:/.test(sys()), "ASSISTANT_V12=0 يعيد الطلاب إلى المساعد القديم");
+plan = [{ sse: ["ok"] }]; sent = [];
+await ask({ question: "ما هي الكلية؟" }, { ...env, GEMINI_API_KEY: undefined, GROQ_API_KEY: "k", ASSISTANT_V12: "0" }, "admin");
+ok(/Language:/.test(sys()), "والمشرف يبقى على الجديد حتى مع ASSISTANT_V12=0");
 
 // 6) فحص النماذج: طلب صغير لكل نموذج، بالبث وبدونه، ونص الخطأ كما هو
 clearCool();
@@ -139,7 +142,7 @@ ok(pr.rows.length === 5 && /location is not supported/.test(pr.rows[0].why) && /
 ok(pr.rows[2].text === "Hello!" && pr.rows[2].served === "gemini-3.5-flash-lite" && pr.rows[3].text === "Hi" && pr.rows[3].first != null, "ويعرض النموذج الذي أجاب فعلاً وزمن أول كلمة");
 ok(pr.rows[4].provider === "workers" && pr.rows[4].text === "workers answer", "وWorkers AI");
 ok(DB._db.prepare("SELECT COUNT(*) AS c FROM ai_eval_runs WHERE kind='probe'").get().c === 1, "النتيجة تُحفظ لتُقرأ");
-ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.reduce((s, c) => s + c.turns.length, 0) <= 14, "محادثته نفسها أول الفحص، وأقل من 15 طلباً");
+ok(CHECK[0].turns.join("|") === "هلو|عربي|تكلم عربي" && CHECK.filter((c) => !c.only).reduce((s, c) => s + c.turns.length, 0) <= 14 && CHECK.some((c) => c.only === "workers" && c.turns.includes("اشرحها بالعربي")), "محادثته نفسها أول الفحص، وأقل من 15 طلباً");
 
 // «كمل»: الجواب السابق يصل كاملاً (كان يُقصّ إلى 1500 حرف فيعيد النموذج ما بعده)
 {

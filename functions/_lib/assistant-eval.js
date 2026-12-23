@@ -131,7 +131,9 @@ export const CHECK = [
   { id: "ar-asked", turns: ["اشرح آلية عمل الميتفورمين بالعربي"] },
   { id: "switch", turns: ["What is the mechanism of action of metformin?", "اشرحه بالعربي", "شكراً"] },
   { id: "lecture", turns: ["What do my lectures say about the glomerular filtration rate?"] },
-  { id: "platform", turns: ["متى امتحاني القادم؟"] }
+  { id: "platform", turns: ["متى امتحاني القادم؟"] },
+  // يوم تنفد حصة Gemini المجانية يجيب Workers: نفس قواعد اللغة يجب أن تصمد عليه
+  { id: "workers-lang", only: "workers", turns: ["اشرح لي آلية الترشيح الكبيبي", "اشرحها بالعربي", "هلو"] }
 ];
 async function save(env, user, kind, result, now) {
   try { await env.DB.prepare("INSERT INTO ai_eval_runs(user_id, kind, result, created_at) VALUES(?,?,?,?)").bind(user.id, kind, JSON.stringify(result).slice(0, 60000), now).run(); } catch { /* الجدول غير موجود */ }
@@ -172,8 +174,9 @@ export async function runCheckCase(env, user, o, id) {
   const c = CHECK.find((x) => x.id === id);
   if (!c) return { ok: false, error: "bad_case" };
   const history = [], turns = [];
+  const envC = c.only ? { ...env, AI_PROVIDERS: c.only } : env; // حالة على مزوّد واحد (Workers) دون غيره
   for (const q of c.turns) {
-    const a = await askOnce(env, user, q, o, history.length ? { history: history.slice(-6) } : {});
+    const a = await askOnce(envC, user, q, o, history.length ? { history: history.slice(-6) } : {});
     turns.push({ q, a: a.text.slice(0, 6000), ms: a.ms, via: a.via, model: a.model || null, fails: a.fails || [], attempts: a.attempts || null, cut: !!a.cut, sources: a.sources.length, error: a.error });
     history.push({ role: "user", content: q }, { role: "assistant", content: a.text.slice(0, 3000) });
   }
