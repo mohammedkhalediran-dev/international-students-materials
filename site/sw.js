@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-dk169";
+var V = "medixa-pl170";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -22,6 +22,7 @@ var SHELL = [
   "css/medical-banner.css?v=home128",
   "css/motion.css?v=side66c",
   "css/msgx.css?v=up161",
+  "css/planner.css?v=pl170",
   "css/profile.css?v=ra159",
   "css/report.css?v=rep23",
   "css/semester.css?v=step58",
@@ -37,7 +38,7 @@ var SHELL = [
   "css/study-suite-v85.css",
   "css/style.css?v=dk169",
   "css/timetable.css?v=dk163",
-  "css/workspace.css?v=dk169",
+  "css/workspace.css?v=pl170",
   "dafter.html",
   "data/courses.js?v=step67",
   "dm.html",
@@ -72,11 +73,11 @@ var SHELL = [
   "js/pdf-sync-core.js?v=step63",
   "js/pdf-sync.js?v=img66",
   "js/pdf-viewer.js?v=net104",
-  "js/planner.js?v=step58",
+  "js/planner.js?v=pl170",
   "js/profile-form.js?v=step63",
   "js/profile.js?v=ra159",
   "js/questions.js?v=step58",
-  "js/quick.js?v=dk169",
+  "js/quick.js?v=pl170",
   "js/report-problem.js?v=rep23",
   "js/studio-assets.js?v=img66",
   "js/studio-assistant.js?v=ai141",

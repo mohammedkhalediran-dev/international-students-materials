@@ -165,6 +165,6 @@
     ap.show(); if (ap.fit) ap.fit(); draw(); input.focus({ preventScroll: true }); input.select();
   }
 
-  MS.quick = { ask: openAsk, tools: openTools };
+  MS.quick = { ask: openAsk, tools: openTools, panel: panel, swipeDown: swipeDown, exams: loadExams }; // الثلاث الأخيرة لمخطط الدراسة
   (window.MEDIXA_VIEWS = window.MEDIXA_VIEWS || {}).tools = function (ctx) { ctx.root.appendChild(toolGrid()); };
 })();
