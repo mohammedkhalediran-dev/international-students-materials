@@ -1,4 +1,5 @@
 // node --no-warnings tests/assistant_rag_check.mjs — المرحلة الرابعة: البحث الهجين (كلمات + معنى)، الاسترجاع الذي يصحّح نفسه،
+// المسار القديم (ASSISTANT_V12=0): ما زال طريق الرجوع للطلاب إن أُطفئ المساعد الجديد
 // الرفض الصريح عند ضعف الدليل، تدقيق أرقام المصادر، وخطة التعلّم (وضع المعلّم).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -91,7 +92,7 @@ const fetchMock = async (url, init) => {
 };
 const ask = async (body, env) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, ...body }) });
-  const res = await handleAssistant(req, env, { currentUser: async () => ({ id: 1, role: "student" }), now: () => t, fetch: fetchMock });
+  const res = await handleAssistant(req, { ASSISTANT_V12: "0", ...env }, { currentUser: async () => ({ id: 1, role: "student" }), now: () => t, fetch: fetchMock });
   return (await new Response(res.body).text()).split("\n\n").filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, "")));
 };
 const answer = (ev) => { let s = ""; for (const e of ev) { if (e.reset) s = ""; if (e.d) s += e.d; } return s; };

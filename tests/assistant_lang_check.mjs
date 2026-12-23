@@ -1,4 +1,5 @@
 // node --no-warnings tests/assistant_lang_check.mjs — ما يصل إلى النموذج: لغة الشرح (الإنجليزية افتراضياً، والعربية لمن يختارها)،
+// المسار القديم (ASSISTANT_V12=0): ما زال طريق الرجوع للطلاب إن أُطفئ المساعد الجديد
 // صورة صفحة ← بلا بحث بكلمات السؤال ولا مصادر لا علاقة لها، «كمل» و«اريد مصطلحات» ← متابعة للموضوع نفسه،
 // بيانات المنصة لسؤال عنها فقط، وسبب كل انتقال إلى مزوّد احتياطي يُحفظ مع الجواب.
 // يعيد حالة المستخدم في 22 ديسمبر: صورة صفحة كتب معها «اشرح بالانكلزي» فجاء الجواب عربياً من نموذج احتياطي.
@@ -42,7 +43,7 @@ const fetchMock = async (url, init) => {
 };
 const ask = async (body, env) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, ...body }) });
-  const res = await handleAssistant(req, env, { currentUser: async () => ({ id: 1, role: "student" }), now: () => (t += 60000), fetch: fetchMock });
+  const res = await handleAssistant(req, { ASSISTANT_V12: "0", ...env }, { currentUser: async () => ({ id: 1, role: "student" }), now: () => (t += 60000), fetch: fetchMock });
   return (await new Response(res.body).text()).split("\n\n").filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.replace(/^data: /, "")));
 };
 const sys = (i = 0) => sent[i].body.messages[0].content;
