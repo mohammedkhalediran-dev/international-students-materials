@@ -14,7 +14,7 @@ def google_login(pg):
     return pg.evaluate("""async () => {
       const t = await (await fetch('/__test/token?email=mona%40test.com&sub=sub-mona&name=Mona%20Ali')).text();
       return (await fetch('/api/auth/google', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({credential: t})})).status; }""")
-SB = "() => { const b = document.querySelector('.sb-user'); return b ? {auth: b.getAttribute('data-auth'), name: b.querySelector('strong').textContent, text: b.textContent} : null; }"
+SB = "() => { const b = document.querySelector('.sb-user'); return b ? {auth: b.getAttribute('data-auth'), name: b.querySelector('strong').textContent, text: document.getElementById('sidebar').textContent, profile: !!b.querySelector('a.sb-profile')} : null; }"
 try:
     with sync_playwright() as p:
         b = p.chromium.launch()
@@ -29,7 +29,7 @@ try:
             for u in ['index.html', 'semester.html?id=3', 'course.html?id=medical-immunology', 'study.html?id=medical-immunology&lec=1', 'workspace.html']:
                 pg.goto(BASE + u); pg.wait_for_timeout(1500)
                 s = pg.evaluate(SB)
-                chk(s and s['auth'] == 'user' and s['name'] == 'Mona Ali' and 'زائر' not in s['text'] and 'تسجيل الخروج' in s['text'], f'{w} {u}: signed-in sidebar shows name and sign-out {s}')
+                chk(s and s['auth'] == 'user' and s['name'] == 'Mona Ali' and 'زائر' not in s['text'] and 'تسجيل الخروج' in s['text'] and s['profile'], f'{w} {u}: signed-in sidebar shows name and sign-out {s}')
             if w < 1081:
                 pg.click('#menuBtn'); pg.wait_for_timeout(400)
             chk(pg.locator('.sb-auth-action').is_visible(), f'{w}: sign-out button visible in the sidebar')
@@ -39,7 +39,7 @@ try:
             chk(pg.evaluate("fetch('/api/auth/me').then(r => r.status)") != 200, f'{w}: session ended')
             pg.evaluate("localStorage.setItem('ms.lang', JSON.stringify('en'))"); chk(google_login(pg) == 200, 'login again'); pg.reload(); pg.wait_for_timeout(1500)
             t = pg.evaluate(SB)['text']
-            chk('Your progress is saved to your account' in t and 'Sign out' in t, f'{w}: English sidebar account text: {t!r}')
+            chk('Sign out' in t and 'Subjects' in t, f'{w}: English sidebar account text: {t!r}')
             pg.evaluate("localStorage.setItem('ms.lang', JSON.stringify('ar'))")
             chk(not errs, f'{w}: no JS errors {errs[:2]}')
             ctx.close()

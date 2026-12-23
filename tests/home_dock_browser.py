@@ -55,6 +55,12 @@ try:
         ok(H(g, "#ttHome .tt-panel") <= 66 and flat(g), f"الجدول الفارغ سطر واحد ({H(g, '#ttHome .tt-panel')})")
         ok(g.evaluate("document.getElementById('speedAnatomyCard').getBoundingClientRect().bottom <= document.querySelector('.mobile-dock').getBoundingClientRect().top + 8"), "المختبر ظاهر في الشاشة الأولى")
         ok(g.get_by_role("button", name="إخفاء الجدول").count() == 1 and g.get_by_role("link", name="عرض الأسبوع كامل").count() == 1, "الزران بأسمائهما لقارئ الشاشة")
+        # القائمة الجانبية بلا تكرار: لا شيء مما في الشريط السفلي أو أدوات الدراسة، وكلها ظاهرة بلا تمرير
+        g.tap("#menuBtn"); time.sleep(1.2); shot(g, "hd_menu")
+        ids = g.evaluate("[...document.querySelectorAll('#sidebar .nav-link')].filter(a => a.offsetParent).map(a => a.dataset.nav)")
+        ok(ids == ["courses", "dm", "professors", "settings", "help", "report"], f"القائمة على الهاتف {ids}")
+        ok(g.evaluate("(s => s.scrollHeight <= s.clientHeight + 1)(document.querySelector('.sb-scroll'))") and g.is_visible(".sb-auth-action.is-out"), "القائمة كلها في شاشة واحدة ومعها الخروج")
+        ok(g.evaluate("!document.querySelector('#sidebar').textContent.match(/المخطط|بنك الأسئلة|المفضلة|نتائج|درجاتي/)"), "بلا تكرار أدوات الدراسة"); g.tap("#sbClose"); time.sleep(.7)
         g.tap("#ttHide"); ok(g.is_visible(".tt-restore"), "الإخفاء والاسترجاع")
         for lang, w, th in (("en", 360, "light"), ("fa", 393, "light")):
             g = page(w, 780, lang, th); g.goto(B + "index.html"); g.wait_for_selector(".mobile-dock a"); time.sleep(.5); shot(g, "hd_" + lang)

@@ -65,7 +65,7 @@ try:
         # 2. notifications on (semester 3)
         chk(pg.locator('.sb-push').is_visible(), 'notifications row visible when the server has keys')
         pg.click('.sb-push .push-btn'); pg.wait_for_function("document.querySelector('.sb-push').getAttribute('data-state') === 'on'", timeout=8000)
-        chk('إيقاف الإشعارات' in pg.locator('.sb-push .push-btn').inner_text(), 'button switches to turn off')
+        chk(pg.locator('.sb-push .push-btn').get_attribute('aria-checked') == 'true', 'switch shows on')
 
         # second student, semester 2
         ctx2 = b.new_context(); ctx2.route('https://fonts.googleapis.com/**', lambda r: r.abort()); ctx2.add_init_script(STUB % json.dumps('student2'))

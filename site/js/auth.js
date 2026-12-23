@@ -211,9 +211,10 @@
       strong.textContent = user.name || user.email;
       strong.setAttribute("data-i18n-skip", "");
       paintPublic(box, strong);
-      // سطر مستقل (سطر الكورس يملؤه js/my-course.js)
-      var note = document.createElement("small"); note.className = "sb-acct-note"; note.textContent = "تقدّمك محفوظ في حسابك";
-      text.appendChild(note);
+      // البطاقة كلها تفتح الملف الشخصي، والخروج صف هادئ في آخر القائمة
+      var prof = document.createElement("a"); prof.className = "sb-profile"; prof.href = "profile.html"; prof.setAttribute("aria-label", "الملف الشخصي");
+      if (/\/profile(\.html)?$/.test(location.pathname)) prof.setAttribute("aria-current", "page");
+      box.appendChild(prof);
       act = document.createElement("button");
       act.type = "button";
       act.textContent = "تسجيل الخروج";
@@ -227,7 +228,9 @@
       act.textContent = "سجّل الدخول لحفظ تقدّمك";
     }
     act.className = "sb-auth-action";
-    text.appendChild(act);
+    var foot = user && document.getElementById("sbFoot");
+    if (foot) act.classList.add("is-out");
+    (foot || text).appendChild(act);
     if (window.I18N && I18N.apply) I18N.apply();
   }
 
