@@ -81,9 +81,9 @@ try:
         row.locator('button', has_text='راجع').click(); p.wait_for_selector('.cv-dlg canvas')
         p.locator('.cv-dlg button', has_text='الصفحات سليمة').click()
         chk(settled(2, 'روجعت'), 'بعد المراجعة يصير جاهزاً')
-        p.set_input_files('#file', short_pptx); p.locator('#queue .up-row').nth(3).locator('button', has_text='حوّل').click()
+        p.set_input_files('#file', short_pptx)
         chk(settled(3, 'ناقصة'), 'صفحات أقل من الشرائح: مرفوض')
-        p.set_input_files('#file', lost); p.locator('#queue .up-row').nth(4).locator('button', has_text='حوّل').click()
+        p.set_input_files('#file', lost)
         chk(settled(4, 'ضاع'), 'نص ضائع: مرفوض')
 
         p.click('#send'); p.wait_for_timeout(300)

@@ -95,6 +95,132 @@ export async function geminiOcr(env, buf, fetchImpl = fetch) {
   }
 }
 
+/* ---------- قراءة الملفات المصوّرة بيد المشرف ----------
+   المشرف يختار الملف، فيُرفع الملف إلى Gemini (Files API، مجاني) ويُقرأ بطلب واحد، وينتظر النص في kb_ocr.
+   لا يدخل الفهرس (ولا يراه الطلاب) إلا حين يحفظه المشرف بعد المراجعة. «استبعد» يخرجه، و«أوقف الكل» يخرج كل ما قُرئ.
+   لا يجري في الخلفية: كل قراءة طلب من المشرف ينتظره (لا حد 30 ثانية ولا إعادة تلقائية تستهلك الحصة). */
+export const OCR_FILE_MAX_BYTES = 45 * 1024 * 1024; // حد PDF في Files API 50 ميغا
+export const PDF_PAGE_TOKENS = 258; // Gemini يحسب كل صفحة PDF بـ 258 كلمة رمزية
+const GAPI = "https://generativelanguage.googleapis.com";
+export async function geminiOcrFile(env, buf, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  if (!env.GEMINI_API_KEY) throw new Error("no_gemini_key");
+  if (buf.byteLength > OCR_FILE_MAX_BYTES) throw new Error("too_big_for_ocr");
+  const key = { "x-goog-api-key": env.GEMINI_API_KEY };
+  const model = env.KB_OCR_MODEL || "gemini-flash-lite-latest", t0 = Date.now();
+  let ok = false, tin = 0, tout = 0, name = null, finish = null;
+  try {
+    const start = await fetchImpl(GAPI + "/upload/v1beta/files", { method: "POST", headers: { ...key, "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(buf.byteLength), "X-Goog-Upload-Header-Content-Type": "application/pdf", "content-type": "application/json" }, body: JSON.stringify({ file: { display_name: "lecture" } }) });
+    const up = start.ok && start.headers.get("x-goog-upload-url");
+    if (!up) throw new Error("ocr upload start HTTP " + start.status);
+    const fin = await fetchImpl(up, { method: "POST", headers: { ...key, "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize" }, body: buf });
+    if (!fin.ok) throw new Error("ocr upload HTTP " + fin.status);
+    let file = ((await fin.json()) || {}).file || {};
+    name = file.name || null;
+    for (let i = 0; file.state === "PROCESSING" && i < 20; i++) { await sleep(2000); const g = await fetchImpl(GAPI + "/v1beta/" + name, { headers: key }); if (g.ok) file = await g.json(); }
+    if (!file.uri || file.state === "FAILED" || file.state === "PROCESSING") throw new Error("ocr file " + (file.state || "no_uri"));
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Number(env.KB_OCR_MS) || 240000);
+    let res;
+    try {
+      res = await fetchImpl(GAPI + "/v1beta/models/" + model + ":generateContent", { method: "POST", signal: ctl.signal, headers: { ...key, "content-type": "application/json" },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ file_data: { mime_type: "application/pdf", file_uri: file.uri } }, { text: OCR_PROMPT }] }], generationConfig: { temperature: 0, maxOutputTokens: 60000 } }) });
+    } finally { clearTimeout(timer); }
+    if (!res.ok) throw new Error("ocr HTTP " + res.status);
+    const j = await res.json();
+    tin = Number(j.usageMetadata && j.usageMetadata.promptTokenCount) || 0; tout = Number(j.usageMetadata && j.usageMetadata.candidatesTokenCount) || 0;
+    const c = (j.candidates || [])[0] || {};
+    finish = c.finishReason || null;
+    const text = ((c.content || {}).parts || []).map((p) => p.text || "").join("");
+    ok = true;
+    return { text, model, tin, tout, finish, ms: Date.now() - t0 };
+  } finally {
+    if (name) { try { await fetchImpl(GAPI + "/v1beta/" + name, { method: "DELETE", headers: key }); } catch { /* يُحذف وحده بعد 48 ساعة */ } }
+    try { await env.DB.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,?,?,1,?,?,?,?,0) ON CONFLICT(day, provider, model) DO UPDATE SET requests = requests + 1, errors = errors + excluded.errors, ms_total = ms_total + excluded.ms_total, tokens_in = tokens_in + excluded.tokens_in, tokens_out = tokens_out + excluded.tokens_out").bind(new Date().toISOString().slice(0, 10), "gemini", "ocr:" + model, ok ? 0 : 1, Date.now() - t0, tin, tout).run(); } catch { /* الجدول لم يُنشأ */ }
+  }
+}
+
+// تقرير الجودة: صفحات الملف (تقدير من حساب Gemini) مقابل الصفحات المقروءة، والصفحات الناقصة أو الفارغة، وعينة من كل صفحة
+export function ocrReport(text, tin, finish) {
+  const pages = splitPages(text), nums = pages.map((p) => p.p).filter((p) => p != null);
+  const est = tin ? Math.max(0, Math.round((tin - estPrompt) / PDF_PAGE_TOKENS)) : null;
+  const top = Math.max(est || 0, nums.length ? Math.max(...nums) : 0), have = new Set(nums), missing = [];
+  for (let i = 1; i <= top; i++) if (!have.has(i)) missing.push(i);
+  const thin = pages.filter((p) => p.t.length < 40).map((p) => p.p);
+  const chunks = chunkPages(pages);
+  return { filePages: est, pagesRead: pages.length, missing: missing.slice(0, 80), thin: thin.slice(0, 80), chars: pages.reduce((s, p) => s + p.t.length, 0), chunks: chunks.length, truncated: finish === "MAX_TOKENS", finish,
+    samples: pages.slice(0, 80).map((p) => ({ p: p.p, n: p.t.length, head: p.t.slice(0, 220) })) };
+}
+const estPrompt = Math.ceil(OCR_PROMPT.length / 4);
+
+async function docRow(env, id) { return env.DB.prepare("SELECT doc_id, course_id, number, title, kind, status, error, pages FROM kb_docs WHERE doc_id = ?").bind("u:" + id).first(); }
+
+// القائمة للمشرف: الملفات بلا نص، وما قُرئ بالصور (محفوظ أو ينتظر المراجعة أو مستبعد)
+export async function ocrList(env) {
+  const rows = (await env.DB.prepare("SELECT d.doc_id, d.course_id, d.number, d.title, d.status, d.error, d.pages, o.created_at AS staged_at, o.ms, o.tokens_in, o.tokens_out, o.finish, o.bytes FROM kb_docs d LEFT JOIN kb_ocr o ON o.doc_id = d.doc_id WHERE d.kind='lecture' AND (d.error IN ('no_text','no_text_ocr','ocr','ocr_excluded') OR o.doc_id IS NOT NULL) ORDER BY d.course_id, d.number").all()).results || [];
+  const used = await env.DB.prepare("SELECT COALESCE(SUM(requests),0) AS n FROM ai_usage WHERE day = ? AND model LIKE 'ocr:%'").bind(new Date().toISOString().slice(0, 10)).first().catch(() => null);
+  return { docs: rows.map((r) => ({ id: r.doc_id.slice(2), courseId: r.course_id, number: r.number, title: r.title, status: r.status, error: r.error, pages: r.pages,
+    staged: r.staged_at ? { at: r.staged_at, ms: r.ms, tokensIn: r.tokens_in, tokensOut: r.tokens_out, finish: r.finish, bytes: r.bytes } : null })),
+    readsToday: Number((used && used.n) || 0), cap: ocrCap(env), ready: !!env.GEMINI_API_KEY };
+}
+export const ocrCap = (env) => (Number(env.KB_OCR_DAILY) > 0 ? Number(env.KB_OCR_DAILY) : 12); // قراءات في اليوم، تبقى حصة Gemini للطلاب
+
+// يقرأ ملفاً واحداً ويضعه للمراجعة (لا يدخل الفهرس)
+export async function ocrRead(env, deps, id, now = Date.now()) {
+  const d = await docRow(env, id);
+  if (!d || d.kind !== "lecture") return { error: "not_found" };
+  const list = await ocrList(env);
+  if (list.readsToday >= list.cap) return { error: "daily_cap", readsToday: list.readsToday, cap: list.cap };
+  if (!deps.file) return { error: "no_files" };
+  const buf = await deps.file(id);
+  const r = await (deps.ocrFile || ((b) => geminiOcrFile(env, b)))(buf);
+  await env.DB.prepare("INSERT INTO kb_ocr(doc_id, text, model, bytes, ms, tokens_in, tokens_out, finish, created_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(doc_id) DO UPDATE SET text=excluded.text, model=excluded.model, bytes=excluded.bytes, ms=excluded.ms, tokens_in=excluded.tokens_in, tokens_out=excluded.tokens_out, finish=excluded.finish, created_at=excluded.created_at")
+    .bind(d.doc_id, String(r.text || "").slice(0, MAX_DOC_CHARS * 2), r.model || "", buf.byteLength, r.ms || 0, r.tin || 0, r.tout || 0, r.finish || null, now).run();
+  return { ok: true, id, title: d.title, courseId: d.course_id, number: d.number, bytes: buf.byteLength, ms: r.ms, tokensIn: r.tin, tokensOut: r.tout, report: ocrReport(r.text, r.tin, r.finish) };
+}
+// عرض نص صفحة واحدة من النص المنتظر (للمقارنة بالصفحة الأصلية)
+export async function ocrPage(env, id, page) {
+  const o = await env.DB.prepare("SELECT text, tokens_in, finish FROM kb_ocr WHERE doc_id = ?").bind("u:" + id).first();
+  if (!o) return { error: "not_staged" };
+  const pg = splitPages(o.text).find((p) => p.p === Number(page));
+  return { ok: true, id, page: Number(page), text: pg ? pg.t : null, report: ocrReport(o.text, o.tokens_in, o.finish) };
+}
+// يحفظ النص المنتظر في الفهرس (يراه الطلاب مع رقم الصفحة)
+export async function ocrSave(env, id, { now = Date.now(), embed = true } = {}) {
+  const d = await docRow(env, id);
+  const o = await env.DB.prepare("SELECT text FROM kb_ocr WHERE doc_id = ?").bind("u:" + id).first();
+  if (!d || !o) return { error: "not_staged" };
+  const chunks = chunkPages(splitPages(o.text));
+  if (!chunks.length) return { error: "no_text" };
+  await writeChunks(env, d, chunks);
+  const pages = new Set(chunks.map((c) => c.p)).size;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE kb_docs SET status='indexed', pages=?, error='ocr', tries=0, indexed_at=? WHERE doc_id=?").bind(pages, now, d.doc_id),
+    env.DB.prepare("DELETE FROM kb_ocr WHERE doc_id=?").bind(d.doc_id)
+  ]);
+  const embedded = embed ? await embedPending(env, { max: 96 }) : 0;
+  return { ok: true, id, chunks: chunks.length, pages, embedded };
+}
+// يُخرج الملف من الفهرس ويمنع قراءته تلقائياً (للقراءة الخاطئة)
+export async function ocrExclude(env, id) {
+  const d = await docRow(env, id);
+  if (!d) return { error: "not_found" };
+  await writeChunks(env, d, []);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE kb_docs SET status='empty', pages=0, error='ocr_excluded' WHERE doc_id=?").bind(d.doc_id),
+    env.DB.prepare("DELETE FROM kb_ocr WHERE doc_id=?").bind(d.doc_id)
+  ]);
+  return { ok: true, id };
+}
+// الإيقاف: يُخرج كل ما قُرئ بالصور من الفهرس ويعيده كما كان (بلا نص)
+export async function ocrOff(env) {
+  const rows = (await env.DB.prepare("SELECT doc_id, course_id, title FROM kb_docs WHERE kind='lecture' AND error='ocr'").all()).results || [];
+  for (const d of rows) await writeChunks(env, d, []);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE kb_docs SET status='empty', pages=0, error='no_text' WHERE kind='lecture' AND error='ocr'"),
+    env.DB.prepare("DELETE FROM kb_ocr")
+  ]);
+  return { ok: true, removed: rows.length };
+}
+
 /* ---------- تقسيم النص ---------- */
 export function splitPages(md) {
   const text = String(md || "").replace(/\r/g, "");

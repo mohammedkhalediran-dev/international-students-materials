@@ -65,7 +65,7 @@
     var file = input("file"); file.accept = C.ACCEPT; file.multiple = true; file.id = "pubFile";
     row(L("الملف (PDF أو صور أو PowerPoint أو Word)", "File (PDF, images, PowerPoint, Word)", "فایل"), file);
     var status = el("p", "cv-status"); status.setAttribute("role", "status"); form.appendChild(status);
-    var tools = el("div", "cv-tools"), convert = button(L("حوّل عبر Google", "Convert with Google", "تبدیل با Google"), "btn-primary btn-sm"), view = button(L("معاينة الصفحات", "Preview pages", "پیش‌نمایش"), "btn-secondary btn-sm");
+    var tools = el("div", "cv-tools"), convert = button(L("حوّل إلى PDF", "Convert to PDF", "تبدیل به PDF"), "btn-primary btn-sm"), view = button(L("معاينة الصفحات", "Preview pages", "پیش‌نمایش"), "btn-secondary btn-sm");
     convert.hidden = view.hidden = true; tools.appendChild(convert); tools.appendChild(view); form.appendChild(tools);
     var type = input("select");
     [["lecture", L("محاضرة", "Lecture", "جلسه")], ["quiz", L("اختبار", "Quiz", "آزمون")], ["exam", L("أسئلة سنوات سابقة", "Past questions", "سؤالات سال‌های قبل")]].forEach(function (x) { type.appendChild(new Option(x[1], x[0])); });
@@ -119,13 +119,18 @@
       var images = source.every(function (f) { return C.kind(f) === "image"; });
       if (source.length > 1 && !images) { msg.textContent = L("ملف واحد كل مرة (أو عدة صور). للكثير استعمل صفحة الرفع.", "One file at a time (or several images). Use the upload page for many.", "هر بار یک فایل (یا چند تصویر)."); return; }
       if (C.kind(source[0]) === "office") {
-        if (await C.officeReady()) { convert.hidden = false; say(L("ملف Office: اضغط «حوّل عبر Google». يُرفع مؤقتاً إلى Drive الخاص بك ثم يُحذف.", "Office file: press Convert. It goes to your own Drive temporarily.", "فایل Office: دکمه تبدیل را بزن.")); }
+        if (await C.officeReady()) {
+          convert.hidden = false;
+          if (C.hasToken()) toPdf();
+          else say(L("اضغط «حوّل إلى PDF» ووافق على Google (مرة واحدة). يُرفع مؤقتاً إلى Drive الخاص بك ثم يُحذف.", "Press Convert and allow Google once. The file goes to your own Drive temporarily.", "دکمه تبدیل را بزن و یک بار اجازه بده."));
+        }
         else msg.textContent = C.officeHelp();
         return;
       }
       work(function (step) { return images ? C.fromImages(source, step) : C.prepare(source[0], step); });
     });
-    convert.addEventListener("click", function () { say(L("جارٍ التحويل...", "Converting...", "در حال تبدیل...")); work(function (step) { return C.viaDrive(source[0], step); }); });
+    function toPdf() { say(L("جارٍ التحويل...", "Converting...", "در حال تبدیل...")); work(function (step) { return C.viaDrive(source[0], step); }); }
+    convert.addEventListener("click", toPdf);
     view.addEventListener("click", async function () { if (await C.preview(ready.r, !ready.ok)) { ready.ok = true; say(L("روجعت: " + ready.r.pages + " صفحة", "Reviewed: " + ready.r.pages + " pages", "بررسی شد: " + ready.r.pages + " صفحه")); lock(); } });
     [subject, type, number].forEach(function (n) { n.addEventListener("input", fill); n.addEventListener("change", fill); });
     cancel.addEventListener("click", function () { if (!busy) d.close(); });

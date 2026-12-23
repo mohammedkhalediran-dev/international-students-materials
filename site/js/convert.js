@@ -177,11 +177,14 @@
       "This file cannot be converted faithfully here. On iPad: open it in Files or PowerPoint → Share → Print → pinch the preview open → Share → Save to Files, then upload that PDF.",
       "این فایل اینجا دقیق تبدیل نمی‌شود. در iPad: اشتراک ← چاپ ← پیش‌نمایش را با دو انگشت باز کن ← ذخیره، سپس PDF را بارگذاری کن.");
   }
-  function token() {   // يُستدعى من ضغطة المستخدم مباشرة حتى لا يحجب سفاري النافذة
+  var saved = null;   // إذن Google صالح نحو ساعة: ما دام صالحاً يتحول كل ملف وحده بلا ضغطة
+  function hasToken() { return !!saved && Date.now() < saved.until; }
+  function token() {   // أول مرة من ضغطة المستخدم مباشرة حتى لا يحجب سفاري النافذة
+    if (hasToken()) return Promise.resolve(saved.value);
     return new Promise(function (ok, no) {
       var bad = function () { no(fail(L("لم يكتمل الإذن من Google.", "Google permission was not granted.", "اجازه Google کامل نشد."))); };
       if (!root.google || !root.google.accounts) return no(fail(L("تعذّر الوصول إلى Google. أعد المحاولة بعد لحظات.", "Google is unreachable. Retry in a moment.", "Google در دسترس نیست.")));
-      root.google.accounts.oauth2.initTokenClient({ client_id: clientId, scope: "https://www.googleapis.com/auth/drive.file", callback: function (r) { if (r && r.access_token) ok(r.access_token); else bad(); }, error_callback: bad }).requestAccessToken();
+      root.google.accounts.oauth2.initTokenClient({ client_id: clientId, scope: "https://www.googleapis.com/auth/drive.file", callback: function (r) { if (!r || !r.access_token) return bad(); saved = { value: r.access_token, until: Date.now() + (Number(r.expires_in || 3600) - 60) * 1000 }; ok(saved.value); }, error_callback: bad }).requestAccessToken();
     });
   }
   async function viaDrive(file, onStep) {
@@ -189,7 +192,10 @@
     var bad = function () { return fail(L("لم ينجح التحويل عبر Google. ", "Google conversion failed. ", "تبدیل Google ناموفق بود. ") + officeHelp()); };
     var meta = new Blob([JSON.stringify({ name: "medixa-convert-" + file.name, mimeType: "application/vnd.google-apps." + type })], { type: "application/json" });
     var up = await fetch(api + "upload/drive/v3/files?uploadType=resumable", { method: "POST", headers: Object.assign({ "content-type": "application/json" }, auth), body: meta });
-    var loc = up.headers.get("location"); if (!up.ok || !loc) throw bad();
+    var loc = up.headers.get("location");
+    if (up.status === 401) saved = null;
+    if (up.status === 403) throw fail(L("خدمة التحويل (Google Drive API) غير مفعّلة بعد في Google Cloud. ", "Google Drive API is not enabled yet in Google Cloud. ", "Google Drive API هنوز فعال نیست. ") + officeHelp());
+    if (!up.ok || !loc) throw bad();
     var put = await fetch(loc, { method: "PUT", body: file }); if (!put.ok) throw bad();
     var id = (await put.json()).id;
     try {
@@ -223,5 +229,5 @@
     return closed;
   }
 
-  return { MAX: MAX, ACCEPT: ACCEPT, L: L, ext: ext, kind: kind, pdfName: pdfName, unzip: unzip, xmlText: xmlText, sourceInfo: sourceInfo, coverage: coverage, prepare: prepare, fromImages: fromImages, officeReady: officeReady, officeHelp: officeHelp, viaDrive: viaDrive, preview: preview };
+  return { MAX: MAX, ACCEPT: ACCEPT, L: L, ext: ext, kind: kind, pdfName: pdfName, unzip: unzip, xmlText: xmlText, sourceInfo: sourceInfo, coverage: coverage, prepare: prepare, fromImages: fromImages, officeReady: officeReady, officeHelp: officeHelp, hasToken: hasToken, viaDrive: viaDrive, preview: preview };
 });

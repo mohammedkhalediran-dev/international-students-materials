@@ -10,7 +10,7 @@ import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
-import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE } from "./kb.js";
+import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
 import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS, runRetrievalCheck } from "./assistant-eval.js";
@@ -878,6 +878,33 @@ export async function handleAssistant(req, env, opts = {}) {
     return json({ ok: true, day: dayUTC(now), nodes, usage: rows.map((r) => ({ ...r, avg_ms: r.requests ? Math.round(r.ms_total / r.requests) : null })), cooldown: [...cd.values()].map((c) => ({ ...c, until: new Date(c.until).toISOString() })) });
   }
   // «ذاكرة» المساعد: حالة الفهرس وتسريعه (المشرف فقط)
+  // قراءة الملفات المصوّرة (المشرف فقط): GET القائمة أو نص صفحة، وPOST do=read|save|exclude|off
+  if (p === "/api/assistant/kb/ocr") {
+    if (user.role !== "admin") return fail("forbidden", 403);
+    const id = String(url.searchParams.get("id") || "");
+    if (id && !/^[0-9a-f-]{36}$/.test(id)) return fail("bad_id", 400);
+    try {
+      if (req.method === "GET") {
+        if (id && url.searchParams.get("page")) return json(await ocrPage(env, id, url.searchParams.get("page")));
+        return json({ ok: true, ...(await ocrList(env)) });
+      }
+      if (req.method !== "POST") return fail("not_found", 404);
+      const origin = req.headers.get("origin");
+      if (origin && origin !== url.origin) return fail("forbidden", 403);
+      const act = url.searchParams.get("do");
+      if (act === "off") return json(await ocrOff(env));
+      if (!id) return fail("bad_id", 400);
+      if (act === "read") {
+        if (!env.GEMINI_API_KEY && !(opts.kbDeps && opts.kbDeps.ocrFile)) return json({ ok: false, error: "no_gemini_key" });
+        return json(await ocrRead(env, opts.kbDeps || defaultDeps(env), id, now));
+      }
+      if (act === "save") return json(await ocrSave(env, id, { now }));
+      if (act === "exclude") return json(await ocrExclude(env, id));
+      return fail("bad_action", 400);
+    } catch (e) {
+      return json({ ok: false, error: "exception", message: String((e && e.message) || e).slice(0, 300) });
+    }
+  }
   if (p === "/api/assistant/kb" || p === "/api/assistant/kb/sync") {
     if (user.role !== "admin") return fail("forbidden", 403);
     if (p === "/api/assistant/kb/sync") {
@@ -904,9 +931,15 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "cases") return json({ ok: true, cases: CHECK.map((c) => ({ id: c.id, turns: c.turns })) });
     if (set === "probe") return json(await runProbe(env, user, eo));
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
-    if (set === "medtargets") { const all = url.searchParams.get("level") === "all", qs = await medRunList(env, all ? "all" : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => all || x.run).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
-    if (set === "retrieval") return json(await runRetrievalCheck(env, { only: (url.searchParams.get("only") || "").split(",").filter(Boolean) || null }));
-    if (set === "med") return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0, q: url.searchParams.get("q"), qid: url.searchParams.get("qid") }, url.searchParams.get("target")));
+    // only=: نماذج بعينها (للمشرف حين يعيد فحص نموذج تعطل)، ويُقبل حتى إن لم يكن في تشغيل اليوم
+    const only = String(url.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (set === "medtargets") { const all = url.searchParams.get("level") === "all", qs = await medRunList(env, all ? "all" : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "retrieval") return json(await runRetrievalCheck(env, { only: only.length ? only : null }));
+    // خطأ غير متوقع أثناء فحص نموذج: رسالته نصاً (JSON) بدل صفحة خطأ، حتى يُعرف السبب الحقيقي
+    if (set === "med") {
+      try { return json(await runMedTarget(env, user, { ...eo, n: Number(url.searchParams.get("n")) || 0, q: url.searchParams.get("q"), qid: url.searchParams.get("qid") }, url.searchParams.get("target"))); }
+      catch (e) { return json({ ok: false, error: "exception", message: String((e && (e.stack || e.message)) || e).slice(0, 600) }); }
+    }
     return json(set === "compare" ? await runCompare(env, user, eo) : await runEval(env, user, eo));
   }
   // يتعلّم وحده: مع كل طلب نطابق الفهرس مع المرفوعات ونقرأ ملفاً جديداً واحداً (مرة كل دقيقتين على الأكثر، بعد الرد)
