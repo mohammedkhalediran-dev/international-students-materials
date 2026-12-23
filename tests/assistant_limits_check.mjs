@@ -6,7 +6,8 @@ import { handleAssistant, LIMIT_MAX } from "../functions/_lib/assistant.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const DB = createMockD1();
-for (const f of ["0001_init", "0013_ai_chat", "0027_ai_conversations", "0035_usernames", "0040_ai_usage", "0042_ai_limits"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0001_init", "0013_ai_chat", "0027_ai_conversations", "0035_usernames", "0040_ai_usage", "0042_ai_limits", "0043_ai_limit_requests"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+DB._db.exec(/CREATE TABLE IF NOT EXISTS audit_log[\s\S]*?\);/.exec(readFileSync(new URL("../migrations/0005_admin.sql", import.meta.url), "utf8"))[0]);
 const now = Date.UTC(2026, 11, 23, 12);
 for (const [id, name, role] of [[1, "Mohammed", "admin"], [2, "Sara Ali", "student"], [3, "Omar", "student"], [4, "Huda", "student"]]) DB._db.prepare("INSERT INTO users (id, google_sub, email, name, role, active, created_at) VALUES (?,?,?,?,?,1,?)").run(id, "g" + id, id + "@x", name, role, now);
 DB._db.prepare("INSERT INTO usernames (name, user_id, created_at) VALUES ('sara_md', 2, ?)").run(now);
@@ -68,4 +69,39 @@ DB._db.exec("DELETE FROM ai_usage");
 // العودة للحد العام
 r = await call(1, "admin", "/api/assistant/limits", { method: "POST", body: { user_id: 2, reset: true } });
 ok(r.j.ok && !r.j.custom && (await me(2)).limit === 3 && !(await call(1, "admin", "/api/assistant/limits")).j.limits.length, "«الحد العام» يعيدها كالباقين");
+// ---- طلب زيادة الحد
+// الطالب 3 نفدت أسئلته في أول الاختبار: رسالة الحصة تعرض إمكانية الطلب
+r = await askAs(3);
+ok(r.s === 429 && r.j.error === "quota" && r.j.can_request === true && r.j.request === null && r.j.quota.remaining === 0, "عند نفاد الأسئلة: يمكنه طلب الزيادة");
+ok((await call(4, "student", "/api/assistant/limit-request", { method: "POST", body: {} })).j.error === "not_out", "من لم تنفد أسئلته لا يرسل طلباً");
+ok((await call(3, "student", "/api/assistant/limit-request", { method: "POST", origin: "https://evil.test", body: {} })).s === 403, "طلب من موقع آخر يُرفض");
+r = await call(3, "student", "/api/assistant/limit-request", { method: "POST", body: { note: "عندي امتحان غداً\u202e" } });
+ok(r.j.ok && r.j.created && r.j.request.status === "open" && r.j.request.note === "عندي امتحان غداً", "أُرسل الطلب وحُفظت ملاحظته نظيفة");
+r = await call(3, "student", "/api/assistant/limit-request", { method: "POST", body: { note: "مرة ثانية" } });
+ok(r.j.ok && r.j.already && !r.j.created && DB._db.prepare("SELECT COUNT(*) AS n FROM ai_limit_requests").get().n === 1, "تكرار الطلب في اليوم نفسه لا ينشئ طلباً جديداً");
+ok((await me(3)).limit === 3 && (await askAs(3)).j.can_request === false, "الطلب لا يغيّر الحد بنفسه، والرسالة تقول إنه أُرسل");
+ok((await call(3, "student", "/api/assistant/me")).j.request.status === "open", "الطالب يرى أن طلبه مفتوح");
+// المشرف يراه ويقرر
+ok((await call(3, "student", "/api/assistant/limits", { method: "POST", body: { request_id: 1, decision: "approve", daily: 100 } })).s === 403, "الطالب لا يقبل طلبه بنفسه");
+r = await call(1, "admin", "/api/assistant/limits");
+const rq = r.j.requests[0];
+ok(r.j.requests.length === 1 && rq.status === "open" && rq.user_id === 3 && rq.name === "Omar" && rq.note === "عندي امتحان غداً", "المشرف يرى الطلب مع اسم الطالب وملاحظته");
+ok((await call(1, "admin", "/api/assistant/limits", { method: "POST", body: { request_id: rq.id, decision: "approve", daily: 9999 } })).j.error === "bad_daily" && DB._db.prepare("SELECT status FROM ai_limit_requests").get().status === "open", "قبول برقم غير صالح لا يغيّر شيئاً");
+r = await call(1, "admin", "/api/assistant/limits", { method: "POST", body: { request_id: rq.id, decision: "approve", daily: 100 } });
+ok(r.j.ok && r.j.request.status === "approved" && r.j.request.granted === 100 && (await me(3)).limit === 100, "القبول بـ 100 يضبط حد الطالب 100");
+ok((await askAs(3)).s === 200, "فيسأل من جديد");
+ok((await call(1, "admin", "/api/assistant/limits", { method: "POST", body: { request_id: rq.id, decision: "refuse" } })).j.error === "already_decided", "لا يُقرَّر الطلب مرتين");
+const me3 = (await call(3, "student", "/api/assistant/me")).j.request;
+ok(me3.status === "approved" && me3.granted === 100, "الطالب يرى أن طلبه قُبل وبكم");
+ok(DB._db.prepare("SELECT action FROM audit_log WHERE action = 'ai_limit_request'").all().length === 1 && DB._db.prepare("SELECT action FROM audit_log WHERE action = 'ai_limit'").all().length >= 1, "القرار وكل تغيير حد يُسجَّلان في «سجل التغييرات»");
+// رفض: الطالب 4 بحد 1 لتنفد أسئلته سريعاً
+await call(1, "admin", "/api/assistant/limits", { method: "POST", body: { user_id: 4, daily: 1 } });
+await askAs(4); await askAs(4);
+await call(4, "student", "/api/assistant/limit-request", { method: "POST", body: {} });
+const rq4 = (await call(1, "admin", "/api/assistant/limits")).j.requests.find((x) => x.user_id === 4);
+r = await call(1, "admin", "/api/assistant/limits", { method: "POST", body: { request_id: rq4.id, decision: "refuse" } });
+ok(r.j.ok && r.j.request.status === "refused" && (await me(4)).limit === 1 && (await call(4, "student", "/api/assistant/me")).j.request.status === "refused", "الرفض لا يغيّر الحد، والطالب يرى أنه رُفض");
+// صفوف صفحة «الحسابات»: حالة حسابات بعينها
+r = await call(1, "admin", "/api/assistant/limits?ids=2,3,4,999");
+ok(r.j.of.length === 2 && r.j.of.find((x) => x.id === 3).daily === 100 && r.j.of.find((x) => x.id === 4).daily === 1, "حدود صفوف صفحة الحسابات (من ليس فيها على الحد العام)");
 console.log("ASSISTANT LIMITS OK: " + n + " checks");

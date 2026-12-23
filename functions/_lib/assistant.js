@@ -14,6 +14,8 @@ import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, r
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
 import { glossaryBlock, enTermsFromArabic } from "./glossary-ar.js";
+import { notifyUser } from "./push.js";
+import { audit } from "./admin.js";
 import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS, runRetrievalCheck } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -651,7 +653,7 @@ export const LIMIT_MAX = 500;
 export async function userLimit(env, uid) {
   try { return await env.DB.prepare("SELECT daily, open FROM ai_limits WHERE user_id = ?").bind(uid).first(); } catch { return null; } // الجدول لم يُنشأ بعد
 }
-export async function listLimits(env, { q, day, base }) {
+export async function listLimits(env, { q, day, base, ids = [] }) {
   const usedOf = "(SELECT used FROM ai_quota WHERE user_id = u.id AND day_key = ?)";
   const uname = "(SELECT name FROM usernames WHERE user_id = u.id AND released_at IS NULL)";
   let set = [];
@@ -663,7 +665,12 @@ export async function listLimits(env, { q, day, base }) {
     found = (await env.DB.prepare("SELECT u.id, u.name, " + uname + " AS username, " + usedOf + " AS used, (SELECT daily FROM ai_limits WHERE user_id = u.id) AS daily, (SELECT open FROM ai_limits WHERE user_id = u.id) AS open FROM users u WHERE u.active = 1 AND (u.name LIKE ? OR u.id IN (SELECT user_id FROM usernames WHERE released_at IS NULL AND name LIKE ?)) ORDER BY u.name LIMIT 12").bind(day, like, like).all()).results || [];
   }
   const row = (r) => ({ id: r.id, name: r.name, username: r.username || null, used: Number(r.used || 0), daily: r.open ? null : r.daily == null ? null : Number(r.daily), open: !!r.open, custom: r.open != null || r.daily != null });
-  return { ok: true, base, max: LIMIT_MAX, limits: set.map(row), found: found.map(row) };
+  // حالة حسابات بعينها (صفوف صفحة «الحسابات»): من ليس في الجدول على الحد العام
+  let of = [];
+  if (ids.length) {
+    try { of = (await env.DB.prepare("SELECT user_id AS id, daily, open, " + usedOf.replace("u.id", "ai_limits.user_id") + " AS used FROM ai_limits WHERE user_id IN (" + ids.map(() => "?").join(",") + ")").bind(day, ...ids).all()).results || []; } catch { /* الجدول لم يُنشأ بعد */ }
+  }
+  return { ok: true, base, max: LIMIT_MAX, limits: set.map(row), found: found.map(row), of: of.map((r) => ({ id: r.id, daily: r.open ? null : r.daily == null ? null : Number(r.daily), open: !!r.open })) };
 }
 export async function setLimit(env, b, { by, now, base }) {
   const uid = Number(b.user_id);
@@ -679,6 +686,51 @@ export async function setLimit(env, b, { by, now, base }) {
   if (!Number.isInteger(d) || d < 1 || d > LIMIT_MAX) return { ok: false, error: "bad_daily", max: LIMIT_MAX };
   await env.DB.prepare("INSERT INTO ai_limits(user_id, daily, open, set_by, updated_at) VALUES(?, ?, 0, ?, ?) ON CONFLICT(user_id) DO UPDATE SET daily = excluded.daily, open = 0, set_by = excluded.set_by, updated_at = excluded.updated_at").bind(uid, d, by, now).run();
   return { ok: true, user_id: uid, daily: d, open: false, custom: true };
+}
+
+/* ---------- طلب زيادة الحد: يرسله الطالب حين تنفد أسئلته، والمشرف وحده يقرر ----------
+   طلب واحد في اليوم لكل طالب، ولا يُقبل إلا وقد نفدت أسئلته فعلاً. الطلب لا يغيّر الحد بنفسه. */
+const reqRow = (r) => r ? { id: r.id, status: r.status, day: r.day_key, note: r.note || "", granted: r.granted_open ? null : r.granted == null ? null : Number(r.granted), open: !!r.granted_open, created_at: r.created_at, handled_at: r.handled_at || null } : null;
+export async function myRequest(env, uid) {
+  try { return reqRow(await env.DB.prepare("SELECT * FROM ai_limit_requests WHERE user_id = ? ORDER BY id DESC LIMIT 1").bind(uid).first()); } catch { return null; }
+}
+// آخر طلب خلال 3 أيام، حتى يرى الطالب أنه أُرسل وما قُرر فيه
+export async function recentRequest(env, uid, now) {
+  const r = await myRequest(env, uid);
+  return r && (r.status === "open" || (r.handled_at || r.created_at) > now - 3 * 864e5) ? r : null;
+}
+export async function createRequest(env, user, { day, used, limit, open, note, now }) {
+  if (open || used < limit) return { ok: false, error: "not_out", message: "يمكنك طلب الزيادة بعد أن تنفد أسئلتك اليوم." };
+  const clean = String(note == null ? "" : note).replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO ai_limit_requests(user_id, day_key, note, status, created_at) VALUES(?,?,?, 'open', ?)").bind(user.id, day, clean, now).run();
+  const mine = await myRequest(env, user.id);
+  if (!r || !r.meta || r.meta.changes === 0) return { ok: true, request: mine, already: true };
+  return { ok: true, request: mine, created: true };
+}
+export async function listRequests(env) {
+  const uname = "(SELECT name FROM usernames WHERE user_id = u.id AND released_at IS NULL)";
+  try {
+    const rows = (await env.DB.prepare("SELECT r.*, u.name, " + uname + " AS username FROM ai_limit_requests r JOIN users u ON u.id = r.user_id WHERE r.status = 'open' OR r.handled_at > ? ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 50").bind(Date.now() - 7 * 864e5).all()).results || [];
+    return rows.map((r) => ({ ...reqRow(r), user_id: r.user_id, name: r.name, username: r.username || null }));
+  } catch { return []; }
+}
+// قرار المشرف: approve مع daily أو open، أو refuse. القبول يضبط الحد بالطريقة نفسها التي يضبطه بها يدوياً
+export async function decideRequest(env, b, { me, now, base }) {
+  const id = Number(b.request_id);
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, error: "bad_request_id" };
+  const r = await env.DB.prepare("SELECT * FROM ai_limit_requests WHERE id = ?").bind(id).first();
+  if (!r) return { ok: false, error: "bad_request_id" };
+  if (r.status !== "open") return { ok: false, error: "already_decided", request: reqRow(r) };
+  let set = null;
+  if (b.decision === "approve") {
+    set = await setLimit(env, { user_id: r.user_id, daily: b.daily, open: b.open === true }, { by: me.id, now, base });
+    if (!set.ok) return set;
+    await env.DB.prepare("UPDATE ai_limit_requests SET status = 'approved', granted = ?, granted_open = ?, handled_at = ?, handled_by = ? WHERE id = ? AND status = 'open'").bind(set.open ? null : set.daily, set.open ? 1 : 0, now, me.id, id).run();
+  } else if (b.decision === "refuse") {
+    await env.DB.prepare("UPDATE ai_limit_requests SET status = 'refused', handled_at = ?, handled_by = ? WHERE id = ? AND status = 'open'").bind(now, me.id, id).run();
+  } else return { ok: false, error: "bad_decision" };
+  const after = reqRow(await env.DB.prepare("SELECT * FROM ai_limit_requests WHERE id = ?").bind(id).first());
+  return { ok: true, request: after, limit: set, user_id: r.user_id };
 }
 
 /* ---------- تدقيق المصادر: أرقام [مN] في الجواب يجب أن تكون مما وجده البحث فعلاً ----------
@@ -1000,16 +1052,49 @@ export async function handleAssistant(req, env, opts = {}) {
   // حدود الطلاب (المشرف فقط): GET القائمة أو بحث ?q=، وPOST {user_id, daily} أو {user_id, open:true} أو {user_id, reset:true}
   if (p === "/api/assistant/limits") {
     if (user.role !== "admin") return fail("forbidden", 403);
-    if (req.method === "GET") return json(await listLimits(env, { q: url.searchParams.get("q"), day, base: baseLimit }));
+    if (req.method === "GET") {
+      const ids = String(url.searchParams.get("ids") || "").split(",").map(Number).filter((x) => Number.isInteger(x) && x > 0).slice(0, 100);
+      return json({ ...(await listLimits(env, { q: url.searchParams.get("q"), day, base: baseLimit, ids })), requests: await listRequests(env) });
+    }
     if (req.method !== "POST") return fail("not_found", 404);
     const origin = req.headers.get("origin");
     if (origin && origin !== url.origin) return fail("forbidden", 403);
     let lb = null;
     try { lb = await req.json(); } catch { /* فارغ */ }
-    return json(await setLimit(env, lb || {}, { by: user.id, now, base: baseLimit }));
+    lb = lb && typeof lb === "object" ? lb : {};
+    const target = lb.request_id != null
+      ? await env.DB.prepare("SELECT u.id, u.name FROM ai_limit_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?").bind(Number(lb.request_id) || 0).first().catch(() => null)
+      : await env.DB.prepare("SELECT id, name FROM users WHERE id = ?").bind(Number(lb.user_id) || 0).first().catch(() => null);
+    const out = lb.request_id != null ? await decideRequest(env, lb, { me: user, now, base: baseLimit }) : await setLimit(env, lb, { by: user.id, now, base: baseLimit });
+    if (out.ok) {
+      await audit(env, user, target, lb.request_id != null ? "ai_limit_request" : "ai_limit", lb.request_id != null ? { request: Number(lb.request_id), decision: lb.decision, daily: out.limit ? out.limit.daily : null, open: !!(out.limit && out.limit.open) } : { daily: out.daily, open: out.open, reset: !out.custom }, "ok", now);
+      if (lb.request_id != null && out.user_id) {
+        const msg = lb.decision === "approve" ? { title: "قُبل طلبك لزيادة أسئلة المساعد", body: out.limit && out.limit.open ? "صارت أسئلتك بلا حد شخصي." : "صار حدك " + (out.limit && out.limit.daily) + " سؤالاً يومياً.", url: "assistant.html", tag: "ai-limit" } : { title: "طلب زيادة أسئلة المساعد", body: "لم يُقبل طلبك هذه المرة، ويبقى حدك كما هو.", url: "assistant.html", tag: "ai-limit" };
+        const task = notifyUser(env, out.user_id, msg).catch(() => null);
+        if (opts.waitUntil) opts.waitUntil(task);
+      }
+    }
+    return json(out);
+  }
+  // طلب الطالب زيادة الحد: GET حالة آخر طلب، وPOST يرسل طلباً (فقط بعد أن تنفد أسئلته اليوم)
+  if (p === "/api/assistant/limit-request") {
+    if (req.method === "GET") return json({ ok: true, request: await myRequest(env, user.id) });
+    if (req.method !== "POST") return fail("not_found", 404);
+    const origin = req.headers.get("origin");
+    if (origin && origin !== url.origin) return fail("forbidden", 403);
+    let rb = null;
+    try { rb = await req.json(); } catch { /* فارغ */ }
+    const q = await quotaNow();
+    const out = await createRequest(env, user, { day, used: q.used, limit, open, note: rb && rb.note, now });
+    if (out.created) {
+      const admins = (await env.DB.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1 LIMIT 5").all()).results || [];
+      const task = Promise.all(admins.map((a) => notifyUser(env, a.id, { title: "طلب زيادة أسئلة المساعد", body: "طالب نفدت أسئلته اليوم ويطلب حداً أعلى.", url: "admin.html", tag: "ai-limit-request" }).catch(() => null))).catch(() => null);
+      if (opts.waitUntil) opts.waitUntil(task);
+    }
+    return json(out, out.ok ? 200 : 400);
   }
 
-  if (p === "/api/assistant/me" && req.method === "GET") return json({ ok: true, quota: await quotaNow(), smart: providerChain(env).some((x) => x.name !== "workers"), knows: await hasIndexed(env) });
+  if (p === "/api/assistant/me" && req.method === "GET") return json({ ok: true, quota: await quotaNow(), request: await recentRequest(env, user.id, now), smart: providerChain(env).some((x) => x.name !== "workers"), knows: await hasIndexed(env) });
   if (p !== "/api/assistant/ask" || req.method !== "POST") return fail("not_found", 404);
 
   const origin = req.headers.get("origin");
@@ -1044,7 +1129,10 @@ export async function handleAssistant(req, env, opts = {}) {
     await env.DB.prepare("INSERT OR IGNORE INTO ai_quota(user_id, day_key, used) VALUES(?,?,0)").bind(user.id, day).run();
     const got = open ? await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=?").bind(user.id, day).run()
       : await env.DB.prepare("UPDATE ai_quota SET used = used + 1 WHERE user_id=? AND day_key=? AND used < ?").bind(user.id, day, limit).run();
-    if (got && got.meta && got.meta.changes === 0) return fail("quota", 429, "انتهت حصتك اليومية من الأسئلة. عد غداً.");
+    if (got && got.meta && got.meta.changes === 0) {
+      const rq = await myRequest(env, user.id);
+      return json({ ok: false, error: "quota", message: "انتهت حصتك اليومية من الأسئلة. عد غداً، أو اطلب من المشرف زيادة حدك.", quota: await quotaNow(), request: rq && rq.day === day ? rq : null, can_request: !(rq && rq.day === day) }, 429);
+    }
   }
   const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
 

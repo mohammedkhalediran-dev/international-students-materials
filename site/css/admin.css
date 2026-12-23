@@ -335,3 +335,19 @@ textarea.field { resize: vertical; min-height: 84px; }
 /* ممثل الكورس: نسخة محصورة بكورسه (الخادم يفرض العزل؛ هذا إخفاء للواجهة فقط) */
 .rep-mode .adm-only, .rep-mode [data-action="edit"], .rep-mode [data-action="status"] { display: none !important; }
 .pwtag{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;background:#eef3ff;color:#2a4cc0;margin-inline-end:4px}
+
+/* حد أسئلة المساعد في صفوف الحسابات، وطلبات الزيادة */
+.rowactions .iconbtn.qlim { width: auto; min-width: 40px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; border: 1px solid var(--line); color: var(--muted); }
+.rowactions .iconbtn.qlim.is-custom { color: var(--blue); border-color: #9bbefa55; background: #9bbefa10; }
+.limitreqs { margin: 0 20px 14px; padding: 14px 16px; border: 1px solid #e9c78440; border-radius: 12px; background: #e9c78408; }
+.limitreqs h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15px; }
+.limitreqs h3 svg { width: 18px; height: 18px; color: var(--amber); }
+.limitreqs .reqlist { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.limitreqs .reqlist li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.limitreqs .reqlist p { margin: 4px 0 0; font-size: 13px; }
+.limitreqs .reqacts { display: flex; flex-wrap: wrap; gap: 8px; }
+.limitpick { display: grid; gap: 8px; border: 0; padding: 0; margin: 8px 0 0; }
+.limitpick legend { margin-bottom: 6px; color: var(--muted); font-size: 13px; }
+.dialogbody .limitpick label { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; font-size: 14px; cursor: pointer; }
+.dialogbody .limitpick label input[type="radio"] { width: 18px; height: 18px; accent-color: var(--accent, #69ddc5); }
+.limitpick .field { width: 7em; }
