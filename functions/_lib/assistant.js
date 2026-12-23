@@ -13,7 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
-import { glossaryBlock } from "./glossary-ar.js";
+import { glossaryBlock, enTermsFromArabic } from "./glossary-ar.js";
 import { runEval, runCompare, runProbe, runCheckCase, CHECK, runMedTarget, MED_TARGETS, MED_SET, medRunList, MED_SLOW_MS, runRetrievalCheck } from "./assistant-eval.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -634,6 +634,9 @@ export async function findSources(env, question, history, sem, isAdmin) {
   const prev = (history || []).filter((m) => m.role === "user").slice(-1).map((m) => m.content).join(" ");
   let words = keywords(question);
   if (words.length < 2 && prev) words = [...words, ...keywords(prev)];
+  // سؤال عربي يذكر مصطلحاً بالعربية («خلايا سيرتولي»): مصطلحه الإنجليزي من القائمة المعتمدة أولاً، فالمحاضرات مكتوبة بالإنجليزية
+  const fromAr = [...new Set(enTermsFromArabic(question).flatMap((t) => keywords(t)))].filter((w) => !words.includes(w));
+  if (fromAr.length) words = [...fromAr, ...words];
   if (latinCount(words) < 2) words = [...(await englishTerms(env, question + (prev ? " (" + prev + ")" : ""))), ...words];
   // بحث هجين (كلمات + معنى) يصحّح نفسه؛ weak يعني أن المحاضرات لا تجيب السؤال على الأرجح
   const r = await retrieve(env, { query: question, words, courses: sem && !isAdmin ? courseIdsOf(sem) : null, expand: englishTerms });
@@ -934,7 +937,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
     // only=: نماذج بعينها (للمشرف حين يعيد فحص نموذج تعطل)، ويُقبل حتى إن لم يكن في تشغيل اليوم
     const only = String(url.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter(Boolean);
-    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" || lv === "dir" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
     if (set === "retrieval") return json(await runRetrievalCheck(env, { only: only.length ? only : null }));
     // خطأ غير متوقع أثناء فحص نموذج: رسالته نصاً (JSON) بدل صفحة خطأ، حتى يُعرف السبب الحقيقي
     if (set === "med") {
