@@ -10,9 +10,9 @@
     "reason": "المساعد الأذكى: ذاكرة المحاضرات (kb.js)، وهيكل المراسلة (msg.js وmsgx.js)؛ وملفات الطالب الخاصة (mine.js)"
   },
   "site/data/courses.js": {
-    "step": "kidney3",
-    "sha256": "29386e976284d17bf0f1a138ea51f8fe1a503617f97f0f6ac5a695957b266619",
-    "reason": "Study mode entry for Physiology of Kidney lecture 3 (Renal Tubular Reabsorption and Secretion): study: true, no static files, deepFile names the professor's 22-page notes upload whose pages the stored explanation follows. Content in site/data/study/physiology-kidney-3.js. Lecture 1 entry from step 68 unchanged. 2026-12-23, at Mohammed's request («ابدا بفسلجه الكليه»)."
+    "step": "kidney2",
+    "sha256": "075d757a51bd6666d9ddafc7189fd86014cbb113eac87fbd02239416c90c7991",
+    "reason": "Study mode entries for Physiology of Kidney lectures 2 (Glomerular Filtration and Regulation of GFR) and 3 (Renal Tubular Reabsorption and Secretion): study: true, no static files, deepFile names the professor's notes upload whose pages each stored explanation follows. Content in site/data/study/physiology-kidney-2.js and -3.js. Lecture 1 entry from step 68 unchanged. 2026-12-23, at Mohammed's request («ابدا بفسلجه الكليه»)."
   },
   "site/assets/hero-respiratory.webp": {
     "step": "fast103",
