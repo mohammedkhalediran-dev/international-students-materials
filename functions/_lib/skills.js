@@ -265,7 +265,7 @@ export function skillBlock(skill, { course = "", lecture = "" } = {}) {
    تُقارن كل جملة مقتبسة بنص الصفحة مع تجاهل فروق المسافات وفواصل الأسطر؛ غير المطابقة لا تُعرض كاقتباس. */
 export function normQuote(s) {
   return String(s || "").toLowerCase()
-    .replace(/\u00ad/g, "").replace(/(\p{L})-\s*\n\s*(\p{L})/gu, "$1$2")
+    .replace(/[\u00ad\uE000-\uF8FF\u200B-\u200F\uFEFF\uFFFD]/g, "") // رموز تعداد PowerPoint وما لا يُرى.replace(/(\p{L})-\s*\n\s*(\p{L})/gu, "$1$2")
     .replace(/ﬁ/g, "fi").replace(/ﬂ/g, "fl").replace(/ﬀ/g, "ff")
     .replace(/[‘’‚′`´]/g, "'").replace(/[“”„«»]/g, '"')
     .replace(/[‐-―−]/g, "-")
@@ -294,7 +294,7 @@ export function makeQuoteChecker({ pages = [], excerpts = "", explain = "ar", st
       if (!body || /⚠️/.test(body)) return line;
       const c = CITE_RE.exec(body), cite = c ? c[0].trim() : "";
       if (c) body = body.slice(0, c.index).trim();
-      body = body.replace(/^["“«]+|["”»]+$/g, "").trim();
+      body = body.replace(/^(?:[-–•▪◦‣]\s+)+/, "").replace(/^["“«]+|["”»]+$/g, "").replace(/\s+[-–]$/, "").trim(); // علامة التعداد ليست من الجملة
       const f = body ? find(body) : null;
       if (!f) return q[1] + mark + body;
       lastPage = f.p;
