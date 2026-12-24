@@ -173,7 +173,7 @@ export function teachRule(explain) {
     "- Use the lecture's own numbers and examples and explain them: where a number comes from and what it means.",
     "- Leave out a part only when it truly doesn't apply to that point. Never pad with general statements.",
     "- Label the lines " + (ar ? "«الآلية:»، «سريرياً:»، «لا تخلط:»، «في الامتحان:»، «حيلة الحفظ:»" : "«Mechanism:», «Clinical:», «Don't confuse:», «Exam:», «Memory trick:»") + ".",
-    "- End with " + (ar ? "«**أسئلة امتحان محتملة**»" : "«**Likely exam questions**»") + ": three short questions, each with its answer."
+    "- End with " + (ar ? "«**أسئلة امتحان محتملة**»" : "«**Likely exam questions**»") + ": three multiple-choice questions, each with four options on separate lines starting A) B) C) D); put the correct letters with a one-line reason together after the last question."
   ].join("\n");
 }
 // تحية أو طلب لغة أو شكر: لا يحتاج بحثاً في المحاضرات (توفير ثوانٍ فقط؛ النموذج نفسه يقرّر كيف يرد)

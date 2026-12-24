@@ -1,7 +1,7 @@
 // functions/_lib/deep-explain.js — «محرك الشرح العميق» (2026-12-24، بطلب محمد). فُتح للطلاب بطلبه في اليوم نفسه.
 // الإيقاف: ASSISTANT_DEEPEXPLAIN=0 في إعدادات Cloudflare Pages ثم إعادة النشر.
 export const deepExplainOn = (env, user) => !!user && String(env.ASSISTANT_DEEPEXPLAIN == null ? "1" : env.ASSISTANT_DEEPEXPLAIN).trim() !== "0";
-export const DEEP_VERSION = "2"; // يدخل في مفتاح الشرح المخزّن: غيّره حين تتغير التعليمات
+export const DEEP_VERSION = "3"; // يدخل في مفتاح الشرح المخزّن: غيّره حين تتغير التعليمات
 
 /* حذف نطق الكلمات بالحروف العربية من كل ما يُرسل إلى النموذج، وتوحيد علامة ما ليس في المحاضرة: (إضافة) */
 export function noSay(text) {
@@ -32,7 +32,7 @@ const RULES_AR = [
   "مثال سريري: حالة قصيرة وتفسيرها من أفكار الصفحة.",
   "حيلة الحفظ: واحدة قوية تربط الأفكار.",
   "## أسئلة",
-  "ثلاثة أسئلة بالإنجليزية: الأول فهم السبب، والثاني تطبيق، والثالث حالة سريرية. بلا أجوبة.",
+  "ثلاثة أسئلة اختيار من متعدد (MCQ) بالإنجليزية: الأول فهم السبب، والثاني تطبيق، والثالث حالة سريرية. رقّمها 1 و2 و3، وتحت كل سؤال أربعة خيارات، كل خيار في سطر وحده يبدأ بـ A) وB) وC) وD). جواب واحد صحيح، والخيارات الخاطئة معقولة، ووزّع موقع الصحيح. لا تكتب الأجوبة، واختم القسم بسطر: أرسل أجوبتك بالحروف، مثل 1-B 2-A 3-D.",
   "## كلمات صعبة",
   "من 0 إلى 4 كلمات من نص الصفحة نفسها، لاتينية أو يونانية أو ملتبسة مع غيرها، لا الشائعة مثل cell وblood وtissue. لكل كلمة سطر: الكلمة، ثم معنى كل جزء منها، ثم المعنى الكامل. إن لم توجد فاحذف القسم.",
   "قواعد:",
@@ -54,7 +54,7 @@ const RULES_EN = [
   "## The whole picture — one or two lines, then a simple flow of 3 to 7 short steps with ↓ between them.",
   "## Ideas — cover every sentence on the page; merge related sentences and build each idea on the one before. For each: ### the term; > the file's sentence word for word (p. N); **What?** then **Why?** **How?** **If it fails?** only where there is a real answer (a bare definition needs no why; never restate it as a purpose)",
   "## Links — anatomy, histology, physiology, pathology, drugs (only real links); a clinical example; a memory trick.",
-  "## Questions — three in English: understanding, application, clinical case. No answers.",
+  "## Questions — three multiple-choice questions in English: understanding, application, clinical case. Number them 1-3; under each, four options, each on its own line starting A) B) C) D), one correct, plausible distractors, vary its position. No answers; end with: Reply with letters, e.g. 1-B 2-A 3-D.",
   "## Hard words — 0 to 4 Latin, Greek or confusable words from the page (no common words), with the meaning of their parts. Omit if none.",
   "Rules: ↓ only between causally linked steps; the clinical example must be realistic and marked (addition); never invent a reason, number or name. Anything not in the lecture ends with (addition). Full name before an abbreviation. No LaTeX, no greeting. Explain only the asked page; neighbouring pages are context."
 ].join("\n");
