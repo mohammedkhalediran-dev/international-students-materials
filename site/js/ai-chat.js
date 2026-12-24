@@ -1516,6 +1516,17 @@
             opts_.appendChild(b);
           });
           c.appendChild(opts_);
+          // تلميحان متدرجان، مخفيان حتى يطلبهما الطالب قبل أن يجيب
+          if (it.hints && it.hints.length) {
+            var shown = 0, hb = el("button", "ai-hint", T("تلميح")); hb.type = "button";
+            hb.addEventListener("click", function () {
+              if (c.dataset.done || shown >= it.hints.length) return;
+              var hp = el("p", "ai-why ai-hint-t"); hp.dir = "auto"; plain(hp, it.hints[shown++]); c.insertBefore(hp, hb);
+              if (shown >= it.hints.length) hb.hidden = true;
+            });
+            opts_.addEventListener("click", function () { hb.hidden = true; });
+            c.appendChild(hb);
+          }
           plain(why, (it.why ? it.why : ""));
           c.appendChild(why);
         }

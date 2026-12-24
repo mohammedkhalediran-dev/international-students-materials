@@ -61,4 +61,15 @@ ok(shown.startsWith("⚠️ صياغة ليست بنص الملف: Kidneys clean
 await call({ question: "اشرح لي الصفحة 1", pages: page }, { ...env, ASSISTANT_SKILLS: "0" });
 ok(!/أنت مدرّس طب/.test(sys()) && /Teach like an expert medical tutor/.test(sys()), "ASSISTANT_SKILLS=0 يعيد التعليمات السابقة");
 
+// ---- الأوضاع 2 إلى 5
+ok(pickSkill("بسّط لي أكثر") === 2 && pickSkill("اشرح أبسط") === 2 && pickSkill("اختبرني من المحاضرة") === 3 && pickSkill("متى موعد الاختبار؟") === 0, "بسّط واختبرني، لا موعد الاختبار");
+ok(pickSkill("A diabetic patient? A) x B) y C) z D) w") === 4 && pickSkill("أعطني تلميح") === 4 && pickSkill("صحح إجاباتي: 1-B 2-C") === 5 && pickSkill("هل هذا صحيح؟") === 0, "حل السؤال والتصحيح");
+ok(pickSkill("1-B 2-C 3-A", [{ role: "assistant", content: "1. q\nA) a\nB) b" }]) === 5 && pickSkill("B", [{ role: "assistant", content: "Q\nA) a\nB) b" }]) === 5 && pickSkill("B", []) === 0, "حروف الأجوبة بعد الأسئلة");
+ok(Object.values(MODE_TEXT).every((x) => x.startsWith("الوضع: ")), "كل وضع معنون");
+reply = JSON.stringify({ items: [{ q: "Q?", options: ["a", "b", "c", "d"], correct: 1, page: 1, why: "w", hints: ["h1", "h2", "h3"] }] });
+const quiz = await (await call({ question: "", mode: "quiz", pages: page })).json();
+ok(/two graded hints/.test(sys()) && quiz.items[0].hints.join() === "h1,h2", "الاختبار: تلميحان متدرجان");
+await call({ question: "", mode: "quiz", pages: page }, { ...env, ASSISTANT_SKILLS: "0" });
+ok(!/graded hints/.test(sys()), "الإيقاف يشمل الاختبار");
+
 console.log("ASSISTANT SKILLS OK: " + n + " checks");

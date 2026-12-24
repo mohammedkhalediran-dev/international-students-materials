@@ -38,7 +38,7 @@ for (const f of ["0013_ai_chat", "0027_ai_conversations", "0039_ai_cooldown", "0
 const enc = new TextEncoder();
 let sent = [], reply = "x";
 const fetchMock = async (url, init) => { const body = JSON.parse(init.body); sent.push(body); return new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: reply } }] }) + "\n\n")); c.enqueue(enc.encode("data: [DONE]\n\n")); c.close(); } }), { status: 200, headers: { "content-type": "text/event-stream" } }); };
-const env = { DB, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "30" };
+const env = { DB, ASSISTANT_SKILLS: "0", GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "30" };
 let t = Date.UTC(2026, 11, 24, 6);
 const ask = async (body) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, ...body }) });

@@ -6,7 +6,7 @@
 // النماذج (كلها مجانية): مفتاح Gemini أو Groq أو OpenRouter إن ضبطه المشرف سرّاً في Cloudflare، ثم Workers AI (ربط AI) احتياطاً.
 // قبل الجواب يبحث في فهرس نصوص كل المحاضرات المرفوعة ودليل الموقع (kb.js) ويذكر المحاضرة والصفحة.
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
-import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker } from "./skills.js";
+import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker, quizRules } from "./skills.js";
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
@@ -320,6 +320,7 @@ export function systemPrompt(mode, o) {
     base.push("Task: multiple-choice questions from the lecture text only, at medical exam level. Return JSON only, nothing else, in this shape:",
       '{"items":[{"q":"question","options":["A","B","C","D"],"correct":0,"page":3,"why":"short reason"}]}',
       "Exactly four options, correct is 0 to 3, page is the page holding the answer (or null); vary the position of the right answer. Write the questions in the file's language (usually English) and the reason «why» in " + (lang === "ar" ? "Arabic." : "English."));
+    if (o.quizSkill) base.push(quizRules(lang === "ar" ? "ar" : "en"));
   } else if (mode === "cards") {
     base.push("Task: review flashcards (short question / short answer) from the lecture text only. Return JSON only, nothing else, in this shape:",
       '{"items":[{"q":"short question","a":"short answer","page":3}]}',
@@ -970,8 +971,10 @@ export function parseItems(text, mode) {
       const q = clip(it.q || it.question, 500).trim();
       const options = Array.isArray(it.options) ? it.options.map((o) => clip(o, 200).trim()) : [];
       const correct = Number(it.correct);
-      if (q && options.length === 4 && options.every(Boolean) && Number.isInteger(correct) && correct >= 0 && correct <= 3)
-        out.push({ q, options, correct, page: page(it.page), why: clip(it.why, 400).trim() });
+      if (q && options.length === 4 && options.every(Boolean) && Number.isInteger(correct) && correct >= 0 && correct <= 3) {
+        const hints = (Array.isArray(it.hints) ? it.hints : []).slice(0, 2).map((h) => clip(h, 200).trim()).filter(Boolean);
+        out.push({ q, options, correct, page: page(it.page), why: clip(it.why, 400).trim(), ...(hints.length ? { hints } : {}) });
+      }
     }
   }
   return out;
@@ -1372,7 +1375,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (mode === "ask" && kmode === "source" && !smallTalk && !follow && !pages.length && !context.trim() && !found.length && !needPlatform && !agentOn)
       return { direct: explain === "ar" ? "لم أجد هذا في مصادر ميدكسا المتاحة لك (المحاضرات المرفوعة لموادك).\n\nجرّب كلمات أخرى، أو اختر المحاضرة من «اختر محاضرة»، أو غيّر الوضع إلى «المعرفة الطبية» لجواب من المعرفة العامة." : "This isn't in your available Medixa sources (the lectures uploaded for your courses).\n\nTry other words, pick the lecture with «اختر محاضرة», or switch to «المعرفة الطبية» for an answer from general medical knowledge.", cards: [] };
     const rulesLast = mode === "ask" || mode === "anatomy";
-    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12, skills: useSkills })];
+    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12, skills: useSkills, quizSkill: skills && mode === "quiz" })];
     if (mode === "ask") parts.push((needPlatform ? "Platform data (from the site's database):\n" : "") + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("Course: " + course);
