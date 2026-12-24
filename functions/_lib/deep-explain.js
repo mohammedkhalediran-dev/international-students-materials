@@ -1,6 +1,6 @@
-// functions/_lib/deep-explain.js — «محرك الشرح العميق» (2026-12-24، بطلب محمد). لحساب المشرف وحده حتى يوافق على نشره للطلاب.
+// functions/_lib/deep-explain.js — «محرك الشرح العميق» (2026-12-24، بطلب محمد). فُتح للطلاب بطلبه في اليوم نفسه.
 // الإيقاف: ASSISTANT_DEEPEXPLAIN=0 في إعدادات Cloudflare Pages ثم إعادة النشر.
-export const deepExplainOn = (env, user) => !!user && user.role === "admin" && String(env.ASSISTANT_DEEPEXPLAIN == null ? "1" : env.ASSISTANT_DEEPEXPLAIN).trim() !== "0";
+export const deepExplainOn = (env, user) => !!user && String(env.ASSISTANT_DEEPEXPLAIN == null ? "1" : env.ASSISTANT_DEEPEXPLAIN).trim() !== "0";
 export const DEEP_VERSION = "1"; // يدخل في مفتاح الشرح المخزّن: غيّره حين تتغير التعليمات
 
 /* حذف نطق الكلمات بالحروف العربية من كل ما يُرسل إلى النموذج، وتوحيد علامة ما ليس في المحاضرة: (إضافة) */
@@ -78,8 +78,8 @@ export function contextBlocks({ around = [], section = "", pages = [] }) {
 const PLAIN_RE = /^\s*(?:(?:أعد|اعد)\s+)?(?:[اإ]شرح|explain)(?:\s*لي)?\s*(?:(?:هذه|this)\s*)?(?:(?:ال)?صفح[ةه]|page)(?:\s*(?:رقم\s*)?\d+)?(?:\s*مرة\s*(?:أخرى|ثانية))?\s*[.!؟?]*\s*$/i;
 export const cacheable = (question) => PLAIN_RE.test(String(question || ""));
 export const wantsFresh = (question) => /^\s*(?:أعد|اعد)/.test(String(question || "")) || /مرة\s*(?:أخرى|ثانية)/.test(String(question || ""));
-export async function cacheKey({ explain, kmode, pages, around, section }) {
-  const data = new TextEncoder().encode(JSON.stringify([DEEP_VERSION, explain, kmode, pages.map((x) => x.t), around.map((x) => x.t), section || ""]));
+export async function cacheKey({ explain, kmode, pages, around, section, course, lecture }) {
+  const data = new TextEncoder().encode(JSON.stringify([DEEP_VERSION, explain, kmode, pages.map((x) => x.t), around.map((x) => x.t), section || "", course || "", lecture || ""]));
   const h = await crypto.subtle.digest("SHA-256", data);
   return "explaincache/v1/" + [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

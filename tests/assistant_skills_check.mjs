@@ -30,7 +30,7 @@ out += s.push("inate most toxins\nok"); out += s.flush(); ok(out === "> The kidn
 // ---- الخادم: ما يصل إلى النموذج
 const DB = createMockD1();
 for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec", "0032_ai_study"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
-const env = { DB, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "90" };
+const env = { DB, ASSISTANT_DEEPEXPLAIN: "0", GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "90" };
 const sent = []; let reply = "ok";
 const fetchMock = async (url, init) => { const b = JSON.parse(init.body); sent.push(b); return new Response(JSON.stringify({ choices: [{ message: { content: reply } }] }), { headers: { "content-type": "application/json" } }); };
 const enc = new TextEncoder(); let t = Date.UTC(2026, 11, 24, 8);
@@ -100,9 +100,10 @@ DB._db.prepare("INSERT INTO ai_mistakes(user_id, qkey, item, file, course, misse
 await call({ question: "راجعني" });
 ok(/Which cell is innate\?/.test(sys()) && !/OTHER STUDENT/.test(sys()), "المراجعة من أخطاء الطالب وحده");
 
-// ---- محرك الشرح العميق: للمشرف وحده
-const askAs = async (role, body, e = env, fetch = streamMock) => { const res = await handleAssistant(new Request("https://x/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), e, { currentUser: async () => ({ id: role === "admin" ? 1 : 5, role }), now: () => (t += 1000), fetch }); const txt = await res.text(); let out = ""; for (const x of txt.split("\n\n")) { if (!x.startsWith("data: ")) continue; const ev2 = JSON.parse(x.slice(6)); if (ev2.reset) out = ""; if (ev2.d) out += ev2.d; } return out; };
-const kv = new Map(); const kenv = { ...env, LECTURES: { get: async (k) => kv.get(k) || null, put: async (k, v) => void kv.set(k, v) } };
+// ---- محرك الشرح العميق
+const denv = { ...env, ASSISTANT_DEEPEXPLAIN: undefined };
+const askAs = async (role, body, e = denv, fetch = streamMock) => { const res = await handleAssistant(new Request("https://x/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), e, { currentUser: async () => ({ id: role === "admin" ? 1 : 5, role }), now: () => (t += 1000), fetch }); const txt = await res.text(); let out = ""; for (const x of txt.split("\n\n")) { if (!x.startsWith("data: ")) continue; const ev2 = JSON.parse(x.slice(6)); if (ev2.reset) out = ""; if (ev2.d) out += ev2.d; } return out; };
+const kv = new Map(); const kenv = { ...denv, LECTURES: { get: async (k) => kv.get(k) || null, put: async (k, v) => void kv.set(k, v) } };
 const six = [{ p: 6, t: "Dense irregular connective tissue capsule: tunica albuginea divides testis into about 250 lobules" }];
 const near = { around: [{ p: 5, t: "PREVPAGE text" }, { p: 10, t: "NEXTPAGE text" }], section: "Testes" };
 reply = "## الصورة الكاملة\n" + "شرح طويل. ".repeat(100);
@@ -115,15 +116,17 @@ ok(sent.length === before && again.startsWith("## الصورة"), "الشرح ا
 await askAs("admin", { question: "أعد شرح الصفحة 6", pages: six, stream: true, ...near }, kenv);
 ok(sent.length === before + 1, "«أعد الشرح» يكتبه من جديد");
 await askAs("student", { question: "اشرح لي الصفحة 6", pages: six, stream: true, ...near }, kenv);
-ok(sent.length === before + 2 && !/وماذا لو اختل|PREVPAGE/.test(sys()) && /الوضع: اشرح صفحة/.test(sys()), "الطلاب بلا تغيير ولا شرح مخزّن");
+ok(sent.length === before + 1, "الطالب يأخذ الشرح المخزّن نفسه بلا طلب جديد");
+await askAs("student", { question: "اشرح لي الصفحة 6", pages: six, stream: true, ...near }, { ...env, ASSISTANT_DEEPEXPLAIN: "0" });
+ok(!/وماذا لو اختل|PREVPAGE/.test(sys()) && /الوضع: اشرح صفحة/.test(sys()), "ASSISTANT_DEEPEXPLAIN=0 يعيد الشرح السابق");
 for (const q of ["ما الخصية؟", "اختبرني", "قارن بين أ وب", "الكلمات الصعبة", "ادرس معي", "كمل"]) { await askAs("admin", { question: q, pages: six, stream: true }); ok(!/نطق|هايبو|Pronunciation/.test(sys()), "بلا نطق للمشرف: " + q); }
-for (const m of ["quiz", "cards", "sheet", "session"]) { await askAs("admin", { question: "", mode: m, pages: six, explain: "ar" }, env, fetchMock); ok(!/النطق:|هايبو|Pronunciation \(/.test(sys()), "بلا نطق في " + m); }
+for (const m of ["quiz", "cards", "sheet", "session"]) { await askAs("admin", { question: "", mode: m, pages: six, explain: "ar" }, denv, fetchMock); ok(!/النطق:|هايبو|Pronunciation \(/.test(sys()), "بلا نطق في " + m); }
 
 // ---- حارس الأرقام
 const fn = flagNumbers("1. تقسم إلى 250 فصيصاً (ص 6)\nتستغرق 74 يوماً\nتستغرق 74 يوماً (إضافة)\n> 99 days\nمن 3 طبقات", "about 250 lobules");
 ok(fn.split("\n")[1].includes("رقم ليس في المحاضرة") && fn.split("\n").filter((x) => x.includes("رقم ليس")).length === 1, "رقم ليس في المحاضرة يُعلَّم وحده: " + fn);
 reply = "تستغرق العملية 74 يوماً.";
 ok((await askAs("admin", { question: "كم يوماً؟", pages: six, stream: true })).includes("رقم ليس في المحاضرة"), "المشرف: يُعلَّم في البث");
-ok(!(await askAs("student", { question: "كم يوماً؟", pages: six, stream: true })).includes("رقم ليس"), "الطلاب بلا تغيير");
+ok((await askAs("student", { question: "كم يوماً؟", pages: six, stream: true })).includes("رقم ليس"), "وللطالب أيضاً");
 
 console.log("ASSISTANT SKILLS OK: " + n + " checks");

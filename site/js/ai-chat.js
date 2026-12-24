@@ -312,7 +312,7 @@
     ST_SYN.forEach(function (s) { if (s[0].test(t) && out.indexOf(s[1]) < 0) out.push(s[1]); });
     return out;
   }
-  /* محرك الشرح العميق (للمشرف): الصفحة التي قبل المطلوبة والتي بعدها، وعنوان القسم (أقرب شريحة عنوان قبلها) */
+  /* محرك الشرح العميق: الصفحة التي قبل المطلوبة والتي بعدها، وعنوان القسم (أقرب شريحة عنوان قبلها) */
   function pageAround(all, got) {
     if (!all || !got || !got.length || got.length > 4) return {};
     var lo = Math.min.apply(null, got.map(function (x) { return x.p; })), hi = Math.max.apply(null, got.map(function (x) { return x.p; }));
@@ -914,7 +914,7 @@
         if (opts.page) menuItem("book", "اشرح الصفحة التي أمامي", "", askPage);
         menuItem("quiz", "اختبرني من المحاضرة", "", function () { ask(T("اصنع 5 أسئلة اختيار من متعدد من هذه المحاضرة."), "quiz"); });
         menuItem("cards", "بطاقات مراجعة", "", function () { ask(T("اصنع 8 بطاقات مراجعة من هذه المحاضرة."), "cards"); });
-        menuItem("sheet", "ورقة مذاكرة", "المصطلح والنطق والشرح وحيلة الحفظ", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); });
+        menuItem("sheet", "ورقة مذاكرة", "المصطلح والشرح وحيلة الحفظ", function () { ask(T("اكتب لي ورقة مذاكرة لهذه المحاضرة."), "sheet"); });
         if (current && modesOn()) menuItem("plan", "جلسة مذاكرة", "يشرح المحاضرة جزءاً جزءاً، ويختبرك، ويعيد عليك ما أخطأت فيه", startSession);
         menu.appendChild(el("div", "ai-menu-sep"));
       }
@@ -1892,7 +1892,7 @@
         return byStored.then(function (sp) {
           if (sp && sp.length) got = sp;
           else if (loose && lastPick && lastPick.url === file.url) got = lastPick.pages;
-          if (mode === "ask") { lastPick = { url: file.url, pages: got }; if (isAdmin()) near = pageAround(pg, got); }
+          if (mode === "ask") { lastPick = { url: file.url, pages: got }; near = pageAround(pg, got); }
           return got;
         });
       }, function () { return null; }) : Promise.resolve(null);

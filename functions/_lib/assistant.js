@@ -1325,7 +1325,7 @@ export async function handleAssistant(req, env, opts = {}) {
     let prevSkill = 0; try { prevSkill = Number(last && last.meta && JSON.parse(last.meta).skill) || 0; } catch { /* meta تالف */ }
     skill = stickySkill(question, prevSkill) || skill;
   }
-  // محرك الشرح العميق: لحساب المشرف وحده (deep-explain.js). opts.deepEx للقياس «قبل وبعد» من فحص المشرف
+  // محرك الشرح العميق (deep-explain.js). opts.deepEx للقياس «قبل وبعد» من فحص المشرف
   const deepUser = skills && (opts.deepEx != null ? !!opts.deepEx : deepExplainOn(env, user)); // ASSISTANT_SKILLS=0 يعيد كل شيء كما كان
   const deepEx = deepUser && useSkills && skill === 1 && !image && pages.length > 0;
   const around = deepEx ? cleanAround(b.around, pages) : [], section = deepEx ? clip(b.section, 160) : "";
@@ -1416,7 +1416,7 @@ export async function handleAssistant(req, env, opts = {}) {
       // تعليمات الشرح العميق تحل محل الجزء أ والوضع 1
       const system = [deepRules(explain), course ? "Course: " + course : "", lecture ? "Lecture: " + lecture : "", ...contextBlocks({ around, section, pages }), kmode !== "both" ? kmodeRule(kmode, explain, { sources: true, image: false }) : ""].filter(Boolean).join("\n\n");
       let cached = null, key = null;
-      if (cacheOn) { key = await cacheKey({ explain, kmode, pages, around, section }); if (!wantsFresh(question)) cached = await readCache(env, key); }
+      if (cacheOn) { key = await cacheKey({ explain, kmode, pages, around, section, course, lecture }); if (!wantsFresh(question)) cached = await readCache(env, key); }
       return { messages: [{ role: "system", content: system }, ...(cacheOn ? [] : history), { role: "user", content: question }], cards: reg.cards(), sources, cached, key };
     }
     if (useSkills) parts.push([
@@ -1469,7 +1469,7 @@ export async function handleAssistant(req, env, opts = {}) {
           r = await streamChain(deepEx ? deepEnv(env) : teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
           if (checker) { const rest = checker.flush(); if (rest) send({ d: rest }); r.text = checker.text(r.text); }
         } else if (checker && !r.direct && r.text) { const fixed = checker.text(r.text); if (fixed !== r.text) { r.text = fixed; send({ reset: 1 }); send({ d: fixed }); } }
-        // حارس الأرقام (للمشرف): جواب عن صفحات ملف فيه رقم ليس فيها يُعلَّم سطره
+        // حارس الأرقام: جواب عن صفحات ملف فيه رقم ليس فيها يُعلَّم سطره
         if (deepUser && mode === "ask" && pages.length && !r.direct && r.text) {
           const marked = flagNumbers(r.text, [question, ...pages.map((x) => x.t), ...((prep.sources && prep.sources.pages) || []).map((x) => x.t)].join("\n"), explain);
           if (marked !== r.text) { r.text = marked; send({ reset: 1 }); send({ d: marked }); }
