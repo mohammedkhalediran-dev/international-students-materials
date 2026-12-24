@@ -467,9 +467,17 @@ async function planAnswer(env, user, q, ar, { sem, manifest, now }) {
     if (!open.length) { day.tasks.push({ kind: "free" }); streak++; continue; }
     // الأيام المتاحة فقط: يوم امتحان أي مادة أو اليوم الذي قبله محجوز للمراجعة، فلا يُحسب
     const busy = (d) => courses.some((c) => c.exam === d || addDays(d, 1) === c.exam);
-    const p = open[0], room = Math.max(1, days.filter((x) => x.d >= day.d && x.d < addDays(p.c.exam, -1) && !busy(x.d)).length);
-    const per = Math.min(3, Math.max(1, Math.ceil(p.left.length / room)));
-    for (let i = 0; i < per && p.left.length; i++) { const it = p.left.shift(); day.tasks.push({ kind: it.read ? "recap" : "study", c: p.c, it }); }
+    // الوقت المتاح حتى امتحان المادة الأقرب، بلا أيام الامتحانات ومراجعاتها ولا يوم المراجعة بعد كل أربعة أيام.
+    // ويُقسَّم عليه كل ما بقي من المواد التي امتحانها في ذلك اليوم أو قبله، لا محاضرات مادة واحدة فقط،
+    // وإلا أخذت كل مادة محاضرة في اليوم ونفد الوقت قبل المواد الأخيرة (فحص 24 ديسمبر: 21 محاضرة بلا مواعيد امتحانات)
+    const p = open[0], free = days.filter((x) => x.d >= day.d && x.d < addDays(p.c.exam, -1) && !busy(x.d)).length;
+    const room = Math.max(1, free - Math.floor(free / 5));
+    const due = open.filter((o) => o.c.exam <= p.c.exam).reduce((n, o) => n + o.left.length, 0);
+    const per = Math.min(3, Math.max(1, Math.ceil(due / room)));
+    for (let i = 0; i < per; i++) {
+      const q = open.find((o) => o.left.length && o.c.exam <= p.c.exam); if (!q) break;
+      const it = q.left.shift(); day.tasks.push({ kind: it.read ? "recap" : "study", c: q.c, it });
+    }
     streak++;
   }
   const missed = pending.filter((p) => p.left.length);
