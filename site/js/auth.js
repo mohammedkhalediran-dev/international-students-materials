@@ -73,11 +73,13 @@
   function own(u) {
     var cur = lsGet(OWNER), id = String(u.id);
     if (cur === id) return;
-    if (cur) { stash(cur); SYNC.concat([TKEY, "ms.pub"]).forEach(lsDel); swapped = true; }
+    if (cur) { stash(cur); SYNC.concat([TKEY, "ms.pub"]).forEach(lsDel); swapped = true; dropCopies(); }
     lsSet(OWNER, id);
     if (unstash(id)) swapped = true;
   }
-  function disown() { var cur = lsGet(OWNER); if (!cur) return; stash(cur); lsDel(OWNER); swapped = true; }
+  function disown() { var cur = lsGet(OWNER); if (!cur) return; stash(cur); lsDel(OWNER); swapped = true; dropCopies(); }
+  /* نسخ ملفاته الخاصة المحفوظة للعمل بلا إنترنت (js/offline-auto.js): تُمسح ولا تُنقل؛ تُنزَّل من حسابه عند دخوله */
+  function dropCopies() { if (window.caches) moving = moving.then(function () { return caches.delete("medixa-mine-1"); }).catch(function () {}); }
 
   function api(method, path, body) {
     var opts = { method: method, credentials: "same-origin", headers: {} };
@@ -249,7 +251,7 @@
     },
     afterLogin: function (u) { user = u; own(u); return moving; },
     /* بعد حذف الحساب نهائياً: لا يبقى من كتابته ودفاتره شيء على هذا الجهاز */
-    forget: function () { lsKeys(function (k) { return MINE.test(k); }).concat([OWNER, TKEY]).forEach(lsDel); drafts(function (k) { return k.indexOf(VAULT) === 0 ? undefined : null; }); return moving; },
+    forget: function () { lsKeys(function (k) { return MINE.test(k); }).concat([OWNER, TKEY]).forEach(lsDel); drafts(function (k) { return k.indexOf(VAULT) === 0 ? undefined : null; }); dropCopies(); return moving; },
     logout: function () {
       return flush().then(function () { return api("POST", "auth/logout"); }).then(function () {
         SYNC.concat([TKEY, "ms.authed", "ms.guest", "ms.userCache", "ms.pub"]).forEach(lsDel); // البيانات صارت في الحساب؛ لا نتركها لمن يستعمل الجهاز بعدك

@@ -51,7 +51,40 @@
     function finish() { set("ms.offlineStat", JSON.stringify({ done: done, total: total })); if (done === total) { set("ms.offlineAt", String(Date.now())); set("ms.offlineSig", String(total)); } }
   }
 
-  function start() { setTimeout(function () { try { run(); } catch (e) {} }, 4000); }
+  /* ملفات الطالب الخاصة (بطلب محمد 2026-12-24): نسخة على جهازه لصاحبها فقط، تطابق قائمة حسابه.
+     auth.js يمسحها عند الخروج أو دخول غيره، فنتأكد أن صاحب الجهاز لم يتغير قبل الحفظ وبعده. */
+  var MINE = "medixa-mine-1", busy = false, again = false;
+  function mine() {
+    var owner = get("ms.owner");
+    if (busy) { again = true; return; }
+    if (!owner || get("ms.autoOffline") === "0" || !navigator.serviceWorker.controller || navigator.onLine === false) return;
+    busy = true;
+    function same() { return get("ms.owner") === owner; }
+    fetch("api/mine", { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d || !d.files || !same()) return;
+      var want = d.files.map(function (f) { return new URL("api/mine/file/" + f.id, document.baseURI).href; });
+      return caches.open(MINE).then(function (c) {
+        return c.keys().then(function (ks) {
+          return Promise.all(ks.map(function (k) { return want.indexOf(k.url) < 0 ? c.delete(k) : null; }));
+        }).then(function () {
+          return want.reduce(function (p, u) {
+            return p.then(function () { return c.match(u); }).then(function (hit) {
+              if (hit || !same()) return;
+              return room().then(function (ok) {
+                if (!ok) return;
+                return fetch(u, { credentials: "same-origin" }).then(function (r) {
+                  if (r.status !== 200 || !same()) return;
+                  return c.put(u, r).then(function () { if (!same()) return caches.delete(MINE); });
+                });
+              });
+            }).catch(function () {});   // ملف لم يكتمل: يُعاد في المرة القادمة
+          }, Promise.resolve());
+        });
+      });
+    }).catch(function () {}).then(function () { busy = false; if (again) { again = false; mine(); } });
+  }
+
+  function start() { setTimeout(function () { try { run(); mine(); } catch (e) {} }, 4000); }
   if (document.readyState === "complete") start(); else window.addEventListener("load", start);
-  window.MedixaOfflineAuto = { run: run, files: files };
+  window.MedixaOfflineAuto = { run: run, files: files, mine: mine };
 })();

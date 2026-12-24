@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-bt234";
+var V = "medixa-of235";
 var SHELL = [
   "anatomy/",
   "assets/apple-touch-icon.png",
@@ -54,10 +54,10 @@ var SHELL = [
   "js/anki-scheduler.js",
   "js/app.js?v=dk168",
   "js/assistant-page.js?v=ai183",
-  "js/auth.js?v=ai216",
+  "js/auth.js?v=of235",
   "js/chat.js?v=up161",
   "js/convert.js?v=go195",
-  "js/dafter.js?v=ly188",
+  "js/dafter.js?v=of235",
   "js/delete-account.js?v=ai216",
   "js/dm.js?v=up161",
   "js/exams-home.js?v=lz105",
@@ -73,7 +73,7 @@ var SHELL = [
   "js/msgx.js?v=up161",
   "js/my-course.js?v=tour173",
   "js/nav.js?v=tour173",
-  "js/offline-auto.js?v=off97",
+  "js/offline-auto.js?v=of235",
   "js/pdf-raster-manifest.js",
   "js/pdf-sync-core.js?v=step63",
   "js/pdf-sync.js?v=img66",
@@ -170,6 +170,7 @@ var LATE = [
    حفظ الصفحات V: صفحات HTML وبيانات خفيفة؛ يُمسح عند كل إصدار. حفظ التشريح A: نماذج ثلاثية الأبعاد كبيرة (غيّر اسمه إن تغيّرت ملفات اللعبة).
    الاستراتيجية: من الحفظ فوراً ثم تحديث في الخلفية (الصفحات وJS/CSS)، من الحفظ فقط للثابت الثقيل، والبيانات الحية بمهلة قصيرة ثم الحفظ. */
 var S = "medixa-static-1", A = "medixa-anatomy-1";
+var M = "medixa-mine-1"; // نسخ ملفات الطالب الخاصة: يملؤها js/offline-auto.js ويمسحها auth.js عند الخروج
 var API_TIMEOUT = 3500; // مهلة انتظار الشبكة قبل الرجوع للنسخة المحفوظة (بيانات الجدول والامتحانات)
 var HEAVY = /^\/(assets|fonts|vendor)\/|^\/anatomy\/(game|fonts)\/|\.(woff2?|ttf|pfb|bcmap|webp|png|jpe?g|svg|ico)$/i;
 var VERSIONED = /\.(js|css)$/i;
@@ -210,7 +211,7 @@ self.addEventListener("install", function (e) {
 });
 self.addEventListener("activate", function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
-    return Promise.all(ks.filter(function (k) { return k !== V && k !== S && k !== A; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(ks.filter(function (k) { return k !== V && k !== S && k !== A && k !== M; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return pruneStatic(); }).then(function () { return self.clients.claim(); }));
 });
 /* من الحفظ الدائم: نحذف الإصدارات القديمة من ملف موجود في SHELL (رابط ?v= مختلف عن الحالي) */
@@ -250,6 +251,8 @@ self.addEventListener("fetch", function (e) {
     }));
     return;
   }
+  // ملف الطالب الخاص: من نسخته المحفوظة إن وُجدت. لا يُحفظ هنا (offline-auto.js يعرف صاحب الجهاز والإعداد)
+  if (/^\/api\/mine\/file\//.test(path)) { e.respondWith(caches.open(M).then(function (c) { return c.match(req.url); }).then(function (hit) { return hit || fetch(req); })); return; }
   if (/\/api\//.test(path)) return; // الحساب والمزامنة وغيرها: دائماً من الشبكة
   if (/\.pdf$/i.test(path)) { e.respondWith(pdfFetch(req)); return; }
   // نماذج مختبر التشريح الكبيرة: من الحفظ أولاً دائماً

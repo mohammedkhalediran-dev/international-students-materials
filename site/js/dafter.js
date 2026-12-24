@@ -40,7 +40,7 @@
   /* ---------- ملفاتي الخاصة ودفاتري في الحساب (api/mine): لصاحبها فقط، ولا علاقة لها بمحاضرات الجامعة ---------- */
   var MYKEY = "medixa.mine.v1", MB = 1048576, me = undefined, up = null;   // me: غير معروف بعد / null زائر / الحساب
   var mine = (function () { try { var v = JSON.parse(localStorage.getItem(MYKEY)); if (v && Array.isArray(v.files)) return v; } catch (e) { /* جديد */ } return { files: [] }; })();
-  function saveMine() { try { localStorage.setItem(MYKEY, JSON.stringify(mine)); } catch (e) { /* القائمة تأتي من الحساب */ } }
+  function saveMine() { try { localStorage.setItem(MYKEY, JSON.stringify(mine)); } catch (e) { /* القائمة تأتي من الحساب */ } if (window.MedixaOfflineAuto) MedixaOfflineAuto.mine(); }   // النسخ المحفوظة تتبع القائمة
   function mineUrl(id) { return "api/mine/file/" + id; }
   function mb(n) { return "\u200e" + (n < MB / 10 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / MB).toFixed(1) + " MB"); }
   function loadMine() {
