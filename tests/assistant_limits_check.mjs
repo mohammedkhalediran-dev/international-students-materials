@@ -57,7 +57,8 @@ r = await call(1, "admin", "/api/assistant/limits");
 ok(r.j.limits.length === 1 && r.j.limits[0].open && r.j.limits[0].used === 9, "قائمة الحدود الخاصة تعرضها مع أسئلة اليوم");
 
 // حدود المزوّد المجانية للموقع كله تبقى: «مفتوح» لا يتجاوزها
-DB._db.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES ('2026-12-23','gemini','gemini-flash-lite-latest',450,0,0,0,0,0)").run();
+// حدود المزوّدين تتبع اليوم الحقيقي (Date.now) لا ساعة الفحص، فاليوم هنا هو اليوم الحقيقي أيضاً
+DB._db.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,'gemini','gemini-flash-lite-latest',450,0,0,0,0,0)").run(new Date().toISOString().slice(0, 10));
 const before = providerCalls, capped = await call(2, "student", "/api/assistant/ask", { method: "POST", body: { question: "What is surfactant?", stream: true } });
 ok(providerCalls === before && /"error":"ai_quota"/.test(capped.j), "بعد حد Gemini اليومي للموقع لا طلب إلى Gemini حتى لمن حده مفتوح، ويرى رسالة الحصة المجانية (صفر تكلفة)");
 DB._db.exec("DELETE FROM ai_usage");
