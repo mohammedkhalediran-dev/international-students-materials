@@ -317,8 +317,12 @@
      فيبني المساعد جوابه عليه (الآلية والسريري وما يُخلط به وحيلة الحفظ) بدل أن يعيد صياغة سطور الشريحة. */
   function storedContext(data, pages) {
     var nums = (pages || []).map(function (x) { return x.p; }), seen = {}, out = [];
-    nums.forEach(function (n) {
-      pageTopics(data, n).forEach(function (x) {
+    // الموضوع الذي يغطي أكثر الصفحات المختارة أولاً (الأنبوب القريب يغطي 10-12، وجيرانه صفحة واحدة)، فلا يقطعه الحد
+    var tops = ((data && data.topics) || []).map(function (t) { return { t: t, c: (t.pages || []).filter(function (p) { return nums.indexOf(p) >= 0; }).length }; })
+      .filter(function (x) { return x.c; }).sort(function (a, b) { return b.c - a.c; });
+    tops.forEach(function (tc) {
+      var n = nums.filter(function (p) { return (tc.t.pages || []).indexOf(p) >= 0; })[0];
+      [{ t: tc.t, facts: (tc.t.facts || []).filter(function (f) { return !f.page || nums.indexOf(f.page) >= 0; }) }].forEach(function (x) {
         x.facts.forEach(function (f) {
           var k = x.t.id + "|" + (f.en || "").slice(0, 40);
           if (seen[k]) return; seen[k] = 1;
