@@ -230,6 +230,16 @@ const COURSES = [
         ]
       },
       {
+        // الملفات مرفوعة من صفحة الرفع وتُدمج هنا عبر MS.applyUploads. study: شرح مخزّن عميق لكل صفحة (data/study/physiology-kidney-2.js)
+        number: 2,
+        title: "Glomerular Filtration, the Filtration Barrier, and Regulation of GFR",
+        titleAr: "الترشيح الكبيبي وحاجز الترشيح وتنظيم معدل الترشيح",
+        study: true,
+        // ملاحظات الدكتور «Renal Physiology - Session 2» (19 صفحة)
+        deepFile: "5b8509ec-b2b5-45f1-a0b3-ac173e10abe8",
+        files: []
+      },
+      {
         // الملفات مرفوعة من صفحة الرفع وتُدمج هنا عبر MS.applyUploads. study: شرح مخزّن عميق لكل صفحة (data/study/physiology-kidney-3.js)
         number: 3,
         title: "Renal Tubular Reabsorption and Secretion",
