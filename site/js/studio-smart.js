@@ -45,10 +45,10 @@
   const svg = d => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 
   /* ---------- tools ---------- */
-  /* «تحديد نص» (the I-beam): the ink engine hands it the Pencil and the mouse, and the finger when the finger draws.
+  /* «تحديد نص» (the I-beam): the ink engine hands it the Pencil and the mouse (never the finger, which scrolls).
      Tap = the word under it (on release); press + drag = a range by character; a tap while something is selected only
-     dismisses; a tap on a saved text highlight opens its popover. (When the finger scrolls — Pencil mode — the finger's
-     taps and long presses are read further down, in «gestures».) */
+     dismisses; a tap on a saved text highlight opens its popover. (The finger's taps and long
+     presses are read further down, in «gestures».) */
   let sd = null;
   M.registerTool('select', {
     down(pg, e, p) {
@@ -346,8 +346,8 @@
     const touch = e.pointerType === 'touch'; if (touch && touches.size > 1) return;
     const sec = t.closest('section'), p = sec && sec.__p; if (p && p.kind === 'src') loadModel(p.id);
     const onInk = !!t.closest('canvas.ink'), pm = !!(M.penMode && M.penMode()), tool = S.tool;
-    if (tool === 'select' && onInk && (!touch || !pm)) return;        /* the select tool itself (above) */
-    const nav = tool === 'hand' || !onInk || (touch && pm);
+    if (tool === 'select' && onInk && !touch) return;                 /* the Pencil / mouse: the select tool itself (above) */
+    const nav = tool === 'hand' || !onInk || (touch && (pm || tool === 'select'));   /* in «تحديد نص» the finger scrolls, as everywhere on a phone */
     if (!nav && !touch) { tsClear(); return; }                       /* the Pencil / mouse draws, erases or picks objects */
     tp = { id: e.pointerId, type: e.pointerType, p, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, draw: !nav, lpT: 0, mode: null };
     if (touch && nav && onInk && p) { const t0 = tp; t0.lpT = setTimeout(() => longPress(t0), 480); }

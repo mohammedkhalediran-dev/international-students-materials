@@ -657,7 +657,7 @@
      out. Two fingers, the Pencil, palms and a held word are kept from the browser by preventDefault below. A page wider
      than the screen (zoomed in) still uses dragBy, which moves freely in both directions. */
   function syncNative() {
-    const c = col(), wide = !!c && c.scrollWidth > c.clientWidth + 2, on = !wide && (S.tool === 'hand' || penMode());
+    const c = col(), wide = !!c && c.scrollWidth > c.clientWidth + 2, on = !wide && (S.tool === 'hand' || S.tool === 'select' || penMode());
     if (on === G.native) return; G.native = on; document.documentElement.classList.toggle('st-native', on);
   }
   const keepTouch = e => {
@@ -710,7 +710,7 @@
     const live = [...G.ptrs.values()].filter(r => r.type === 'touch' && r.role !== 'rejected' && r.role !== 'ignored');
     if (live.length >= 2) { if (S.input.twoFinger) startNav(live.slice(-2)); else rec.role = 'ignored'; return; }
     if (G.native) { rec.role = 'native'; rec.buf = null; return; }   /* the browser scrolls; it sends pointercancel when it starts */
-    if (!pg || pm || S.tool === 'hand') return startPan(e, pg, rec);
+    if (!pg || pm || S.tool === 'hand' || S.tool === 'select') return startPan(e, pg, rec);   /* «تحديد نص»: the finger scrolls; tap / long press select (studio-smart.js) */
     try { pg.ink.setPointerCapture(e.pointerId); } catch {}
     rec.role = 'pending'; rec.timer = setTimeout(() => promote(rec), PENDING_MS);
   }
@@ -1190,7 +1190,9 @@
   /* Output page list: every source page (in place) plus the virtual blank pages in display order. */
   async function exportPdf(bytes, opts) {
     opts = opts || {};
-    const { PDFDocument, rgb, LineCapStyle, LineJoinStyle } = window.PDFLib;
+    const { PDFDocument, rgb, LineCapStyle, LineJoinStyle, BlendMode } = window.PDFLib;
+    /* highlighter ink mixes with the page (as on screen): the letters under it stay black */
+    const MARK = BlendMode.Multiply;
     const hasSrc = !!bytes && S.nSources > 0;                         /* a notebook has no source pages (pdf-lib would add one to an empty file) */
     const out = hasSrc ? await PDFDocument.load(bytes) : await PDFDocument.create(), nSrc = hasSrc ? out.getPageCount() : 0;
     const rasters = [], expand = opts.margins === 'expand';
@@ -1222,11 +1224,17 @@
         }
         if (s.tool === 'texthl') {
           const [r0, g0, b0] = hex(s.color || '#f2c230');
-          for (const q of s.rects) page.drawSvgPath(path([[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]]) + ' Z', { x: 0, y: 0, color: rgb(r0, g0, b0), opacity: s.op || 0.35, borderWidth: 0 });
+          for (const q of s.rects) {   /* rounded like the band on screen */
+            const rx = Math.min((q[3] - q[1]) * dh * 0.3, (q[2] - q[0]) * dw / 2) / dw, ry = rx * dw / dh, [a, b, c, d] = q;
+            const xy = (u, v) => { const t = P([u, v]); return t[0].toFixed(3) + ' ' + (-t[1]).toFixed(3); };
+            const round = 'M' + xy(a + rx, b) + ' L' + xy(c - rx, b) + ' Q' + xy(c, b) + ' ' + xy(c, b + ry) + ' L' + xy(c, d - ry) + ' Q' + xy(c, d) + ' ' + xy(c - rx, d) +
+              ' L' + xy(a + rx, d) + ' Q' + xy(a, d) + ' ' + xy(a, d - ry) + ' L' + xy(a, b + ry) + ' Q' + xy(a, b) + ' ' + xy(a + rx, b) + ' Z';
+            page.drawSvgPath(round, { x: 0, y: 0, color: rgb(r0, g0, b0), opacity: s.op || 0.35, borderWidth: 0, blendMode: MARK });
+          }
           continue;
         }
         const [r, g, b] = hex(s.color), color = rgb(r, g, b), op = s.tool === 'highlight' ? (s.op || 0.3) : 1;
-        const draw = (d, width) => page.drawSvgPath(d, { x: 0, y: 0, borderColor: color, borderWidth: width, borderOpacity: op, borderLineCap: LineCapStyle.Round, borderLineJoin: LineJoinStyle.Round });
+        const draw = (d, width) => page.drawSvgPath(d, { x: 0, y: 0, borderColor: color, borderWidth: width, borderOpacity: op, borderLineCap: s.tool === 'highlight' && s.tip === 'flat' ? LineCapStyle.Butt : LineCapStyle.Round, borderLineJoin: LineJoinStyle.Round, blendMode: s.tool === 'highlight' ? MARK : undefined });
         if (s.fill && C.isClosed(s)) { const [fr, fg, fb] = hex(s.fill), sg = C.shapeSegments(s); page.drawSvgPath(path(sg ? sg.map(x => x[0]) : s.points) + ' Z', { x: 0, y: 0, color: rgb(fr, fg, fb), opacity: fillAlpha(s), borderWidth: 0 }); }
         if (s.tool === 'pen' && s.pen) {
           /* the screen's variable width, exported as runs of near-equal width (round caps) so files stay small */
@@ -1240,7 +1248,7 @@
         if (segs) {
           const pts = s.tool === 'line' ? s.points.slice(0, 1).concat(s.points.slice(-1)) : segs.map(x => x[0]).concat([segs[0][0]]);
           draw(path(pts), wpt(s, 1));
-        } else if (s.pr && s.pr.length === s.points.length && s.points.length > 1) {
+        } else if (s.tool !== 'highlight' && s.pr && s.pr.length === s.points.length && s.points.length > 1) {   /* a highlighter is one path: pieces would overlap into dark beads */
           for (let k = 1; k < s.points.length; k++) draw(path([s.points[k - 1], s.points[k]]), wpt(s, (s.pr[k] + s.pr[k - 1]) / 2));
         } else if (s.points.length === 1) draw(path([s.points[0], [s.points[0][0] + 0.0001, s.points[0][1]]]), wpt(s, 0.5));
         else draw(path(quadFlatten(s.points)), wpt(s, 0.5));
