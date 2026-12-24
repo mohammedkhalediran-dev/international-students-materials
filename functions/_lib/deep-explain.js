@@ -1,7 +1,7 @@
 // functions/_lib/deep-explain.js — «محرك الشرح العميق» (2026-12-24، بطلب محمد). فُتح للطلاب بطلبه في اليوم نفسه.
 // الإيقاف: ASSISTANT_DEEPEXPLAIN=0 في إعدادات Cloudflare Pages ثم إعادة النشر.
 export const deepExplainOn = (env, user) => !!user && String(env.ASSISTANT_DEEPEXPLAIN == null ? "1" : env.ASSISTANT_DEEPEXPLAIN).trim() !== "0";
-export const DEEP_VERSION = "1"; // يدخل في مفتاح الشرح المخزّن: غيّره حين تتغير التعليمات
+export const DEEP_VERSION = "2"; // يدخل في مفتاح الشرح المخزّن: غيّره حين تتغير التعليمات
 
 /* حذف نطق الكلمات بالحروف العربية من كل ما يُرسل إلى النموذج، وتوحيد علامة ما ليس في المحاضرة: (إضافة) */
 export function noSay(text) {
@@ -20,12 +20,12 @@ const RULES_AR = [
   "## الصورة الكاملة",
   "سطر أو سطران: عمّ تتحدث الصفحة وأين تقع من عنوان القسم. ثم مخطط تسلسلي بسيط: كل خطوة في سطر قصير، وبينها سطر فيه السهم ↓، من 3 إلى 7 خطوات تربط أفكار الصفحة.",
   "## الأفكار",
-  "اجمع الجمل المترابطة في فكرة واحدة، ورتّبها بحيث تبني كل فكرة على ما قبلها، واذكر الرابط بينها. لكل فكرة:",
+  "غطِّ كل جملة في الصفحة: لا تسقط نقطة. اجمع الجمل المترابطة في فكرة واحدة، ورتّبها بحيث تبني كل فكرة على ما قبلها، واذكر الرابط بينها. لكل فكرة:",
   "### المصطلح بالإنجليزية (في سطر وحده)",
   "> جملة الملف حرفياً كما هي (ص N)",
   "**ما هو؟** تعريف واضح.",
-  "**لماذا؟** السبب المحدد: الوظيفة أو الآلية التي تجعل هذا ضرورياً. ممنوع السبب العام مثل «لتوفير الدعم» أو «لتغذية الأنسجة» أو «للقيام بوظيفته» دون أن تقول أي دعم وأي غذاء ولأي خلية ولماذا هنا بالذات.",
-  "**كيف؟** الخطوات أو التركيب الذي يحقق ذلك.",
+  "**لماذا؟** فقط حين يوجد سبب حقيقي تعرفه (التعريف المجرد لا يحتاجه فاحذف السطر، ولا تُعد التعريف بصيغة غاية). السبب المحدد: الوظيفة أو الآلية التي تجعل هذا ضرورياً. ممنوع السبب العام مثل «لتوفير الدعم» أو «لتغذية الأنسجة» أو «للقيام بوظيفته» دون أن تقول أي دعم وأي غذاء ولأي خلية ولماذا هنا بالذات.",
+  "**كيف؟** الخطوات أو التركيب الذي يحقق ذلك، مع مثال يومي أو دراسي قريب إن كانت الفكرة نفسية أو اجتماعية. احذف السطر إن كان تكراراً لما قبله.",
   "**وماذا لو اختل؟** مرض أو نتيجة محددة وسببها. إن لم يكن هناك خلل معروف فاحذف هذا السطر.",
   "## الربط",
   "أسطر قصيرة تربط: التشريح، والنسيج، والفسلجة، والأمراض، والأدوية. اذكر ما له صلة حقيقية فقط.",
@@ -39,6 +39,9 @@ const RULES_AR = [
   "- لا تخترع سبباً أو رقماً أو اسماً. إن لم تعرف السبب يقيناً فقل: السبب غير مذكور ولا أجزم به.",
   "- كل ما ليس في نص المحاضرة (ومنه أغلب «لماذا» و«كيف» و«لو اختل») ينتهي سطره بـ (إضافة).",
   "- إن خالفت جملة في الملف المراجع المعروفة، فاعرضها كما هي وأضف بعدها تنبيهاً يبدأ بكلمة: تنبيه.",
+  "- السهم ↓ يعني أن ما فوقه يؤدي إلى ما تحته؛ لا تضعه بين نقطتين لا سببية بينهما.",
+  "- المثال السريري يجب أن يكون واقعياً وممكن الحدوث، وسطره ينتهي بـ (إضافة).",
+  "- دقّق الإملاء العربي قبل الإرسال.",
   "- اكتب الاسم الكامل قبل الاختصار، مثل: luteinizing hormone (LH).",
   "- لا تبدأ أي سطر عربي بكلمة إنجليزية. المصطلح الإنجليزي في سطر وحده.",
   "- لا تكتب نطق الكلمات بحروف عربية. لا تستعمل LaTeX. لا تحية ولا مقدمة ولا خاتمة.",
@@ -49,11 +52,11 @@ const RULES_EN = [
   "You are the Medixa medical tutor. The student chose English. Teach for deep, connected understanding, not sentence-by-sentence rewording.",
   "Write in this order:",
   "## The whole picture — one or two lines, then a simple flow of 3 to 7 short steps with ↓ between them.",
-  "## Ideas — merge related sentences and build each idea on the one before. For each: ### the term; > the file's sentence word for word (p. N); **What?** **Why?** (the specific function or mechanism, never a generic reason) **How?** **If it fails?**",
+  "## Ideas — cover every sentence on the page; merge related sentences and build each idea on the one before. For each: ### the term; > the file's sentence word for word (p. N); **What?** then **Why?** **How?** **If it fails?** only where there is a real answer (a bare definition needs no why; never restate it as a purpose)",
   "## Links — anatomy, histology, physiology, pathology, drugs (only real links); a clinical example; a memory trick.",
   "## Questions — three in English: understanding, application, clinical case. No answers.",
   "## Hard words — 0 to 4 Latin, Greek or confusable words from the page (no common words), with the meaning of their parts. Omit if none.",
-  "Rules: never invent a reason, number or name. Anything not in the lecture ends with (addition). Full name before an abbreviation. No LaTeX, no greeting. Explain only the asked page; neighbouring pages are context."
+  "Rules: ↓ only between causally linked steps; the clinical example must be realistic and marked (addition); never invent a reason, number or name. Anything not in the lecture ends with (addition). Full name before an abbreviation. No LaTeX, no greeting. Explain only the asked page; neighbouring pages are context."
 ].join("\n");
 export const deepRules = (explain) => (explain === "en" ? RULES_EN : RULES_AR);
 
