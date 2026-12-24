@@ -51,6 +51,6 @@ ok(!/Teaching depth/.test(b.messages[0].content), "ويُطفأ بـ ASSISTANT_T
 
 // ---- الواجهة: «اعد الشرح» يرسل صفحات السؤال السابق
 const src = readFileSync(new URL("../site/js/ai-chat.js", import.meta.url), "utf8");
-ok(/lastPick\.url === file\.url && !pageNamed\(q\) && !pickHit\(pg, q\)\) got = lastPick\.pages/.test(src) && /conv = null; history = \[\]; lastPick = null;/.test(src) && /dropCurrent\(\); lastPick = null;/.test(src), "متابعة بلا رقم صفحة ولا كلمة من الملف تعيد صفحات السؤال السابق، وتُنسى عند محادثة جديدة");
+ok(/loose = mode === "ask" && !pageNamed\(q\) && !pickHit\(pg, q\)/.test(src) && /else if \(loose && lastPick && lastPick\.url === file\.url\) got = lastPick\.pages/.test(src) && /conv = null; history = \[\]; lastPick = null;/.test(src) && /dropCurrent\(\); lastPick = null;/.test(src), "متابعة بلا رقم صفحة ولا كلمة من الملف تعيد صفحات السؤال السابق، وتُنسى عند محادثة جديدة");
 
 console.log("ASSISTANT TEACH OK: " + n + " checks");
