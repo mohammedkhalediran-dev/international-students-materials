@@ -13,7 +13,7 @@ import { loadCustomSubjects } from "./custom-subjects.js";
 import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
-import { handleStudy } from "./assistant-study.js";
+import { handleStudy, listMistakes } from "./assistant-study.js";
 import { runDeep, DEEP_UNITS, DEEP_DAILY } from "./assistant-deep.js";
 import { platformAnswer, PRIV_STUB } from "./assistant-platform.js";
 import { glossaryBlock, enTermsFromArabic, fixArabic } from "./glossary-ar.js";
@@ -1319,10 +1319,10 @@ export async function handleAssistant(req, env, opts = {}) {
   const useSkills = skills && v12 && mode === "ask";
   let skill = useSkills && !image && !smallTalkQ(question) ? pickSkill(question, history) : 0; // وضع واحد على الأكثر
   // الجلسة والحالة تستمران مع ردود الطالب: رقم وضع آخر جواب محفوظ في meta المحادثة (بلا تغيير في الجداول)
-  if (useSkills && !skill && !image && remembered && b.conversation) {
+  if (useSkills && (!skill || skill === 11) && !image && remembered && b.conversation) {
     const last = await env.DB.prepare("SELECT meta FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(String(b.conversation), user.id).first().catch(() => null);
     let prevSkill = 0; try { prevSkill = Number(last && last.meta && JSON.parse(last.meta).skill) || 0; } catch { /* meta تالف */ }
-    skill = stickySkill(question, prevSkill);
+    skill = stickySkill(question, prevSkill) || skill;
   }
   const teach = skills ? v14 && skill === 1 : v14 && mode === "ask" && !image && !smallTalkQ(question) && EXPLAIN_RE.test(question) && !isMcqQ(question) && String(env.ASSISTANT_TEACH || "1") !== "0";
   const maxOut = teach ? 6000 : deep || skill === 1 ? 4000 : 2500;
@@ -1333,7 +1333,7 @@ export async function handleAssistant(req, env, opts = {}) {
   let agentOn = !deepPress && b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && (v12 ? TOOL_INTENT_V12 : TOOL_INTENT).test(question) && String(env.AGENT || "1") !== "0";
   const PLAT = v12 ? PLATFORM_RE_V12 : PLATFORM_RE;
   // بيانات المنصة كاملة (الجدول، الامتحانات، التبليغات، التقدّم) لسؤال عنها فقط؛ غيرها سطر واحد لا يزاحم الشرح
-  const needPlatform = mode === "ask" && (agentOn || PLAT.test(question) || (follow && lastUser && PLAT.test(lastUser.content)));
+  const needPlatform = mode === "ask" && (agentOn || skill === 11 || skill === 12 || skill === 16 || PLAT.test(question) || (follow && lastUser && PLAT.test(lastUser.content)));
   // v12: تحية أو كلام قصير بلا كلمة بحث («هلو»، «عربي»، «شكراً»): لا بحث في المحاضرات ولا نموذج إضافي يترجم الكلمات
   const smallTalk = v12 && !follow && !image && isSmallTalk(question);
   const reg = makeRegistry();
@@ -1387,6 +1387,11 @@ export async function handleAssistant(req, env, opts = {}) {
     const rulesLast = mode === "ask" || mode === "anatomy";
     const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12, skills: useSkills, quizSkill: skills && mode === "quiz", cardSkill: skills && mode === "cards" })];
     if (mode === "ask") parts.push((needPlatform ? "Platform data (from the site's database):\n" : "") + platform);
+    // «راجع» و«أين وصلت»: أخطاء الطالب نفسه المحفوظة (قراءة فقط)، حتى لا يخترع النموذج أخطاء أو أرقاماً
+    if (skill === 13 || skill === 16) {
+      const wrong = await listMistakes(env, user.id, { limit: 8 }).catch(() => []);
+      parts.push("Student's saved mistakes (from the site, most repeated first):\n" + (wrong.length ? wrong.map((m) => "- " + clip(m.q, 200) + " | correct: " + clip(m.options[m.correct], 100) + " | missed " + m.misses + "x" + (m.why ? " | why: " + clip(m.why, 150) : "")).join("\n") : "none saved."));
+    }
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("Course: " + course);
     if (lecture) parts.push("Lecture: " + lecture);

@@ -28,7 +28,7 @@ out += s.push("inate most toxins\nok"); out += s.flush(); ok(out === "> The kidn
 
 // ---- الخادم: ما يصل إلى النموذج
 const DB = createMockD1();
-for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+for (const f of ["0013_ai_chat", "0025_assistant_kb", "0027_ai_conversations", "0028_kb_meta", "0030_kb_vec", "0032_ai_study"]) DB._db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
 const env = { DB, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "90" };
 const sent = []; let reply = "ok";
 const fetchMock = async (url, init) => { const b = JSON.parse(init.body); sent.push(b); return new Response(JSON.stringify({ choices: [{ message: { content: reply } }] }), { headers: { "content-type": "application/json" } }); };
@@ -84,5 +84,19 @@ ok(/الوضع: جلسة دراسة/.test(sys()), "رد الطالب يبقي ا
 reply = JSON.stringify({ items: [{ q: "Q", a: "A\nع", page: 1 }] });
 await call({ question: "", mode: "cards", pages: page });
 ok(/no duplicate cards/.test(sys()) && /Arabic on a new line/.test(sys()) && !/in brackets after the answer/.test(sys()), "البطاقات: قواعد الوضع 7 تحل محل القديم");
+
+// ---- الأوضاع 11 إلى 16
+ok(pickSkill("ابدأ") === 11 && pickSkill("خريطة المادة") === 12 && pickSkill("سوي خطة مذاكرة") === 12 && pickSkill("ما خطة العلاج؟") === 0, "ابدأ والخريطة");
+ok(pickSkill("أين وصلت؟") === 16 && pickSkill("الكلمات الصعبة") === 14 && pickSkill("اريد مصطلحات بالإنجليزي") === 0, "التقدم والكلمات");
+ok(pickSkill("اليوم يوم الامتحان") === 15 && pickSkill("متى يوم الامتحان؟") === 0 && pickSkill("راجعني") === 13 && pickSkill("ماذا أراجع اليوم؟") === 0, "يوم الامتحان والمراجعة");
+ok(stickySkill("ابدأ", 12) === 10 && stickySkill("المناعة", 11) === 11 && stickySkill("متأكد", 13) === 13, "استمرار 11 و13، وابدأ بعد الخريطة");
+ok(Object.keys(MODE_TEXT).length === 16, "الأوضاع الستة عشر");
+await call({ question: "أين وصلت؟" });
+ok(/الوضع: أين وصلت/.test(sys()) && /من الأرقام المرسلة من الموقع فقط/.test(sys()) && /Platform data/.test(sys()), "التقدم من بيانات الموقع");
+
+DB._db.prepare("INSERT INTO ai_mistakes(user_id, qkey, item, file, course, misses, rights, resolved, created_at, updated_at) VALUES(5,'k',?, '', '', 3, 0, 0, 1, 1)").run(JSON.stringify({ q: "Which cell is innate?", options: ["NK", "B", "T", "Plasma"], correct: 0 }));
+DB._db.prepare("INSERT INTO ai_mistakes(user_id, qkey, item, file, course, misses, rights, resolved, created_at, updated_at) VALUES(6,'z',?, '', '', 3, 0, 0, 1, 1)").run(JSON.stringify({ q: "OTHER STUDENT", options: ["a", "b", "c", "d"], correct: 0 }));
+await call({ question: "راجعني" });
+ok(/Which cell is innate\?/.test(sys()) && !/OTHER STUDENT/.test(sys()), "المراجعة من أخطاء الطالب وحده");
 
 console.log("ASSISTANT SKILLS OK: " + n + " checks");
