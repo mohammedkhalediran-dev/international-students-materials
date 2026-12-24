@@ -265,7 +265,8 @@ export function skillBlock(skill, { course = "", lecture = "" } = {}) {
    تُقارن كل جملة مقتبسة بنص الصفحة مع تجاهل فروق المسافات وفواصل الأسطر؛ غير المطابقة لا تُعرض كاقتباس. */
 export function normQuote(s) {
   return String(s || "").toLowerCase()
-    .replace(/[\u00ad\uE000-\uF8FF\u200B-\u200F\uFEFF\uFFFD]/g, "") // رموز تعداد PowerPoint وما لا يُرى.replace(/(\p{L})-\s*\n\s*(\p{L})/gu, "$1$2")
+    .replace(/[\u00ad\uE000-\uF8FF\u200B-\u200F\uFEFF\uFFFD]/g, "") // رموز تعداد PowerPoint وما لا يُرى
+    .replace(/(\p{L})-\s*\n\s*(\p{L})/gu, "$1$2")
     .replace(/ﬁ/g, "fi").replace(/ﬂ/g, "fl").replace(/ﬀ/g, "ff")
     .replace(/[‘’‚′`´]/g, "'").replace(/[“”„«»]/g, '"')
     .replace(/[‐-―−]/g, "-")
