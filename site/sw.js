@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-ft233";
+var V = "medixa-bt234";
 var SHELL = [
   "anatomy/",
   "assets/apple-touch-icon.png",
