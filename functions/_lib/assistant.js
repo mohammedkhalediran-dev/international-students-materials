@@ -187,6 +187,7 @@ export function isSmallTalk(q) {
 }
 // كلمات إنجليزية بحدود كلمة («explanation» لم تعد تشغّل الوكيل لأنها تحوي «plan»، ولا «opposite» بيانات المنصة)
 export const TOOL_INTENT_V12 = /اختبر|امتحن[ي]|كويز|بطاق|ورق[ةه] مذاكرة|لخ[ّ]?ص|ملخص|خط[ةه]|نقاط ضعف|ضعفي|جدول مذاكرة|أخطائ|اخطائ|نقاط ضعفي|الأساتذة|الاساتذة|السنوات السابقة|محاضرات(?:ي| الكورس| المادة)|اقرأ|صفح[ةه] ?\d|كل المحاضرة|\b(?:quiz|test me|flash ?cards?|study sheet|summari[sz]e|summary|study plan|my mistakes|past (?:questions|exams|papers)|list (?:my )?lectures|read (?:the )?(?:lecture|page)|page ?\d+|whole lecture)\b/i;
+export const STORED_NOTE = "Medixa's reviewed explanation of these pages (written in advance from the professor's file and Guyton, then checked). Build your answer on it: keep its mechanism, steps, clinical link, what is commonly confused and its memory trick wherever they serve the question, with their page numbers. Do not contradict it. Answer the question asked, not a recital of the whole explanation. If the question goes beyond it, say which part comes from outside the file.";
 export const PLATFORM_RE_V12 = /امتحان|امتحاني|اختبار(?:ي)? القادم|جدول|موعد|مواعيد|محاضر(?:ة|ات) (?:اليوم|غد|بكرة|بكره|الغد)|اليوم|غداً|غدا|بكرة|بكره|الأسبوع|الاسبوع|تبليغ|إعلان|اعلان|قاعة|درجات|درجتي|موادي|مادتي|كورسي|أراجع|اراجع|أذاكر|اذاكر|خط[ةه]|تقدمي|تقدّمي|قرأت|مقروء|مهامي|المخطط|الموقع|المنصة|ميدكسا|\b(?:medixa|exams?|schedule|timetable|today|tomorrow|this week|announcements?|grades?|my courses|study plan|what should i (?:study|review)|my progress|website)\b/i;
 export const answerRules = (lang) => lang === "ar" ? STYLE_AR : lang === "bi" ? STYLE_BI : STYLE_EN;
 // يتبع رسالة الطالب نفسها: النماذج المجانية الصغيرة تلتزم بما في رسالة المستخدم أكثر من تعليمات النظام
@@ -1204,6 +1205,8 @@ export async function handleAssistant(req, env, opts = {}) {
   const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
+  // شرح ميدكسا المكتوب والمراجع مسبقاً لصفحات السؤال (data/study): يبني عليه النموذج بدل إعادة صياغة الشريحة. نص يرسله الطالب نفسه عن محاضرته، فلا يمس غيره
+  const stored = mode === "ask" && pages.length && (isV14(env, user) || opts.v14 === true) && String(env.ASSISTANT_STORED || "1") !== "0" ? clip(b.stored, 5000) : "";
   const json_ = mode === "quiz" || mode === "cards" || mode === "session";
   const fetchImpl = opts.fetch || fetch;
   // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
@@ -1299,6 +1302,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (course) parts.push("Course: " + course);
     if (lecture) parts.push("Lecture: " + lecture);
     if (pages.length) parts.push("Lecture file text:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n"));
+    if (stored) parts.push(STORED_NOTE + "\n" + stored);
     else if (context) parts.push("Lecture context:\n" + context);
     else if (found.length) parts.push("Lecture excerpts:\n" + formatResults(reg, found, 1100));
     if (image) parts.push(VISION_NOTE);

@@ -286,6 +286,59 @@
   function storedSummary(tops, n) {
     return ("شرحت الصفحة " + n + " من الشرح المخزّن: " + tops.map(function (x) { return x.t.title + ". " + x.facts.map(function (f) { return f.ar; }).join(" "); }).join(" ")).slice(0, 1500);
   }
+  /* سؤال عربي بلا رقم صفحة («ليش يقل الصوديوم بالقطعة القريبة؟») لا يطابق نص الملف الإنجليزي؛ الشرح المخزّن بالعربية،
+     فنجد منه الموضوع الأقرب وصفحاته بدل إعادة صفحات السؤال السابق */
+  var ST_STOP = /^(ليش|لماذا|ليه|لازم|يكون|تكون|شنو|شو|ماهو|ماهي|اشرح|الشرح|شرح|اعد|اعيد|كمل|فهمني|افهمني|عن|في|من|الى|على|هذا|هذه|ذلك|كيف|متى|وين|اين|اكو|هل|يعني|بس|مثل|حتى|اذا|لو|عند|بين|مع|كل|بعد|قبل|كثير|قليل|يصير|صار|يحدث|يحصل|قطع|قطعه|جزء|منطقه|what|why|how|the|and|for|with|from|does|this|that|explain)$/;
+  function stNorm(x) { return String(x || "").toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه"); }
+  // أسماء أجزاء الكلية بالعامية والفصحى ← كلمة المصطلح الإنجليزي في الشرح المخزّن
+  var ST_SYN = [[/قريب|داني/, "proximal"], [/بعيد|قاصي/, "distal"], [/هنل/, "henle"], [/بيني|مقحم/, "intercalated"], [/رئيسي/, "principal"], [/عتب/, "threshold"], [/البوم|بومين/, "albumin"], [/رينين/, "renin"], [/انجيوتنس|انجيوتينس/, "angiotensin"], [/غلوكوز|كلوكوز|جلوكوز/, "glucose"], [/كرياتينين/, "creatinine"], [/بوتاسيوم/, "potassium"], [/مجمع|جامع/, "collecting"], [/كبيب/, "glomerul"], [/تصفي[ةه]|تصفيه|كليرنس/, "clearance"], [/ثيازيد/, "thiazide"], [/الدوستيرون|الدستيرون/, "aldosterone"], [/الحد الاقصى|اقصى نقل/, "maximum"]];
+  function stWords(q) {
+    var t = stNorm(q), out = t.split(/[^a-z0-9\u0621-\u064a]+/).map(function (w) { return w.replace(/^(وال|بال|كال|فال|لل|ال)(?=.{3,})/, "").replace(/(ه|ات|ين|ون)$/, function (m, x, i, str) { return str.length - m.length >= 3 ? "" : m; }); })
+      .filter(function (w, i, a) { return w.length >= 3 && !ST_STOP.test(w) && a.indexOf(w) === i; });
+    ST_SYN.forEach(function (s) { if (s[0].test(t) && out.indexOf(s[1]) < 0) out.push(s[1]); });
+    return out;
+  }
+  function storedPages(data, q) {
+    var words = stWords(q), tops = (data && data.topics) || [], syn = ST_SYN.map(function (x) { return x[1]; }); // مصطلح الجزء المذكور يزن أكثر
+    if (!words.length || !tops.length) return [];
+    var blobs = tops.map(function (t) { return { t: t, head: stNorm(t.term + " " + t.title), body: stNorm((t.facts || []).map(function (f) { return [f.en, f.ar, f.why].join(" "); }).join(" ")) }; });
+    // الكلمة الموجودة في كل المواضيع (امتصاص، صوديوم) لا تميّز؛ النادرة وكلمة العنوان تزن أكثر
+    var idf = {}; words.forEach(function (w) { var df = blobs.filter(function (b) { return b.head.indexOf(w) !== -1 || b.body.indexOf(w) !== -1; }).length; idf[w] = df ? Math.log((blobs.length + 1) / df) : 0; });
+    var best = null;
+    blobs.forEach(function (b) {
+      var hits = 0, sc = 0;
+      words.forEach(function (w) { var inH = b.head.indexOf(w) !== -1, inB = b.body.indexOf(w) !== -1; if (inH || inB) { hits++; sc += idf[w] * (inH ? 2 : 1) * (syn.indexOf(w) >= 0 ? 1.5 : 1); } });
+      var headHit = words.some(function (w) { return idf[w] > 1 && b.head.indexOf(w) !== -1; });
+      if ((hits >= 2 || headHit) && sc > 0.5 && (!best || sc > best.sc + 1e-9 || (Math.abs(sc - best.sc) < 1e-9 && hits > best.hits))) best = { sc: sc, hits: hits, pages: b.t.pages || [] };
+    });
+    return best ? best.pages.slice(0, 4) : [];
+  }
+  /* السؤال العادي عن ملف له شرح مخزّن («ليش يقل الترشيح؟»): نرسل مع صفحات الملف شرح ميدكسا المراجع لتلك الصفحات،
+     فيبني المساعد جوابه عليه (الآلية والسريري وما يُخلط به وحيلة الحفظ) بدل أن يعيد صياغة سطور الشريحة. */
+  function storedContext(data, pages) {
+    var nums = (pages || []).map(function (x) { return x.p; }), seen = {}, out = [];
+    // الموضوع الذي يغطي أكثر الصفحات المختارة أولاً (الأنبوب القريب يغطي 10-12، وجيرانه صفحة واحدة)، فلا يقطعه الحد
+    var tops = ((data && data.topics) || []).map(function (t) { return { t: t, c: (t.pages || []).filter(function (p) { return nums.indexOf(p) >= 0; }).length }; })
+      .filter(function (x) { return x.c; }).sort(function (a, b) { return b.c - a.c; });
+    tops.forEach(function (tc) {
+      var n = nums.filter(function (p) { return (tc.t.pages || []).indexOf(p) >= 0; })[0];
+      [{ t: tc.t, facts: (tc.t.facts || []).filter(function (f) { return !f.page || nums.indexOf(f.page) >= 0; }) }].forEach(function (x) {
+        x.facts.forEach(function (f) {
+          var k = x.t.id + "|" + (f.en || "").slice(0, 40);
+          if (seen[k]) return; seen[k] = 1;
+          var lines = ["[ص " + (f.page || n) + "] " + x.t.term + " — " + (f.en || ""), "الشرح: " + (f.ar || "")];
+          if (f.why) lines.push("لماذا: " + f.why);
+          if (f.steps) lines.push("خطوة خطوة: " + (Array.isArray(f.steps) ? f.steps.join(" ← ") : f.steps));
+          if (f.clinical) lines.push("سريرياً: " + f.clinical);
+          if (f.confuse) lines.push("لا تخلط: " + f.confuse);
+          if (f.exam) lines.push("في الامتحان: " + f.exam);
+          if (f.trick) lines.push("حيلة الحفظ: " + f.trick);
+          out.push(lines.join("\n"));
+        });
+      });
+    });
+    return out.join("\n\n").slice(0, 5000);
+  }
   /* صورة من الجهاز: تصغير إلى 1280 بكسل JPEG حتى تبقى صغيرة */
   var MAX_SIDE = 1280;
   function shrinkImage(file) {
@@ -1779,10 +1832,15 @@
       ctl = window.AbortController ? new AbortController() : null;
       // «اعد الشرح» و«كمل» بلا رقم صفحة ولا كلمة من الملف: نرسل صفحات السؤال السابق نفسها (كانت تصل كل الصفحات مقطوعة إلى 300 حرف، فقال «الصفحة 1 غير موجودة»)
       var pagesP = file ? pdfText(file.url).then(function (pg) {
-        var got = pickPages(pg, q, mode !== "ask");
-        if (mode === "ask" && lastPick && lastPick.url === file.url && !pageNamed(q) && !pickHit(pg, q)) got = lastPick.pages;
-        if (mode === "ask") lastPick = { url: file.url, pages: got };
-        return got;
+        var got = pickPages(pg, q, mode !== "ask"), loose = mode === "ask" && !pageNamed(q) && !pickHit(pg, q);
+        var stL = loose && (isAdmin() || v14On) ? storedLecture(file.url) : null; // لحسابك وحسابات التجربة أولاً، مثل 77
+        var byStored = stL ? loadStudy(stL.key).then(function (d) { var ps = d ? storedPages(d, q) : []; return ps.length ? pg.filter(function (x) { return ps.indexOf(x.p) >= 0; }) : null; }, function () { return null; }) : Promise.resolve(null);
+        return byStored.then(function (sp) {
+          if (sp && sp.length) got = sp;
+          else if (loose && lastPick && lastPick.url === file.url) got = lastPick.pages;
+          if (mode === "ask") lastPick = { url: file.url, pages: got };
+          return got;
+        });
       }, function () { return null; }) : Promise.resolve(null);
       var pageNo = !img && file && mode === "ask" ? pageAsked(q) : 0;
       var imgP = pageNo ? pageImage(file.url, pageNo).catch(function () { return null; }) : Promise.resolve(img);
@@ -1792,8 +1850,10 @@
         if (!pg || pg.some(function (x) { return x.p === n && x.t.length > 40; })) return null;
         return pageImage(file.url, n).catch(function () { return null; });
       });
-      Promise.all([pagesP, imgP]).then(function (got) {
-        var pages = got[0]; img = got[1];
+      var stF = file && mode === "ask" && !img && (isAdmin() || v14On) ? storedLecture(file.url) : null;
+      var storedP = stF ? pagesP.then(function (pg) { return pg && pg.length ? loadStudy(stF.key).then(function (data) { return data ? storedContext(data, pg) : ""; }) : ""; }).catch(function () { return ""; }) : Promise.resolve("");
+      Promise.all([pagesP, imgP, storedP]).then(function (got) {
+        var pages = got[0]; img = got[1]; var stored = got[2] || "";
         if (file && !pages) wait.textContent = T("تعذّرت قراءة الملف؛ سأجيب بلا نصه.");
         else if (file && !pages.length) wait.textContent = T("هذا الملف صور بلا نص قابل للقراءة؛ سأجيب بلا نصه.");
         else wait.textContent = T("جارٍ التفكير…");
@@ -1805,7 +1865,7 @@
             question: q, mode: mode, lang: lang(), explain: explainLang(), kmode: isAdmin() || v14On ? kmode() : undefined, stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
             courseName: file ? file.course : (noFile ? "" : opts.courseName),
             lectureTitle: file ? file.title : (noFile ? "" : opts.lectureTitle),
-            pages: pages || [], context: (pages && pages.length) || noFile ? "" : opts.context,
+            pages: pages || [], context: (pages && pages.length) || noFile ? "" : opts.context, stored: stored || undefined,
             history: mode === "ask" ? history : [],
             image: img || undefined
           })
