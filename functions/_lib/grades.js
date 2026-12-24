@@ -123,7 +123,7 @@ async function myTerms(env, personId) {
   ).bind(personId).all()).results || [];
   return termStats(rows, personId);
 }
-async function myGrades(env, userId) {
+export async function myGrades(env, userId) {
   const prof = await profileOf(env, userId);
   const person = await env.DB.prepare("SELECT id, name, linked_at FROM grade_people WHERE user_id = ?").bind(userId).first();
   const profile = { fullName: prof ? prof.fullName : "", code: studentCode(userId), passportLinked: !!person, complete: !!(prof && person) };
