@@ -86,6 +86,13 @@ const envDown = { ...env, AI: { run: async () => { throw new Error("down"); } } 
 geminiReply = ""; 
 r = await ask({ question: Q, deep: true }, "admin", 1, envDown);
 ok(r.ev.some((e) => e.error) && used(1) === 0, "كل النماذج فشلت: خطأ، وتُرد الأسئلة الثلاثة");
+// نموذج واحد أجاب (كما حدث في فحص الموقع 24 ديسمبر): يُحسب سؤالاً واحداً، ويُحفظ سبب فشل الآخرَين
+geminiReply = "Gemini: TRH.\nFINAL: C"; resetCooling(); DB._db.exec("DELETE FROM ai_cooldown");
+r = await ask({ question: Q, deep: true }, "admin", 1, envDown);
+const done1 = r.ev.find((e) => e.done), meta1 = JSON.parse(DB._db.prepare("SELECT meta FROM ai_messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").get().meta || "{}");
+ok(done1 && done1.deep && done1.deep.of === 1 && used(1) === 1 && done1.quota.used === 1, "نموذج واحد أجاب: يُحسب سؤالاً واحداً لا ثلاثة");
+ok(meta1.deep && Array.isArray(meta1.deep.why) && meta1.deep.why.length === 2 && meta1.deep.why.every((w) => /^(gpt-oss-120b|gemma-4-26b): ./.test(w)), "ويُحفظ سبب فشل النموذجين الآخرين للتشخيص");
+DB._db.exec("UPDATE ai_quota SET used = 0 WHERE user_id = 1");
 // الحد اليومي للموقع كله
 geminiReply = "Gemini: TRH.\nFINAL: C"; resetCooling(); DB._db.exec("DELETE FROM ai_cooldown");
 r = await ask({ question: Q, deep: true }, "admin", 1, { ...env, DEEP_DAILY: "1" });

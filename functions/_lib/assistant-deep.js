@@ -53,7 +53,9 @@ export async function runDeep({ env, messages, fetchImpl, streamChain, maxOut = 
     return { t, text: r.text, model: r.model || t.model, ms: Date.now() - s };
   }));
   const got = runs.filter((x) => x.status === "fulfilled" && x.value.text && x.value.text.trim()).map((x) => x.value);
-  const models = runs.map((x, i) => ({ id: DEEP_PROPOSERS[i].id, ok: x.status === "fulfilled" && !!(x.value.text || "").trim(), ms: x.status === "fulfilled" ? x.value.ms : null, letter: x.status === "fulfilled" ? finalLetter(x.value.text) : null }));
+  const models = runs.map((x, i) => ({ id: DEEP_PROPOSERS[i].id, ok: x.status === "fulfilled" && !!(x.value.text || "").trim(), ms: x.status === "fulfilled" ? x.value.ms : null, letter: x.status === "fulfilled" ? finalLetter(x.value.text) : null,
+    // سبب فشل النموذج يُحفظ مع الجواب للتشخيص (في فحص 24 ديسمبر أجاب نموذج واحد من ثلاثة ولم يُعرف السبب)
+    ...(x.status === "rejected" ? { why: String(((x.reason && x.reason.attempts) || []).map((a) => a.why).filter(Boolean).join(" | ") || (x.reason && x.reason.message) || x.reason || "").slice(0, 160) } : !(x.value.text || "").trim() ? { why: "empty" } : {}) }));
   if (!got.length) { const e = new Error("deep_no_answer"); e.attempts = runs.flatMap((x) => (x.reason && x.reason.attempts) || []); throw e; }
   let text = null, judge = null;
   if (got.length >= 2) {

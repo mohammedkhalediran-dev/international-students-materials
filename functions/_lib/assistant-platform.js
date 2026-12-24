@@ -92,7 +92,7 @@ export const SECTIONS = [
 ];
 
 /* ---------- أدوات صغيرة ---------- */
-const clip = (s, n) => { const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+const clip = (s, n) => { const t = String(s == null ? "" : s).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 const when = (ms, ar) => { try { return new Date(ms).toLocaleString(ar ? "ar-IQ-u-nu-latn" : "en-GB", { timeZone: "Asia/Baghdad", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }); } catch { return new Date(ms).toISOString().slice(0, 16).replace("T", " "); } };
 const dayKey = (ms) => new Date(ms + 3 * 3600 * 1000).toISOString().slice(0, 10); // توقيت بغداد
 const ORD = [[1, /الأول|الاول|first|\b1\b|١/i], [2, /الثاني|second|\b2\b|٢/i], [3, /الثالث|third|\b3\b|٣/i]];
@@ -159,7 +159,9 @@ async function latestAnswer(env, user, q, ar, { sem, manifest, off }) {
   const subj = narrow(coursesInQuestion(q), sem);
   const mine = (id) => COURSE_SEMESTERS[id] && (subj.length ? subj.includes(id) : sem ? COURSE_SEMESTERS[id].semester === sem : true);
   const all = list.filter((e) => e && e.courseId && mine(e.courseId) && e.showInLatest !== false)
-    .sort((a, b) => String(b.at || b.added || "").localeCompare(String(a.at || a.added || "")));
+    .sort((a, b) => String(b.at || b.added || "").localeCompare(String(a.at || a.added || "")))
+    // محاضرة لها عدة ملفات (عرض، ملاحظات، أسئلة) تظهر مرة واحدة، بأحدث ملفاتها
+    .filter((e, i, a) => !e.number || a.findIndex((x) => x.courseId === e.courseId && x.number === e.number && (x.type || "lecture") === (e.type || "lecture")) === i);
   const items = all.slice(off, off + PAGE);
   if (!items.length) return { text: off ? t("لا يوجد أقدم من ذلك.", "Nothing older than that.") : t("لم يُرفع ملف لهذه المواد بعد.", "Nothing has been uploaded for these courses yet.") };
   const TYPE_AR = { quiz: "كويز", exam: "أسئلة امتحان" }, TYPE_EN = { quiz: "quiz", exam: "exam questions" };
