@@ -211,6 +211,11 @@ body.ai-modal-open { overflow: hidden; }
 .ai-act { width: 34px; height: 34px; }
 .ai-act .ai-ico { width: 17px; height: 17px; }
 .ai-act[aria-pressed="true"] { color: var(--color-secondary); background: var(--color-surface-alt); }
+/* «فكّر بعمق»: زر بنص قصير بجانب أزرار الجواب، وسطر ما حدث تحت الجواب */
+.ai-deep { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; margin-inline-start: 4px; border: 1px solid var(--color-border); border-radius: 999px; background: transparent; color: var(--color-muted); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.ai-deep:hover, .ai-deep:focus-visible { color: var(--color-secondary); background: var(--color-surface-alt); }
+.ai-deep .ai-ico, .ai-deep-line .ai-ico { width: 15px; height: 15px; flex: none; }
+.ai-deep-line { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 0.82rem; color: var(--color-muted); }
 .ai-chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 36px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--text-sm); cursor: pointer; transition: border-color .15s, background .15s; }
 .ai-chip:hover { border-color: var(--color-secondary); background: var(--color-secondary-soft); }
 
