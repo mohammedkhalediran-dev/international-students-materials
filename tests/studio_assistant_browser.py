@@ -44,8 +44,10 @@ try:
             o = pg.evaluate("""() => { const r = document.getElementById('st-ai').getBoundingClientRect(), d = document.querySelector('#st-ai iframe').contentDocument; return { l: r.left, r: innerWidth - r.right, t: r.top, b: innerHeight - r.bottom, w: r.width, over: d.documentElement.scrollWidth - d.documentElement.clientWidth }; }""")
             chk(min(o['l'], o['r'], o['t'], o['b']) >= -1 and o['over'] <= 0 and (w < 700 or o['w'] < w / 2), f'{name}: fits: {o}')
             if OUT: pg.screenshot(path=f'{OUT}/ra_{name}2.png')
-            y = pg.evaluate('scrollY'); pg.tap('#st-ai .ai-x'); pg.wait_for_timeout(200)
-            chk(pg.evaluate("document.getElementById('st-ai').hidden") and pg.evaluate('scrollY') == y, f'{name}: closes, same place')
+            # on a wide screen the pages are measured again when the panel leaves: the same point of the same page stays, not the same scrollY
+            at = "n => { const r = document.querySelector('section.page[data-page=\"' + n + '\"]').getBoundingClientRect(); return (120 - r.top) / r.height; }"
+            cur = pg.evaluate('MedixaStudio.reader.current()'); f0 = pg.evaluate(at, cur); pg.tap('#st-ai .ai-x'); pg.wait_for_timeout(700)
+            chk(pg.evaluate("document.getElementById('st-ai').hidden") and abs(pg.evaluate(at, cur) - f0) < .03, f'{name}: closes, same place: {f0} {pg.evaluate(at, cur)}')
             pg.tap('#st-ai-btn'); chk(f.locator('.ai-body').count() >= 1, f'{name}: the conversation is still there')
             chk(not errs, f'{name} errors: {errs[:3]}'); ctx.close()
         b.close()

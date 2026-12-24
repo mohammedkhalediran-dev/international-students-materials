@@ -146,16 +146,48 @@ html[data-studio-tool=laser] #studio-toolbar .st-style{display:none}
 /* ---------- المساعد الذكي داخل القارئ (js/studio-assistant.js) ---------- */
 #st-ai-btn{color:#0f7c7c}
 body.medixa-dark #st-ai-btn{color:#6fd3cb}
-#st-ai{position:fixed;z-index:60;inset-inline:0;top:calc(var(--ai-top,0px) + var(--ai-vh,100dvh)*.1);height:calc(var(--ai-vh,100dvh)*.9);display:flex;flex-direction:column;overflow:hidden;direction:rtl;background:#fff;color:#1f2328;border-radius:22px 22px 0 0;box-shadow:0 -8px 40px #18273a40;animation:st-ai-in .28s cubic-bezier(.32,.72,0,1)}
-#st-ai[hidden]{display:none}
-#st-ai .ai-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding-inline:18px 6px;border-bottom:1px solid #e7eaed;font:600 15px system-ui}
-#st-ai .ai-x{width:44px;height:44px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;font:400 17px system-ui;cursor:pointer}
+#st-ai{position:fixed;z-index:15;display:flex;flex-direction:column;overflow:hidden;direction:rtl;background:#fff;color:#1f2328;box-shadow:0 8px 34px #18273a33}   /* under the drawing bar (17) so its menus stay on top */
+#st-ai[hidden],#st-ai-chip[hidden]{display:none}
+#st-ai .ai-bar{flex:none;position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding-inline:18px 6px;border-bottom:1px solid #e7eaed;font:600 15px system-ui}
+#st-ai .ai-tools{display:flex;align-items:center}
+#st-ai .ai-b{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+@media(hover:hover){#st-ai .ai-b:hover{background:#8884841f}}
 #st-ai iframe{flex:1;min-height:0;width:100%;border:0;background:transparent}
-@keyframes st-ai-in{from{transform:translateY(40px);opacity:0}}
-@media(min-width:700px){
- #st-ai{inset-inline:auto;left:12px;width:min(420px,46vw);top:calc(var(--ai-top,0px) + 68px);height:calc(var(--ai-vh,100dvh) - 80px);border-radius:22px;box-shadow:0 12px 44px #18273a38}
-}
-@media(prefers-reduced-motion:reduce){#st-ai{animation:none}}
+/* wide screens: a column beside the page, below the drawing bar and its quick bar */
+html.st-ai-side #st-ai{top:calc(var(--reader-tools-top,12px) + 104px);height:calc(var(--st-ai-vh,100dvh) - var(--reader-tools-top,12px) - 116px);width:var(--st-ai-w,400px);border-radius:20px}
+html.st-ai-l #st-ai{left:12px}
+html.st-ai-r #st-ai{right:12px}
+#st-ai .ai-handle,#st-ai .ai-grip{display:none}
+html.st-ai-side #st-ai .ai-grip{display:flex;position:absolute;top:52px;bottom:0;width:18px;align-items:center;justify-content:center;cursor:col-resize;touch-action:none}
+html.st-ai-l #st-ai .ai-grip{right:0}
+html.st-ai-r #st-ai .ai-grip{left:0}
+#st-ai .ai-grip::after{content:"";width:5px;height:56px;border-radius:3px;background:#9aa4ad99}
+#st-ai .ai-grip:focus-visible{outline:2px solid #2f6fed;outline-offset:-2px}
+html.st-ai-l #st-ai iframe{padding-right:10px}
+html.st-ai-r #st-ai iframe{padding-left:10px}
+/* the page column makes room, so the whole page is measured again beside the panel (drawings are stored per page, they follow) */
+html.st-ai-l body main#pages{margin-left:max(var(--st-split-w,0px),calc(var(--st-ai-w) + 14px))}
+html.st-ai-r body main#pages{margin-right:calc(var(--st-ai-w) + 14px)}
+html.st-ai-l body .st-sibs{margin-left:calc(var(--st-ai-w) + 14px)}
+html.st-ai-r body .st-sibs{margin-right:calc(var(--st-ai-w) + 14px)}
+html.st-ai-l body.st-compact #mx-dock{left:calc(var(--st-ai-w) + 24px)}
+html.st-ai-r body #st-edge-nav{right:calc(var(--st-ai-w) + 24px)}
+/* portrait and phones: a bottom sheet with three heights, above a bottom drawing bar */
+html.st-ai-sheet #st-ai{left:0;right:0;margin-inline:auto;width:min(760px,100vw);bottom:var(--st-ai-bottom,0px);height:var(--st-ai-h,50vh);border-radius:22px 22px 0 0;box-shadow:0 -8px 34px #18273a38;transition:height .24s cubic-bezier(.32,.72,0,1)}
+html.st-ai-sheet #st-ai .ai-bar{touch-action:none;cursor:grab;min-height:60px;padding-top:8px;user-select:none;-webkit-user-select:none}
+html.st-ai-sheet #st-ai .ai-handle{display:block;position:absolute;top:0;left:50%;transform:translateX(-50%);width:88px;height:20px;min-height:0;padding:0;border:0;background:transparent;cursor:grab}
+html.st-ai-sheet #st-ai .ai-handle::after{content:"";display:block;width:44px;height:5px;margin:7px auto 0;border-radius:3px;background:#9aa4ad99}
+html.st-ai-sheet #st-ai .ai-move{display:none}
+html.st-ai-sheet body main#pages{padding-bottom:var(--st-ai-h,50vh)}
+html.st-ai-dragging{user-select:none;-webkit-user-select:none}
+html.st-ai-dragging #st-ai{transition:none!important}
+html.st-ai-dragging #st-ai iframe{pointer-events:none}
+/* minimized */
+#st-ai-chip{position:fixed;z-index:15;top:50%;display:flex;align-items:center;gap:6px;min-height:44px;width:auto;padding:0 14px;border:0;border-radius:22px;background:#0f6b6b;color:#fff;box-shadow:0 8px 24px #18273a40;font:600 13px system-ui;cursor:pointer}
+#st-ai-chip[data-side=l]{left:8px}
+#st-ai-chip[data-side=r]{right:8px}
+#st-ai-chip.low{top:auto;bottom:calc(var(--st-ai-bottom,0px) + 72px)}
+@media(prefers-reduced-motion:reduce){html.st-ai-sheet #st-ai{transition:none}}
 body.medixa-dark #st-ai{background:#1e1f23;color:#e6e6e9}
 body.medixa-dark #st-ai .ai-bar{border-color:#34363b}
 /* five buttons and the account chip share a phone's width */
