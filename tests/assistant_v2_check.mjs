@@ -48,7 +48,7 @@ ok((await call(1, { question: "x" }, { DB })).s === 503, "بلا أي نموذج
 // ---- سؤال عام: Gemini يفشل (حصة) ← Groq يجيب
 // حصة Flash انتهت (429) ← Flash-Lite بالمفتاح نفسه، وانتهت أيضاً ← Groq
 plan = [{ status: 429 }, { status: 429 }, { status: 200, text: "امتحانك القادم Head & Neck يوم 2026-12-10" }]; sent = [];
-let r = await call(1, { question: "متى امتحاني القادم؟", lang: "ar" }, env);
+let r = await call(1, { question: "شنو أذاكر اليوم؟", lang: "ar" }, env);
 ok(r.s === 200 && r.j.via === "groq" && /Head & Neck/.test(r.j.answer), "الانتقال التلقائي من Gemini إلى Groq");
 ok(sent[0].body.model === "gemini-flash-latest" && sent[1].body.model === "gemini-flash-lite-latest" && sent[1].url.includes("generativelanguage"), "429 على Flash ← Flash-Lite قبل المزوّد التالي");
 ok(sent[0].body.temperature === undefined && sent[0].body.max_tokens >= 4096 && sent[2].body.temperature === 0.3, "Gemini بحرارته الافتراضية وحدّ يتسع للتفكير");
@@ -62,7 +62,7 @@ r = await call(1, { question: "ثالث" }, env);
 ok(r.j.via === "gemini" && r.j.answer === "من Lite" && sent[1].body.model === "gemini-flash-lite-latest", "Lite يجيب حين تنتهي حصة Flash");
 resetCooling();
 plan = [{ status: 429 }, { status: 429 }, { status: 200, text: "امتحانك القادم Head & Neck يوم 2026-12-10" }]; sent = [];
-r = await call(1, { question: "متى امتحاني القادم؟", lang: "ar" }, env);
+r = await call(1, { question: "شنو أذاكر اليوم؟", lang: "ar" }, env);
 resetCooling();
 const sys = sent[2].body.messages[0].content;
 ok(sys.includes("الكورس 3") && sys.includes("Physiology") && sys.includes("Kidney") && sys.includes("Hall 4"), "الجدول المنشور في السياق");
@@ -76,7 +76,7 @@ ok(/say you don't know/.test(sys) && /Never invent a source/.test(sys), "تعل�
 
 // ---- طالب الكورس الثاني لا يرى الجدول ولا الامتحانات
 plan = [{ status: 200, text: "لا أعرف" }]; sent = [];
-r = await call(2, { question: "متى امتحاني؟" }, env);
+r = await call(2, { question: "شنو أراجع هذا الأسبوع؟" }, env);
 const sys2 = sent[0].body.messages[0].content;
 ok(r.s === 200 && !sys2.includes("Head & Neck") && !sys2.includes("Physiology") && sys2.includes("الجدول الجامعي الرسمي") === false && !sys2.includes("Old exam"), "الصلاحيات: طالب الكورس الثاني لا يرى جدول وامتحانات الكورس الثالث");
 

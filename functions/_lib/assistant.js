@@ -13,6 +13,7 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
+import { platformAnswer, PRIV_STUB } from "./assistant-platform.js";
 import { glossaryBlock, enTermsFromArabic, fixArabic } from "./glossary-ar.js";
 import { notifyUser } from "./push.js";
 import { audit } from "./admin.js";
@@ -939,8 +940,9 @@ async function convHistory(env, user, id) {
   try {
     const c = await env.DB.prepare("SELECT id FROM ai_conversations WHERE id = ? AND user_id = ?").bind(id, user.id).first();
     if (!c) return null;
-    const rows = (await env.DB.prepare("SELECT role, content FROM ai_messages WHERE conv_id = ? ORDER BY id DESC LIMIT 10").bind(id).all()).results || [];
-    return keepLastAnswer(rows.reverse(), 1500);
+    const rows = (await env.DB.prepare("SELECT role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id DESC LIMIT 10").bind(id).all()).results || [];
+    // جواب من بيانات الطالب الخاصة (درجات، رسائل دردشة) لا يُرسل إلى أي نموذج في الأسئلة التالية
+    return keepLastAnswer(rows.reverse().map((r) => ({ role: r.role, content: r.role === "assistant" && /"priv":1/.test(r.meta || "") ? PRIV_STUB : r.content })), 1500);
   } catch { return null; }
 }
 async function saveTurn(env, user, conv, isNew, question, answer, meta, now, replaceLast = false) {
@@ -1258,6 +1260,20 @@ export async function handleAssistant(req, env, opts = {}) {
       return { messages: [{ role: "system", content: sheetPromptFor(replyLang) + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
     }
     let platform = "", found = [];
+    // معدلي، وآخر محاضرة نزلت، وآخر رسالة في الدردشة: من ميدكسا نفسها بصلاحيات الطالب، بلا نموذج ولا خصم من الحصة
+    if (mode === "ask" && !image && String(env.ASSISTANT_PLATFORM || "1") !== "0") {
+      const pa = await (async () => {
+        const k = await studentKeys(env, user); await loadCustomSubjects(env);
+        // «وقبلها؟»: البحث نفسه بالصفحة التالية، من meta آخر جواب في محادثة الطالب نفسه
+        let prev = null;
+        if (remembered && b.conversation) {
+          const m = await env.DB.prepare("SELECT meta FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(String(b.conversation), user.id).first().catch(() => null);
+          try { const o = m && m.meta ? JSON.parse(m.meta) : null; if (o && o.pi) prev = { pi: String(o.pi), po: Number(o.po) || 0 }; } catch { /* meta تالف */ }
+        }
+        return platformAnswer(env, user, question, { explain, sem: semOf(k), manifest: (opts.kbDeps || defaultDeps(env)).manifest || null, quota: async () => { const q = await quotaNow(); return evalRun || q.open ? q : { ...q, used: Math.max(0, q.used - 1), remaining: Math.min(q.limit, q.remaining + 1) }; }, now, prev }); // هذا السؤال محجوز الآن ويُردّ، فلا يُحتسب
+      })().catch((e) => { console.error("platform answer", String(e && e.message).slice(0, 120)); return null; });
+      if (pa) return { direct: pa.text, cards: [], links: pa.links || [], priv: pa.priv, intent: pa.intent, pi: pa.pi, po: pa.po };
+    }
     if (mode === "ask") {
       const k = await studentKeys(env, user);
       const sem = semOf(k);
@@ -1308,7 +1324,7 @@ export async function handleAssistant(req, env, opts = {}) {
         const prep = await prepare(), { messages } = prep;
         if (reg.size) send({ sources: reg.cards() });
         let r = null;
-        if (prep.direct) { send({ d: prep.direct }); r = { text: prep.direct, via: "none", model: null, direct: true }; }
+        if (prep.direct) { if (prep.links && prep.links.length) send({ sources: prep.links }); send({ d: prep.direct }); r = { text: prep.direct, via: prep.intent ? "medixa" : "none", model: null, direct: true, priv: !!prep.priv, links: prep.links, pi: prep.pi || null, po: prep.po || 0 }; }
         if (!r && agentOn) {
           try { r = await runAgent({ env, messages, kmode, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
@@ -1326,14 +1342,14 @@ export async function handleAssistant(req, env, opts = {}) {
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
           }
         }
         if (r.direct) await refund().catch(() => null); // جواب «غير موجود في المصادر» لا يُحسب من حصة الطالب
-        send({ done: 1, via: r.via, ...(v14 ? { kmode } : {}), steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
+        send({ done: 1, via: r.via, ...(r.priv ? { priv: 1 } : {}), ...(v14 ? { kmode } : {}), steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         if (evalRun && e && e.attempts) send({ attempts: e.attempts });
@@ -1347,8 +1363,8 @@ export async function handleAssistant(req, env, opts = {}) {
   }
 
   try {
-    const { messages, cards, direct } = await prepare();
-    if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: [], via: "none", ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
+    const { messages, cards, direct, links, priv, intent } = await prepare();
+    if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: links || [], via: intent ? "medixa" : "none", ...(priv ? { priv: 1 } : {}), ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
     // الجلسة تمر بحدود المزوّدين اليومية وعدّ الاستهلاك (metered) مثل السؤال العادي، فلا تتجاوز الحصة المجانية
     const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true })
       : mode === "session" ? await streamChain(env, messages, 3000, fetchImpl, () => {}, () => {}, { v12: true, v14: true })

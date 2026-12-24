@@ -67,7 +67,7 @@ ok(sys().endsWith(answerRules("ar")) && /سطر مستقل/.test(sys()) && userT
 
 // 3) سؤال عن المنصة ← بياناتها كاملة
 plan = [{ sse: ["Your next exam…"] }]; sent = [];
-await ask({ question: "متى امتحاني القادم؟" }, env);
+await ask({ question: "شنو أذاكر اليوم؟" }, env); // «متى امتحاني» صار جواباً مباشراً من ميدكسا (assistant_platform_check)؛ التخطيط ما زال يمر بالنموذج مع بيانات المنصة
 ok(/Platform data \(from the site's database\)/.test(sys()), "سؤال عن الامتحانات ← بيانات المنصة");
 
 // 4) صورة صفحة كما أرسلها: «اشرح بالانكلزي» — جواب إنجليزي، بلا بحث بكلمات السؤال، وأطول
