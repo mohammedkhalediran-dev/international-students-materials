@@ -214,7 +214,7 @@ for (const f of ["0013_ai_chat", "0027_ai_conversations", "0039_ai_cooldown", "0
 let calls = 0, lastBody = null;
 const enc = new TextEncoder();
 const fetchMock = async (url, init) => { calls++; lastBody = JSON.parse(init.body); return new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: "جواب" } }] }) + "\n\n")); c.enqueue(enc.encode("data: [DONE]\n\n")); c.close(); } }), { status: 200, headers: { "content-type": "text/event-stream" } }); };
-const env2 = { ...env, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "30" };
+const env2 = { ...env, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "30", ASSISTANT_V14_USERS: "2,7" }; // يظهر أولاً لحسابات بعينها
 let t = T0;
 const post = async (body, u = A) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, explain: "ar", ...body }) });
@@ -243,6 +243,14 @@ ev = await post({ question: "كم معدلي" }, { id: 7, role: "student" });
 ok(calls === 1 && ev.some((e) => e.d && /لم تربط حسابك/.test(e.d)), "حساب آخر بلا ربط لا يرى درجات أحد");
 const off = await (async () => { const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, explain: "ar", question: "درجاتي" }) }); const res = await handleAssistant(req, { ...env2, ASSISTANT_PLATFORM: "0" }, { currentUser: async () => A, now: () => (t += 1000), fetch: fetchMock }); await new Response(res.body).text(); return calls; })();
 ok(off === 2, "ويُطفأ بـ ASSISTANT_PLATFORM=0 بلا نشر جديد");
+
+// طالب ليس في القائمة: لا تغيير، يذهب سؤاله إلى النموذج كما كان، ولا تُقرأ بياناته
+const before = calls;
+ev = await post({ question: "كم معدلي بالكورس الثاني" }, Bu);
+ok(calls === before + 1 && !ev.some((e) => e.d && /\*\*11\.5\*\*/.test(e.d)) && ev.find((e) => e.done).via !== "medixa", "طالب خارج القائمة: لا تغيير عليه حتى يُفتح للطلاب");
+ok(!JSON.stringify(lastBody.messages).includes("11.5"), "ولا تصل درجاته إلى النموذج");
+const stu = async (e) => { const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, explain: "ar", question: "كم معدلي بالكورس الثاني" }) }); const res = await handleAssistant(req, e, { currentUser: async () => Bu, now: () => (t += 1000), fetch: fetchMock, kbDeps: { manifest: async () => MAN } }); return new Response(res.body).text(); };
+ok(/\*\*11\.5\*\*/.test(await stu({ ...env2, ASSISTANT_V14: "1" })), "وبـ ASSISTANT_V14=1 يصل الطلاب كلهم");
 
 // الواجهة: الجواب الخاص لا يدخل ذاكرة المحادثة المحلية التي تُرسل لاحقاً
 const ui = readFileSync(new URL("../site/js/ai-chat.js", import.meta.url), "utf8");

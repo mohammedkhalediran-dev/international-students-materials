@@ -1261,7 +1261,8 @@ export async function handleAssistant(req, env, opts = {}) {
     }
     let platform = "", found = [];
     // معدلي، وآخر محاضرة نزلت، وآخر رسالة في الدردشة: من ميدكسا نفسها بصلاحيات الطالب، بلا نموذج ولا خصم من الحصة
-    if (mode === "ask" && !image && String(env.ASSISTANT_PLATFORM || "1") !== "0") {
+    // للمشرف ومن في ASSISTANT_V14_USERS أولاً (مثل شرح 77)، ثم للطلاب بـ ASSISTANT_V14=1 بعد أن يجربه محمد على الموقع الحقيقي
+    if (v14 && mode === "ask" && !image && String(env.ASSISTANT_PLATFORM || "1") !== "0") {
       const pa = await (async () => {
         const k = await studentKeys(env, user); await loadCustomSubjects(env);
         // «وقبلها؟»: البحث نفسه بالصفحة التالية، من meta آخر جواب في محادثة الطالب نفسه
