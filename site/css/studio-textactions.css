@@ -140,7 +140,7 @@ body.medixa-dark #st-tx{--tx-ink:#eaf1f4;--tx-soft:#9fb4c0;--tx-card:#22313c;--t
 #st-tx .st-tx-badge[hidden]{display:none}
 #st-tx .st-ta-x{margin-inline-start:auto;border-radius:50%}
 #st-tx .st-tx-src{display:flex;align-items:flex-start;gap:4px;direction:ltr;padding:4px 4px 4px 12px;border-radius:14px;background:var(--tx-card)}
-#st-tx .st-tx-q{flex:1 1 auto;min-width:0;margin:0;padding:10px 0;color:var(--tx-soft);font-size:14px;line-height:1.55;text-align:start;unicode-bidi:plaintext;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;cursor:pointer}
+#st-tx .st-tx-q{flex:1 1 auto;min-width:0;margin:0;padding:10px 0;color:var(--tx-soft);font-size:14px;line-height:1.55;text-align:start;unicode-bidi:plaintext;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:pre-line;cursor:pointer}
 #st-tx .st-tx-q.open{display:block;max-height:22vh;overflow:auto}
 #st-tx .st-ta-btn.st-tx-ic{flex:0 0 44px;width:44px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--tx-acc)}
 #st-tx .st-ta-seg{align-self:stretch;display:flex;background:var(--tx-card)}
@@ -149,7 +149,7 @@ body.medixa-dark #st-tx{--tx-ink:#eaf1f4;--tx-soft:#9fb4c0;--tx-card:#22313c;--t
 #st-tx .st-ta-msg{color:var(--tx-soft);font-size:12.5px}
 #st-tx .st-ta-msg:empty{display:none}
 #st-tx.is-done .st-ta-msg{order:3;text-align:center}
-#st-tx .st-ta-out{max-height:36vh;margin:0;padding:14px 16px;border:0;border-radius:16px;background:var(--tx-result);color:var(--tx-ink);font:500 19px/1.95 "IBM Plex Sans Arabic","Noto Naskh Arabic",system-ui,sans-serif;-webkit-user-select:text;user-select:text}
+#st-tx .st-ta-out{white-space:pre-line;max-height:36vh;margin:0;padding:14px 16px;border:0;border-radius:16px;background:var(--tx-result);color:var(--tx-ink);font:500 19px/1.95 "IBM Plex Sans Arabic","Noto Naskh Arabic",system-ui,sans-serif;-webkit-user-select:text;user-select:text}
 #st-tx .st-ta-out:lang(en){font-size:16px;line-height:1.65;direction:ltr}
 #st-tx .st-ta-out[hidden]{display:none}
 #st-tx .st-ta-acts{gap:8px}

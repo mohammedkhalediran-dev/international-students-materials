@@ -29,7 +29,7 @@ function mockAI() {
 function setup({ ai = true } = {}) {
   resetAiState();
   const AI = ai ? mockAI() : undefined;
-  const env = { DB: createMockD1(), GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: "boss@x.com", ...(AI ? { AI } : {}) };
+  const env = { DB: createMockD1(), GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: "boss@x.com", WORKERS_CHAT: "0", ...(AI ? { AI } : {}) };   // بلا نموذج لغوي: الفحوص العامة على m2m100
   let clock = Date.now();
   const call = async (method, path, body, cookie, extra = {}) => {
     const headers = { "content-type": "application/json", ...(cookie ? { cookie } : {}), ...extra };
@@ -259,6 +259,22 @@ ok(detectLang("123 456 %") === "en", "no letters → en");
   ok(res.status === 200 && body.translate === true && body.signedIn === false, "wired in functions/api/[[path]].js");
   const res2 = await onRequest({ request: new Request("https://medixa.test/api/ai/translate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: EN }) }), env, waitUntil: () => {} });
   ok(res2.status === 401 && env.AI.calls.length === 0, "entry point: guest refused before AI");
+}
+
+{
+  // 12. الترجمة بنموذج لغوي أولاً، وm2m100 احتياطاً
+  const { env, AI, call, login } = setup(); delete env.WORKERS_CHAT;
+  const stu = await login({ sub: "s", email: "s@x.com", name: "S" });
+  AI.behave = (model) => model === TRANSLATE_MODEL ? { translated_text: "احتياط" } : { response: "معدل الترشيح الكبيبي (GFR)" };
+  let r = await call("POST", "/api/ai/translate", { text: EN, to: "ar" }, stu);
+  ok(r.status === 200 && r.body.text.startsWith("معدل") && r.body.model === "workers" && AI.calls.every((c) => c.model !== TRANSLATE_MODEL), "language model translates first " + r.raw);
+  const msg = AI.calls[0].input.messages;
+  ok(msg && /medical translator/.test(msg[0].content) && msg[1].content.includes(EN), "medical prompt with the excerpt as data");
+  r = await call("POST", "/api/ai/translate", { text: EN, to: "fa" }, stu);
+  ok(r.status === 200 && r.body.to === "fa" && /Persian/.test(AI.calls[AI.calls.length - 1].input.messages[0].content), "persian target " + r.raw);
+  AI.behave = (model) => model === TRANSLATE_MODEL ? { translated_text: "احتياط" } : { response: "I cannot do that." };
+  r = await call("POST", "/api/ai/translate", { text: EN, to: "ar" }, stu);
+  ok(r.body.text === "احتياط" && r.body.model === TRANSLATE_MODEL, "an answer in the wrong language falls back " + r.raw);
 }
 
 console.log(fails ? `AI API FAIL ${fails}/${n}` : `AI API OK: ${n} checks`);
