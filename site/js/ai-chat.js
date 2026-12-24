@@ -136,7 +136,7 @@
         var pdfs = (l.files || []).filter(function (x) { return !x.draft && isPdf(x); });
         // محاضرة لها شرح مخزّن: ملفها المشروح أولاً، لأن أرقام الصفحات في الشرح أرقام صفحاته
         var f = (l.deepFile && pdfs.filter(function (x) { return x.path === l.deepFile || String(x.url || "").indexOf("api/file/" + l.deepFile) >= 0; })[0]) || pdfs[0];
-        if (f) out.push({ course: c.name, courseId: c.id, number: l.number, title: l.title || "", url: fileHref(f) });
+        if (f) out.push({ course: c.name, courseId: c.id, number: l.number, title: String(l.title || "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim(), url: fileHref(f) }); // علامات اتجاه مخفية في بعض العناوين
       });
     });
     return out;
@@ -837,7 +837,7 @@
           if (m.role === "user") { var u = add("ai-user"); u.dir = "auto"; u.appendChild(document.createTextNode(m.content)); lastQ = m.content; lastU = u; }
           else {
             var b = add("ai-bot"); var body = el("div", "ai-body"); b.appendChild(body); render(body, m.content); showSources(b, m.sources);
-            tools(b, m.content, m.sources, { mid: m.id, rating: m.rating, q: i === ms.length - 1 && lastQ && !/ \[صورة\]$/.test(lastQ) ? lastQ : "" });
+            tools(b, m.content, m.sources, { mid: m.id, rating: m.rating, priv: !!m.priv, deep: !!m.deep, q: i === ms.length - 1 && lastQ && !/ \[صورة\]$/.test(lastQ) ? lastQ : "" });
           }
         });
         if (lastU && ms.length && ms[ms.length - 1].role === "assistant" && !/ \[صورة\]$/.test(lastQ)) editable(lastU, lastQ);
@@ -1583,7 +1583,9 @@
         up.addEventListener("click", function () { setRate(1); }); down.addEventListener("click", function () { setRate(-1); });
         paint(); acts.appendChild(up); acts.appendChild(down);
       }
-      if (meta.q) {
+      // جواب من بيانات المنصة (درجات، آخر محاضرة، الدردشة...): لا نموذج فيه، فلا «أعد الجواب» ولا «فكّر بعمق»
+      if (meta.priv) { [].forEach.call(log.querySelectorAll(".ai-regen, .ai-deep"), function (b) { b.remove(); }); }
+      if (meta.q && !meta.priv) {
         [].forEach.call(log.querySelectorAll(".ai-regen"), function (b) { b.remove(); });
         var rg = iconBtn("redo", "أعد الجواب", "ai-act ai-regen");
         rg.addEventListener("click", function () { redo(box, meta.q); });
@@ -1701,7 +1703,7 @@
         wait.textContent = "";
         var body = el("div", "ai-body"); wait.appendChild(body);
         render(body, String(res.j.answer));
-        showSources(wait, res.j.sources); tools(wait, String(res.j.answer), res.j.sources, { q: mode === "ask" ? q : "" });
+        showSources(wait, res.j.sources); tools(wait, String(res.j.answer), res.j.sources, { q: mode === "ask" ? q : "", priv: !!(res.j.priv || res.j.via === "medixa") });
         history.push({ role: "user", content: q }, { role: "assistant", content: res.j.priv ? PRIV_STUB : String(res.j.answer) });
         history = history.slice(-6);
       } else if (res.status === 401) {
@@ -1785,7 +1787,7 @@
             render(body, text); showSources(wait, sources);
             if (end.conversation) onConv(end.conversation, q);
             if (end.deep) { var dl = el("p", "ai-deep-line"); dl.appendChild(ico("spark")); dl.appendChild(el("span", "", deepLine(end.deep))); wait.insertBefore(dl, body.nextSibling); }
-            tools(wait, text, sources, { mid: end.msg, q: hadPic ? "" : q, deep: !!end.deep });
+            tools(wait, text, sources, { mid: end.msg, q: hadPic ? "" : q, deep: !!end.deep, priv: !!(end.priv || end.via === "medixa") });
             history.push({ role: "user", content: q }, { role: "assistant", content: end.priv ? PRIV_STUB : text }); history = history.slice(-6);
             if (end.cut) cutShort(wait, T("الجواب طويل ولم يكتمل."), true);
           } else if (!end && text.trim()) { foldSteps(stepsBox); render(body, text); keepPartial(q, text); cutShort(wait, T("انقطع الجواب قبل أن يكتمل."), true); }
