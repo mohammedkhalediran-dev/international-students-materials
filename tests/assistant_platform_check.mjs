@@ -275,4 +275,13 @@ const ui = readFileSync(new URL("../site/js/ai-chat.js", import.meta.url), "utf8
 ok(/content: end\.priv \? PRIV_STUB : text/.test(ui) && /content: res\.j\.priv \? PRIV_STUB : String\(res\.j\.answer\)/.test(ui) && ui.includes('var PRIV_STUB = "' + PRIV_STUB + '"'), "الواجهة تضع العلامة مكان الجواب الخاص");
 ok([...PRIVATE].every((id) => SECTIONS.some((s) => s.id === id)), "كل قسم خاص في القائمة");
 
+// خطة بلا مواعيد امتحانات ومحاضرات كثيرة في عدة مواد (كما على الموقع 24 ديسمبر): تتوزع كلها في الأيام، بلا «لا يتسع الوقت»
+{
+  X("DELETE FROM exams");
+  const many = [["physiology-kidney", 3], ["medical-immunology", 4], ["biochemistry-kidney", 6], ["physiology-respiratory", 4], ["nutrition-principles", 4]]
+    .flatMap(([c, k]) => Array.from({ length: k }, (_, i) => ({ id: c + i, courseId: c, number: i + 1, title: "L" + (i + 1), type: "lecture", added: "2026-12-01", at: "2026-12-01T10:00:00Z" })));
+  const rp = await ask(A, "ابنِ لي خطة مذاكرة", { manifest: async () => many });
+  const listed = (rp.text.match(/^- (المحاضرة|مراجعة سريعة)/gm) || []).length;
+  ok(rp.priv && !/لا يتسع الوقت/.test(rp.text) && listed === many.length, "بلا امتحانات: كل المحاضرات (" + many.length + ") تدخل الخطة، ولا تُترك مادة للنهاية (وجدت " + listed + ")");
+}
 console.log("ASSISTANT PLATFORM OK: " + n + " checks");
