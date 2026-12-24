@@ -101,6 +101,9 @@ X("INSERT INTO ai_limit_requests (user_id, day_key, status, granted, created_at)
 // المرفوعات
 const MAN = [
   { id: "u1", courseId: "physiology-kidney", number: 3, title: "Renal Tubular Reabsorption", type: "lecture", added: "2026-12-20", at: "2026-12-20T10:00:00Z" },
+  { id: "u1b", courseId: "physiology-kidney", number: 3, title: "Renal Tubular Reabsorption", type: "lecture", added: "2026-12-20", at: "2026-12-20T09:00:00Z" },
+  { id: "u1c", courseId: "physiology-kidney", number: 3, title: "Renal Tubular Reabsorption", type: "lecture", added: "2026-12-20", at: "2026-12-20T08:00:00Z" },
+  { id: "u1d", courseId: "medical-immunology", number: 2, title: "\u200e\u2068مستند ممسوح ضوئيًا 3\u2069", type: "lecture", added: "2026-12-19", at: "2026-12-19T10:00:00Z" },
   { id: "u2", courseId: "medical-immunology", number: 5, title: "Complement", type: "lecture", added: "2026-12-22", at: "2026-12-22T10:00:00Z" },
   { id: "u3", courseId: "physiology-heart", number: 9, title: "ECG (الكورس الثاني)", type: "lecture", added: "2026-12-23", at: "2026-12-23T10:00:00Z" },
   { id: "u4", courseId: "physiology-kidney", number: 4, title: "Hidden", type: "lecture", added: "2026-12-23", at: "2026-12-23T11:00:00Z", showInLatest: false },
@@ -128,6 +131,8 @@ ok(/لم تربط حسابك/.test(r.text) && /grades\.html/.test(JSON.stringify
 
 r = await ask(A, "ماهي اخر محاضره نزلت");
 ok(!r.priv && /Complement/.test(r.text) && r.text.indexOf("Complement") < r.text.indexOf("Renal Tubular") && !/ECG|Hidden/.test(r.text) && r.links.some((l) => /course\.html\?id=medical-immunology#lec-5/.test(l.href)), "آخر ما نزل لمواد كورسه، الأحدث أولاً، بلا المخفي وبلا مواد كورس آخر، مع رابط المحاضرة");
+ok((r.text.match(/Renal Tubular/g) || []).length === 1, "محاضرة لها عدة ملفات تظهر مرة واحدة في «آخر ما نزل»");
+ok(/مستند ممسوح ضوئيًا 3/.test(r.text) && !/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(r.text), "علامات الاتجاه المخفية في العنوان لا تظهر");
 r = await ask(A, "آخر محاضرة بكيمياء الكلية");
 ok(/Biochem 6/.test(r.text) && r.pi === "latest" && r.po === 0, "مادة بعينها، بالاسم البديل حين لا عنوان");
 const r2 = await ask(A, "وقبلها؟", { prev: { pi: r.pi, po: r.po } });

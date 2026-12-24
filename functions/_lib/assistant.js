@@ -994,7 +994,7 @@ async function handleConversations(p, req, env, user) {
       let rows;
       try { rows = (await env.DB.prepare("SELECT id, role, content, meta, rating FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || []; }
       catch { rows = (await env.DB.prepare("SELECT id, role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || []; } // 0032 لم يُطبَّق
-      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { id: r.id, role: r.role, content: r.content, sources: meta && meta.sources || [], rating: r.rating || 0 }; }) });
+      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { id: r.id, role: r.role, content: r.content, sources: meta && meta.sources || [], rating: r.rating || 0, ...(meta && (meta.priv || meta.via === "medixa") ? { priv: 1 } : {}), ...(meta && meta.deep ? { deep: 1 } : {}) }; }) });
     }
     if (req.method === "PATCH") { // إعادة التسمية والتثبيت
       if (!sameOrigin()) return fail("forbidden", 403);
@@ -1355,12 +1355,14 @@ export async function handleAssistant(req, env, opts = {}) {
           try { r = await runAgent({ env, messages, kmode, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
-        let deepInfo = null;
+        let deepInfo = null, dr0 = null;
         if (!r && deepPress) {
           send({ deep: "thinking" });
-          const dr = await runDeep({ env, messages, fetchImpl, streamChain });
+          const dr = await runDeep({ env, messages, fetchImpl, streamChain }); dr0 = dr;
           await env.DB.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,?,?,1,0,?,0,0,0) ON CONFLICT(day, provider, model) DO UPDATE SET requests = requests + 1, ms_total = ms_total + excluded.ms_total").bind(dayUTC(now), "deep", "press", dr.ms).run().catch(() => null);
           deepInfo = { agree: dr.agree, of: dr.of, mcq: dr.mcq, joined: dr.joined, models: dr.models.map((m) => ({ id: m.id, ok: m.ok, letter: m.letter })) };
+          // نموذج واحد فقط أجاب: الجواب ليس أعمق من السؤال العادي، فلا يُحسب إلا سؤالاً واحداً
+          if (dr.of < 2 && units > 1 && !evalRun) await env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - ?) WHERE user_id=? AND day_key=?").bind(units - 1, user.id, day).run().catch(() => null);
           r = { text: dr.answer, via: "deep", model: "deep:" + dr.models.filter((m) => m.ok).map((m) => m.id).join("+") };
           send({ d: r.text });
         }
@@ -1377,7 +1379,7 @@ export async function handleAssistant(req, env, opts = {}) {
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(deepInfo ? { deep: { agree: deepInfo.agree, of: deepInfo.of } } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(deepInfo ? { deep: { agree: deepInfo.agree, of: deepInfo.of, ...(dr0 && dr0.models.some((m) => m.why) ? { why: dr0.models.filter((m) => m.why).map((m) => m.id + ": " + m.why) } : {}) } } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
