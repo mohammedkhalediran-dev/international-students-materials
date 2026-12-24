@@ -223,6 +223,8 @@ const COURSES = [
         title: "Introduction to kidney functions, renal organization, and the basic mechanisms of urine formation",
         titleAr: "مقدمة في وظائف الكلية وتنظيمها وآلية تكوين البول",
         study: true,
+        // الملف المشروح صفحةً صفحة (ملاحظات الدكتور، 13 صفحة): مسار في files/ لأن ملفات هذه المحاضرة في المستودع
+        deepFile: "فسيولوجيا-الكلية/المحاضرة-1-Physiology-of-Kidneys-Session-1.pdf",
         files: [
           { label: "Session 1 notes", path: "فسيولوجيا-الكلية/المحاضرة-1-Physiology-of-Kidneys-Session-1.pdf", added: "2026-10-15" },
           { label: "Slides: Renal Physiology", path: "فسيولوجيا-الكلية/المحاضرة-1-Kidney-Slides.pdf", added: "2026-10-15" },

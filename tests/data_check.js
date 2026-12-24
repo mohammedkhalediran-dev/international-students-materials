@@ -38,7 +38,7 @@ COURSES.forEach(c=>c.lectures.forEach(l=>{
   });
   if(t.summary!=null&&(typeof t.summary!=='string'||LAT.test(t.summary)))fail('study summary must be Arabic only '+at);
   if(t.pages!=null&&(!Array.isArray(t.pages)||!t.pages.length||t.pages.some(n=>!(Number.isInteger(n)&&n>0))))fail('study pages '+at);
-  if(d.deep&&!t.pages)fail('study deep topic needs pages '+at);
+  if(d.deep&&!t.pages&&t.id!=='exam')fail('study deep topic needs pages '+at); // مربع أسئلة السنوات السابقة لا صفحة له
   if(!t.quiz||t.quiz.length<2)fail('study quiz needs 2+ questions '+at);
   (t.quiz||[]).forEach((q,i)=>{
    if(!q.q||!Array.isArray(q.options)||q.options.length<2||q.options.length>5)fail('study quiz options '+at+'#'+i);
