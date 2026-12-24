@@ -14,7 +14,7 @@ for (const f of ["0013_ai_chat", "0027_ai_conversations", "0039_ai_cooldown", "0
 const enc = new TextEncoder();
 let sent = [];
 const fetchMock = async (url, init) => { const body = JSON.parse(init.body); sent.push(body); return new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode("data: " + JSON.stringify({ choices: [{ delta: { content: "جواب (ص 6)" } }] }) + "\n\n")); c.enqueue(enc.encode("data: [DONE]\n\n")); c.close(); } }), { status: 200, headers: { "content-type": "text/event-stream" } }); };
-const env = { DB, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "30" };
+const env = { DB, GEMINI_API_KEY: "g", AI_PROVIDERS: "gemini", DAILY_QUOTA_UNITS: "30", ASSISTANT_V14_USERS: "2" }; // لحسابات بعينها أولاً
 let t = Date.UTC(2026, 11, 24, 6);
 const ask = async (body, role = "student", e = env) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, explain: "ar", ...body }) });
@@ -29,6 +29,10 @@ let b = await ask({ question: "ليش لازم يكون الامتصاص كبي�
 let sys = b.messages[0].content;
 ok(sys.includes(STORED_NOTE) && sys.includes("حيلة الحفظ: 180 داخل") && sys.indexOf("Lecture file text") < sys.indexOf(STORED_NOTE), "السؤال العادي مع صفحات الملف: الشرح المخزّن في التعليمات بعد نص الملف");
 ok(b.messages[b.messages.length - 1].content === "ليش لازم يكون الامتصاص كبير؟", "والسؤال كما هو");
+b = await ask({ question: "ليش لازم يكون الامتصاص كبير؟", pages, stored }, "student", { ...env, ASSISTANT_V14_USERS: "" });
+ok(!b.messages[0].content.includes(STORED_NOTE) && b.messages[0].content.includes("Lecture file text"), "طالب خارج القائمة: لا تغيير عليه");
+b = await ask({ question: "ليش لازم يكون الامتصاص كبير؟", pages, stored }, "student", { ...env, ASSISTANT_V14_USERS: "", ASSISTANT_V14: "1" });
+ok(b.messages[0].content.includes(STORED_NOTE), "وبـ ASSISTANT_V14=1 يصل الطلاب كلهم");
 b = await ask({ question: "ليش لازم يكون الامتصاص كبير؟", stored });
 ok(!b.messages[0].content.includes(STORED_NOTE), "بلا صفحات ملف لا يُقبل الشرح المخزّن");
 b = await ask({ question: "ليش لازم يكون الامتصاص كبير؟", pages, stored }, "student", { ...env, ASSISTANT_STORED: "0" });
@@ -45,7 +49,8 @@ const data = W.STUDY["physiology-kidney-3"];
 const txt = ctx.storedContext(data, [{ p: 6 }, { p: 14 }]);
 ok(/^\[ص 6\]/.test(txt) && /\[ص 14\]/.test(txt) && /لماذا: /.test(txt) && /حيلة الحفظ: /.test(txt) && txt.length <= 5000, "صفحتا 6 و14: مواضيعهما بالآلية وحيلة الحفظ وأرقام الصفحات");
 ok(ctx.storedContext(data, [{ p: 99 }]) === "" && ctx.storedContext(data, []) === "", "صفحة بلا شرح مخزّن: لا شيء");
-ok(/stored: stored \|\| undefined/.test(src) && /storedLecture\(file\.url\)/.test(src) && /mode === "ask" && !img \? storedLecture/.test(src), "يُرسل مع السؤال العادي فقط، لا مع الصورة ولا الاختبار");
+ok(/var stF = file && mode === "ask" && !img && \(isAdmin\(\) \|\| v14On\)/.test(src) && /var stL = loose && \(isAdmin\(\) \|\| v14On\)/.test(src), "في الواجهة أيضاً: لحسابك وحسابات التجربة فقط");
+ok(/stored: stored \|\| undefined/.test(src) && /storedLecture\(file\.url\)/.test(src) && /mode === "ask" && !img && \(isAdmin\(\) \|\| v14On\) \? storedLecture/.test(src), "يُرسل مع السؤال العادي فقط، لا مع الصورة ولا الاختبار");
 
 // السؤال العربي بلا رقم صفحة: يجد الموضوع من الشرح المخزّن (نص الملف إنجليزي فلا يطابقه)
 const vars = src.slice(src.indexOf("  var ST_STOP"), src.indexOf("  function stNorm")) + src.slice(src.indexOf("  var ST_SYN"), src.indexOf("  function stWords"));

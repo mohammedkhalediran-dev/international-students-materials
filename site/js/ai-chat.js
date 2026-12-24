@@ -1831,7 +1831,7 @@
       // «اعد الشرح» و«كمل» بلا رقم صفحة ولا كلمة من الملف: نرسل صفحات السؤال السابق نفسها (كانت تصل كل الصفحات مقطوعة إلى 300 حرف، فقال «الصفحة 1 غير موجودة»)
       var pagesP = file ? pdfText(file.url).then(function (pg) {
         var got = pickPages(pg, q, mode !== "ask"), loose = mode === "ask" && !pageNamed(q) && !pickHit(pg, q);
-        var stL = loose ? storedLecture(file.url) : null;
+        var stL = loose && (isAdmin() || v14On) ? storedLecture(file.url) : null; // لحسابك وحسابات التجربة أولاً، مثل 77
         var byStored = stL ? loadStudy(stL.key).then(function (d) { var ps = d ? storedPages(d, q) : []; return ps.length ? pg.filter(function (x) { return ps.indexOf(x.p) >= 0; }) : null; }, function () { return null; }) : Promise.resolve(null);
         return byStored.then(function (sp) {
           if (sp && sp.length) got = sp;
@@ -1848,7 +1848,7 @@
         if (!pg || pg.some(function (x) { return x.p === n && x.t.length > 40; })) return null;
         return pageImage(file.url, n).catch(function () { return null; });
       });
-      var stF = file && mode === "ask" && !img ? storedLecture(file.url) : null;
+      var stF = file && mode === "ask" && !img && (isAdmin() || v14On) ? storedLecture(file.url) : null;
       var storedP = stF ? pagesP.then(function (pg) { return pg && pg.length ? loadStudy(stF.key).then(function (data) { return data ? storedContext(data, pg) : ""; }) : ""; }).catch(function () { return ""; }) : Promise.resolve("");
       Promise.all([pagesP, imgP, storedP]).then(function (got) {
         var pages = got[0]; img = got[1]; var stored = got[2] || "";

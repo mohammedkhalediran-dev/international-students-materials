@@ -1204,7 +1204,7 @@ export async function handleAssistant(req, env, opts = {}) {
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
   // شرح ميدكسا المكتوب والمراجع مسبقاً لصفحات السؤال (data/study): يبني عليه النموذج بدل إعادة صياغة الشريحة. نص يرسله الطالب نفسه عن محاضرته، فلا يمس غيره
-  const stored = mode === "ask" && pages.length && String(env.ASSISTANT_STORED || "1") !== "0" ? clip(b.stored, 5000) : "";
+  const stored = mode === "ask" && pages.length && (isV14(env, user) || opts.v14 === true) && String(env.ASSISTANT_STORED || "1") !== "0" ? clip(b.stored, 5000) : "";
   const json_ = mode === "quiz" || mode === "cards" || mode === "session";
   const fetchImpl = opts.fetch || fetch;
   // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
