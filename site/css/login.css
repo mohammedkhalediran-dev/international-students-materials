@@ -88,3 +88,25 @@ html[lang=en] .contact{direction:ltr}
 @keyframes to-login-nudge { 50% { transform: translateY(4px); } }
 @media (max-width: 780px) and (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) { .to-login svg { animation: none; } .to-login { transition: none; } }
+/* ft236: صفحة أقصر على التابلت واللابتوب (بطلب محمد 2026-12-25: «قلل الطول») */
+@media (min-width: 781px) {
+  .topbar { height: 64px; } .topbar nav a.active:after { bottom: -16px; } .header-logo { width: 135px; height: 48px; }
+  main { padding: 12px 3.3% 14px; min-height: calc(100vh - 64px); }
+  .intro { min-height: 620px; } .intro-copy p { margin: 8px 0; }
+  .intro h1 { line-height: 1.25; } .intro h1 .latin { font-size: clamp(48px,4.4vw,70px); line-height: 1.1; }
+  .campus-scene { inset: 250px 0 140px; } .medical-ornament { top: 270px; height: 200px; } .med-icon.dna { top: 140px; }
+  .features { bottom: 8px; gap: 8px; } .feature { min-height: 74px; } .feature small { display: none; } .feature .symbol { margin-bottom: 2px; } .feature .symbol svg { width: 26px; height: 26px; }
+  .login { min-height: 0; padding-top: 12px; padding-bottom: 12px; border-radius: 24px; }
+  .logo-holder { min-height: 0; } .login-logo { width: 140px; height: 66px; }
+  .university { margin: 2px 0 6px; font-size: 13px; line-height: 1.4; }
+  .login h2 { font-size: 26px; line-height: 1.4; }
+  .subtitle { font-size: 14px; line-height: 1.6; margin: 4px 0 6px; }
+  .actions button { min-height: 48px; margin: 6px 0; border-radius: 13px; } .g-slot { margin: 6px 0; }
+  /* المسجّل: «المتابعة» بعرض كامل، وبقية الأزرار اثنان في كل سطر */
+  .login:has(.actions > .subtitle) > .subtitle { display: none; }
+  .actions:has(> .subtitle) { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .actions > .subtitle, .actions > .subtitle + button { grid-column: 1 / -1; }
+  .actions > .subtitle ~ button { margin: 0; grid-template-columns: 30px 1fr 12px; padding: 6px 10px; font-size: 14px; }
+  .security { margin-top: 10px; padding: 8px 12px; gap: 10px; } .shield { font-size: 28px; }
+  .terms { margin-top: 8px; } .contact-btn { margin-top: 8px; padding: 5px 16px; } #notice { margin: 2px 0 0; min-height: 0; }
+}
