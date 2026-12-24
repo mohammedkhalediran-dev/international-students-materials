@@ -35,6 +35,9 @@ export const COURSES_RE = rx(B + "(?:موادي|مواد\\s*(?:كورسي|الك
 export const LECTURES_RE = rx("(?:كم|شنو|شو|ما هي|ماهي|قائم[ةه])\\s*(?:عدد\\s*)?(?:ال)?محاضر(?:ات|[ةه])\\s*(?:مادة|ب|في|ل|المادة)?\\s*\\S+|\\b(?:list|how many) (?:the )?lectures? (?:of|in|for)\\b");
 export const PROF_RE = rx("(?:منو|من|مين)\\s*(?:يدرس|يدرّس|يدرسنا|استاذ|أستاذ|دكتور|الدكتور|الأستاذ|الاستاذ)|(?:أستاذ|استاذ|دكتور|الدكتور|الأستاذ|الاستاذ)\\s*(?:مادة|ال)\\S+|(?:اسم|اسماء|أسماء)\\s*(?:ال)?(?:أستاذ|استاذ|اساتذ|أساتذ|دكاتر[ةه])|\\bwho (?:teaches|is the (?:professor|lecturer|doctor) (?:of|for))\\b");
 export const PROGRESS_RE = rx(B + "(?:تقدمي|تقدّمي|إنجازي|انجازي)" + W + "|(?:شكد|كم|شنو|شو)\\s*(?:قريت|قرأت|خلصت|باقي\\s*(?:علي|لي))|(?:المحاضرات|محاضرات)\\s*(?:التي|اللي|الي)?\\s*(?:قريتها|قرأتها|خلصتها|علمتها|علّمتها)|\\bmy progress\\b|\\bhow (?:much|many lectures) (?:have i|did i) (?:read|finish(?:ed)?)\\b");
+// «ابنِ لي خطة مذاكرة تغطي كل محاضرات موادي حتى الامتحان»: خطة تُبنى من بيانات المنصة نفسها (المحاضرات والامتحانات وما قرأه)، بلا نموذج.
+// رأينا 23 ديسمبر أن النموذج الاحتياطي كتب جدولاً عاماً «قراءة المحاضرة ومراجعة ملاحظاتك» لكل يوم.
+export const PLAN_RE = rx("(?:ابن|ابني|ابنِ|سوي|سويلي|سوّي|اعمل|اعملي|اكتب|اكتبلي|اريد|أريد|ابي|جهز|جهزلي|رتب|رتبلي|نظم|نظملي)\\s*(?:لي\\s*)?(?:ال)?(?:خط[ةه]|جدول)\\s*(?:ال)?(?:مذاكر|دراس|مراجع)|خط[ةه]\\s*(?:ال)?(?:مذاكر|دراس|مراجع)[ةه]?\\s*(?:ل|تغطي|حتى|للامتحان|لكل|للمادة|لمواد)|\\b(?:make|build|create|give) (?:me )?an? (?:study |revision )?plan\\b|\\bstudy plan\\b");
 export const PLANNER_RE = rx(B + "(?:مهامي|مهماتي|جلساتي|مخططي|خطتي الدراسية|جدول مذاكرتي)" + W + "|(?:شنو|شو|ما|ماهي)\\s*(?:عندي\\s*)?(?:مهام|جلسات)" + W + "|(?:مخطط|جلسات)\\s*(?:ال)?(?:دراس[ةه]|مذاكر[ةه])\\s*(?:مالتي|الخاص بي|عندي)|\\bmy (?:tasks|planner|study sessions|to-?dos?)\\b");
 export const FILES_RE = rx(B + "(?:ملفاتي|دفاتري|ملاحظاتي|مذكراتي)" + W + "|(?:دفتري)" + W + "|(?:شنو|شو|كم)\\s*(?:ملف|دفتر)\\s*(?:عندي|رفعت|حفظت)|\\bmy (?:files|notebooks?|notes)\\b");
 export const QUOTA_RE = rx("(?:كم|شكد|شقد)\\s*(?:سؤال|اسئل[ةه]|أسئل[ةه])\\s*(?:باقي|بقى|بقي|متبقي|يبقى|ضل|ظل)|" + B + "(?:حدي|حدّي|رصيدي|حصتي)" + W + "|(?:حد|حصة|حصه)\\s*(?:ال)?(?:مساعد|اسئل[ةه]|أسئل[ةه])|طلب\\s*(?:ال)?زياد[ةه]\\s*(?:ال)?(?:حد|حدي)|\\bhow many (?:questions|messages) (?:do i have )?left\\b|\\bmy (?:daily )?(?:limit|quota)\\b");
@@ -51,7 +54,7 @@ export const FOLLOW_RE = rx("^\\s*(?:و\\s*)?(?:قبلها|قبله|اللي ق�
 /* الترتيب يحدد الأولوية حين يحمل السؤال كلمتين: الأخص قبل الأعم */
 const ORDER = [
   ["grades", GRADES_RE], ["chat", CHAT_RE], ["dm", DM_RE], ["latest", LATEST_RE], ["anatomy", ANATOMY_RE], ["exams", EXAMS_RE],
-  ["timetable", TIMETABLE_RE], ["planner", PLANNER_RE], ["quota", QUOTA_RE], ["activity", ACTIVITY_RE], ["progress", PROGRESS_RE],
+  ["timetable", TIMETABLE_RE], ["plan", PLAN_RE], ["planner", PLANNER_RE], ["quota", QUOTA_RE], ["activity", ACTIVITY_RE], ["progress", PROGRESS_RE],
   ["files", FILES_RE], ["fav", FAV_RE], ["reports", REPORTS_RE], ["notif", NOTIF_RE], ["ann", ANN_RE], ["prof", PROF_RE],
   ["lectures", LECTURES_RE], ["courses", COURSES_RE], ["account", ACCOUNT_RE]
 ];
@@ -62,7 +65,7 @@ export function platformIntent(q) {
   return null;
 }
 // ما هو خاص بالطالب ولا يُرسل إلى نموذج لاحقاً
-export const PRIVATE = new Set(["grades", "dm", "chat", "progress", "planner", "files", "quota", "account", "anatomy", "activity", "fav", "notif", "reports"]);
+export const PRIVATE = new Set(["grades", "dm", "chat", "progress", "plan", "planner", "files", "quota", "account", "anatomy", "activity", "fav", "notif", "reports"]);
 // أقسام المنصة كلها، وحال كل منها (القائمة التي يُتحقق بها أن شيئاً لم يُنسَ؛ tests/assistant_platform_check.mjs)
 export const SECTIONS = [
   { id: "grades", ar: "الدرجات والمعدل", covered: true },
@@ -77,6 +80,7 @@ export const SECTIONS = [
   { id: "timetable", ar: "الجدول الجامعي", covered: true },
   { id: "progress", ar: "تقدّم الطالب (المقروء والمراجعة ووضع الدراسة)", covered: true },
   { id: "planner", ar: "مخطط الدراسة والمهام", covered: true },
+  { id: "plan", ar: "خطة مذاكرة حتى الامتحان", covered: true, note: "تُبنى من محاضرات كل مادة ومواعيد امتحاناتها وما علّمه الطالب مقروءاً" },
   { id: "files", ar: "دفتري وملفاتي", covered: true },
   { id: "fav", ar: "المفضلة", covered: true },
   { id: "quota", ar: "حد المساعد اليومي وطلب الزيادة", covered: true },
@@ -419,7 +423,78 @@ async function reportsAnswer(env, user, q, ar) {
   return { text: t("بلاغاتك:", "Your reports:") + "\n" + rows.map((r) => "- " + when(r.created_at, ar) + " · " + st(r.status) + ": " + clip(r.body, 100) + (r.admin_note ? "\n  " + t("رد المشرف: ", "Admin reply: ") + clip(r.admin_note, 160) : "")).join("\n") };
 }
 
-const RUN = { grades: gradesAnswer, latest: latestAnswer, chat: chatAnswer, dm: dmAnswer, ann: annAnswer, exams: examsAnswer, timetable: timetableAnswer, courses: coursesAnswer, lectures: lecturesAnswer, prof: profAnswer, progress: progressAnswer, planner: plannerAnswer, fav: favAnswer, files: filesAnswer, quota: quotaAnswer, account: accountAnswer, anatomy: anatomyAnswer, activity: activityAnswer, notif: notifAnswer, reports: reportsAnswer };
+/* ---------- خطة مذاكرة حتى الامتحان ----------
+   كل محاضرات المادة (لا أسئلة الأساتذة وحدها)، والمقروء يأخذ مراجعة سريعة لا قراءة كاملة، والأقرب امتحاناً أولاً،
+   ويوم مراجعة كل خمسة أيام، ومراجعة شاملة في اليوم الذي قبل الامتحان. */
+async function planAnswer(env, user, q, ar, { sem, manifest, now }) {
+  const t = L(ar), S = TIMETABLE_SEMESTERS.includes(sem) ? sem : user.role === "admin" ? 3 : null;
+  const link = [{ site: false, course: t("المخطط", "Planner"), title: t("مخطط الدراسة", "Study planner"), href: "workspace.html?view=planner" }];
+  if (!S) return { text: t("اختر كورسك أولاً من الصفحة الرئيسية، فأعرف موادك وامتحاناتك.", "Pick your term on the home page first, so I know your courses and exams.") };
+  let ids = narrow(coursesInQuestion(q), S).filter((id) => COURSE_SEMESTERS[id].semester === S);
+  if (!ids.length) ids = myCourseIds(S, user);
+  const today = dayKey(now);
+  // المحاضرات: المرفوعات وفهرس المساعد معاً، برقمها وعنوانها وعدد صفحاتها
+  const up = manifest ? ((await manifest()) || []).filter((e) => e && ids.includes(e.courseId) && Number(e.number) > 0 && (!e.type || e.type === "lecture")) : [];
+  const kb = await env.DB.prepare("SELECT course_id, number, title, pages FROM kb_docs WHERE course_id IN (" + ids.map(() => "?").join(",") + ") AND number IS NOT NULL AND kind = 'lecture'").bind(...ids).all().then((r) => r.results || []).catch(() => []);
+  const lec = new Map(); // id -> Map(number -> {title, pages})
+  for (const e of up) { const m = lec.get(e.courseId) || new Map(); if (!m.has(e.number)) m.set(e.number, { title: e.title || e.label || "", pages: 0 }); lec.set(e.courseId, m); }
+  for (const r of kb) { const m = lec.get(r.course_id) || new Map(); const x = m.get(r.number) || { title: r.title || "", pages: 0 }; x.pages = Math.max(x.pages, Number(r.pages) || 0); if (!x.title) x.title = r.title || ""; m.set(r.number, x); lec.set(r.course_id, m); }
+  const k = await keysOf(env, user.id, ["ms.read"]), read = k["ms.read"] && typeof k["ms.read"] === "object" ? k["ms.read"] : {};
+  // أقرب امتحان قادم لكل مادة (بالاسم كما في جدول الامتحانات)
+  const ex = (await env.DB.prepare("SELECT subject, date FROM exams WHERE semester = ? AND date >= ? ORDER BY date").bind(S, today).all().catch(() => ({ results: [] }))).results || [];
+  const examOf = (id) => { const names = subjNames([id]); const hit = ex.find((x) => names.some((n) => norm(x.subject).includes(n) || n.includes(norm(x.subject)))); return hit ? hit.date : null; };
+  const courses = ids.map((id) => {
+    const m = lec.get(id) || new Map(), done = new Set(numsOf(read[id]));
+    const all = [...m.keys()].sort((a, b) => a - b);
+    return { id, exam: examOf(id), items: all.map((n) => ({ n, pages: m.get(n).pages, read: done.has(n) })) };
+  }).filter((c) => c.items.length);
+  if (!courses.length) return { text: t("لا محاضرات مرفوعة لمواد كورسك بعد، فلا أستطيع بناء خطة منها.", "No lectures are uploaded for your term's courses yet, so I can't build a plan from them."), links: link };
+  const noExam = courses.filter((c) => !c.exam).map((c) => cname(c.id, ar));
+  const last = courses.reduce((m, c) => (c.exam && c.exam > m ? c.exam : m), addDays(today, 13));
+  const end = courses.every((c) => !c.exam) ? addDays(today, 13) : last;
+  for (const c of courses) if (!c.exam) c.exam = addDays(end, 1); // بلا موعد: حتى آخر الخطة
+  const days = []; for (let d = today; d <= end && days.length < 60; d = addDays(d, 1)) days.push({ d, tasks: [] });
+  const pending = courses.map((c) => ({ c, left: c.items.filter((x) => !x.read).concat(c.items.filter((x) => x.read)) }));
+  let streak = 0;
+  for (const day of days) {
+    const examToday = courses.filter((c) => c.exam === day.d);
+    if (examToday.length) { for (const c of examToday) day.tasks.push({ kind: "exam", c }); streak = 0; continue; }
+    const eve = courses.filter((c) => addDays(day.d, 1) === c.exam);
+    if (eve.length) { for (const c of eve) day.tasks.push({ kind: "eve", c }); streak = 0; continue; }
+    if (streak === 4) { day.tasks.push({ kind: "review" }); streak = 0; continue; }
+    // المادة التي امتحانها أقرب ولها ما بقي؛ تُضاعف المحاضرات حين يضيق الوقت
+    const open = pending.filter((p) => p.left.length && p.c.exam > day.d).sort((a, b) => a.c.exam.localeCompare(b.c.exam));
+    if (!open.length) { day.tasks.push({ kind: "free" }); streak++; continue; }
+    // الأيام المتاحة فقط: يوم امتحان أي مادة أو اليوم الذي قبله محجوز للمراجعة، فلا يُحسب
+    const busy = (d) => courses.some((c) => c.exam === d || addDays(d, 1) === c.exam);
+    const p = open[0], room = Math.max(1, days.filter((x) => x.d >= day.d && x.d < addDays(p.c.exam, -1) && !busy(x.d)).length);
+    const per = Math.min(3, Math.max(1, Math.ceil(p.left.length / room)));
+    for (let i = 0; i < per && p.left.length; i++) { const it = p.left.shift(); day.tasks.push({ kind: it.read ? "recap" : "study", c: p.c, it }); }
+    streak++;
+  }
+  const missed = pending.filter((p) => p.left.length);
+  const dn = (d) => (ar ? DAYS_AR : DAYS_EN)[new Date(d + "T00:00:00Z").getUTCDay()];
+  const pg = (it) => (it.pages ? t(" (" + it.pages + " صفحة)", " (" + it.pages + " pages)") : "");
+  const line = (x) => {
+    if (x.kind === "exam") return t("امتحان ", "Exam: ") + cname(x.c.id, ar);
+    if (x.kind === "eve") return t("مراجعة شاملة لمادة ", "Full review of ") + cname(x.c.id, ar) + t("، ثم أسئلة الأساتذة السابقة و«راجع أخطائي»", ", then past exam questions and «Review my mistakes»");
+    if (x.kind === "review") return t("يوم مراجعة: «راجع أخطائي» واختبار قصير على محاضرات الأيام الماضية", "Review day: «Review my mistakes» and a short quiz on the past days' lectures");
+    if (x.kind === "free") return t("يوم خفيف: مراجعة ما قرأته", "Light day: go over what you read");
+    if (x.kind === "recap") return t("مراجعة سريعة للمحاضرة ", "Quick recap of lecture ") + x.it.n + t(" من ", " of ") + cname(x.c.id, ar) + t(" (علّمتها مقروءة)", " (marked read)");
+    return t("المحاضرة ", "Lecture ") + x.it.n + t(" من ", " of ") + cname(x.c.id, ar) + pg(x.it) + t("، ثم «اختبرني» عليها", ", then «Quiz me» on it");
+  };
+  const total = courses.reduce((s, c) => s + c.items.length, 0), unread = courses.reduce((s, c) => s + c.items.filter((x) => !x.read).length, 0);
+  const out = [t("خطة من اليوم حتى " + end + " تغطي كل المحاضرات المرفوعة (" + total + "، منها " + unread + " لم تعلّمها مقروءة):", "A plan from today to " + end + " covering every uploaded lecture (" + total + ", " + unread + " not marked read):")];
+  const shown = days.slice(0, 31);
+  for (const day of shown) out.push("**" + dn(day.d) + " " + day.d + "**\n" + day.tasks.map((x) => "- " + line(x)).join("\n"));
+  if (days.length > shown.length) out.push(t("والأيام بعدها على النمط نفسه.", "The days after follow the same pattern."));
+  if (missed.length) out.push(t("لا يتسع الوقت قبل الامتحان لكل المحاضرات في: ", "Not enough days before the exam for every lecture of: ") + missed.map((p) => cname(p.c.id, ar)).join(ar ? "، " : ", ") + t(". تحتاج أكثر من ثلاث محاضرات في بعض الأيام.", ". Some days need more than three lectures."));
+  if (noExam.length) out.push(t("لا موعد امتحان منشوراً لـ: ", "No exam date is published for: ") + noExam.join(ar ? "، " : ", ") + t("، فوزعتها حتى آخر الخطة.", ", so I spread them to the end of the plan."));
+  out.push(t("المحاضرات التي ستعلّمها مقروءة تخرج من الخطة حين تطلبها مرة أخرى.", "Lectures you mark as read drop out when you ask for the plan again."));
+  return { text: out.join("\n\n"), links: link.concat(courses.slice(0, 4).map((c) => ({ site: false, courseId: c.id, course: cname(c.id, ar), title: t("صفحة المادة", "Course page"), href: "course.html?id=" + encodeURIComponent(c.id) }))) };
+}
+
+const RUN = { plan: planAnswer, grades: gradesAnswer, latest: latestAnswer, chat: chatAnswer, dm: dmAnswer, ann: annAnswer, exams: examsAnswer, timetable: timetableAnswer, courses: coursesAnswer, lectures: lecturesAnswer, prof: profAnswer, progress: progressAnswer, planner: plannerAnswer, fav: favAnswer, files: filesAnswer, quota: quotaAnswer, account: accountAnswer, anatomy: anatomyAnswer, activity: activityAnswer, notif: notifAnswer, reports: reportsAnswer };
 export const PAGED = new Set(["latest", "chat", "dm", "ann", "exams", "timetable"]);
 
 // يرجع { intent, text, links, priv, pi, po } أو null (ليس سؤال منصة: يكمل المساعد كالعادة)
