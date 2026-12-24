@@ -41,7 +41,7 @@ export function judgePrompt(base, mcq, answers) {
 
 // messages: رسائل السؤال العادي كما بناها المساعد (التعليمات والمصادر والذاكرة ثم السؤال)، فيبقى السياق نفسه.
 // يرجع { answer, agree, of, letter, models }؛ يرمي خطأً فيه attempts إن لم يُجب أي نموذج
-export async function runDeep({ env, messages, fetchImpl, streamChain, maxOut = 1800 }) {
+export async function runDeep({ env, messages, fetchImpl, streamChain, maxOut = 1800, judgeExtra = "" }) {
   const sys = messages[0] && messages[0].role === "system" ? messages[0].content : "";
   const rest = sys ? messages.slice(1) : messages;
   const question = String((rest.filter((m) => m.role === "user").slice(-1)[0] || {}).content || "");
@@ -59,9 +59,10 @@ export async function runDeep({ env, messages, fetchImpl, streamChain, maxOut = 
   if (!got.length) { const e = new Error("deep_no_answer"); e.attempts = runs.flatMap((x) => (x.reason && x.reason.attempts) || []); throw e; }
   let text = null, judge = null;
   if (got.length >= 2) {
-    const msgs = [{ role: "system", content: judgePrompt(sys, mcq, got.map((g) => stripFinal(g.text).slice(0, 6000))) }, ...rest];
-    try { judge = await streamChain(deepEnv(env, DEEP_JUDGE), msgs, 2400, fetchImpl, noop, noop, { v12: true, v14: true }); }
-    catch { try { judge = await streamChain(env, msgs, 2400, fetchImpl, noop, noop, { v12: true, v14: true }); } catch { judge = null; } }
+    const msgs = [{ role: "system", content: judgePrompt(sys, mcq, got.map((g) => stripFinal(g.text).slice(0, 6000))) + judgeExtra }, ...rest];
+    const judgeOut = Math.max(2400, maxOut);
+    try { judge = await streamChain(deepEnv(env, DEEP_JUDGE), msgs, judgeOut, fetchImpl, noop, noop, { v12: true, v14: true }); }
+    catch { try { judge = await streamChain(env, msgs, judgeOut, fetchImpl, noop, noop, { v12: true, v14: true }); } catch { judge = null; } }
     text = judge && judge.text && judge.text.trim() ? judge.text : null;
   }
   // جمع لم ينجح أو نموذج واحد أجاب: جواب الأكثرية (أو الوحيد) كما هو

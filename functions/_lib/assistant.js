@@ -7,7 +7,7 @@
 // قبل الجواب يبحث في فهرس نصوص كل المحاضرات المرفوعة ودليل الموقع (kb.js) ويذكر المحاضرة والصفحة.
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
 import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker, quizRules, cardRules, stickySkill } from "./skills.js";
-import { deepExplainOn, noSay, deepRules, cleanAround, contextBlocks, cacheable, wantsFresh, cacheKey, readCache, writeCache, deepEnv } from "./deep-explain.js";
+import { deepExplainOn, noSay, deepRules, cleanAround, contextBlocks, cacheable, wantsFresh, cacheKey, readCache, writeCache, deepEnv, flagNumbers, JUDGE_NUMBERS } from "./deep-explain.js";
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
@@ -1455,7 +1455,7 @@ export async function handleAssistant(req, env, opts = {}) {
         if (!r && prep.cached) { send({ d: prep.cached }); r = { text: prep.cached, via: "cache", model: null, direct: true }; }
         if (!r && deepPress) {
           send({ deep: "thinking" });
-          const dr = await runDeep({ env, messages, fetchImpl, streamChain }); dr0 = dr;
+          const dr = await runDeep({ env, messages, fetchImpl, streamChain, ...(deepUser ? { maxOut: 6000, judgeExtra: JUDGE_NUMBERS } : {}) }); dr0 = dr;
           await env.DB.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,?,?,1,0,?,0,0,0) ON CONFLICT(day, provider, model) DO UPDATE SET requests = requests + 1, ms_total = ms_total + excluded.ms_total").bind(dayUTC(now), "deep", "press", dr.ms).run().catch(() => null);
           deepInfo = { agree: dr.agree, of: dr.of, mcq: dr.mcq, joined: dr.joined, models: dr.models.map((m) => ({ id: m.id, ok: m.ok, letter: m.letter })) };
           // نموذج واحد فقط أجاب: الجواب ليس أعمق من السؤال العادي، فلا يُحسب إلا سؤالاً واحداً
@@ -1469,6 +1469,11 @@ export async function handleAssistant(req, env, opts = {}) {
           r = await streamChain(deepEx ? deepEnv(env) : teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
           if (checker) { const rest = checker.flush(); if (rest) send({ d: rest }); r.text = checker.text(r.text); }
         } else if (checker && !r.direct && r.text) { const fixed = checker.text(r.text); if (fixed !== r.text) { r.text = fixed; send({ reset: 1 }); send({ d: fixed }); } }
+        // حارس الأرقام (للمشرف): جواب عن صفحات ملف فيه رقم ليس فيها يُعلَّم سطره
+        if (deepUser && mode === "ask" && pages.length && !r.direct && r.text) {
+          const marked = flagNumbers(r.text, [question, ...pages.map((x) => x.t), ...((prep.sources && prep.sources.pages) || []).map((x) => x.t)].join("\n"), explain);
+          if (marked !== r.text) { r.text = marked; send({ reset: 1 }); send({ d: marked }); }
+        }
         // بلا مصادر أيضاً: «(م0، ص 0)» يخترعه النموذج أحياناً، فيظهر شارة صفحة وهمية
         if (reg.size || /م\s?\d/.test(r.text || "")) {
           const chk = checkCitations(r.text, reg.size);

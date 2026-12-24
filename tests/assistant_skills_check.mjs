@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant } from "../functions/_lib/assistant.js";
 import { partA, pickSkill, skillBlock, makeQuoteChecker, MODE_TEXT, stickySkill } from "../functions/_lib/skills.js";
+import { flagNumbers } from "../functions/_lib/deep-explain.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
@@ -117,5 +118,12 @@ await askAs("student", { question: "اشرح لي الصفحة 6", pages: six, s
 ok(sent.length === before + 2 && !/وماذا لو اختل|PREVPAGE/.test(sys()) && /الوضع: اشرح صفحة/.test(sys()), "الطلاب بلا تغيير ولا شرح مخزّن");
 for (const q of ["ما الخصية؟", "اختبرني", "قارن بين أ وب", "الكلمات الصعبة", "ادرس معي", "كمل"]) { await askAs("admin", { question: q, pages: six, stream: true }); ok(!/نطق|هايبو|Pronunciation/.test(sys()), "بلا نطق للمشرف: " + q); }
 for (const m of ["quiz", "cards", "sheet", "session"]) { await askAs("admin", { question: "", mode: m, pages: six, explain: "ar" }, env, fetchMock); ok(!/النطق:|هايبو|Pronunciation \(/.test(sys()), "بلا نطق في " + m); }
+
+// ---- حارس الأرقام
+const fn = flagNumbers("1. تقسم إلى 250 فصيصاً (ص 6)\nتستغرق 74 يوماً\nتستغرق 74 يوماً (إضافة)\n> 99 days\nمن 3 طبقات", "about 250 lobules");
+ok(fn.split("\n")[1].includes("رقم ليس في المحاضرة") && fn.split("\n").filter((x) => x.includes("رقم ليس")).length === 1, "رقم ليس في المحاضرة يُعلَّم وحده: " + fn);
+reply = "تستغرق العملية 74 يوماً.";
+ok((await askAs("admin", { question: "كم يوماً؟", pages: six, stream: true })).includes("رقم ليس في المحاضرة"), "المشرف: يُعلَّم في البث");
+ok(!(await askAs("student", { question: "كم يوماً؟", pages: six, stream: true })).includes("رقم ليس"), "الطلاب بلا تغيير");
 
 console.log("ASSISTANT SKILLS OK: " + n + " checks");

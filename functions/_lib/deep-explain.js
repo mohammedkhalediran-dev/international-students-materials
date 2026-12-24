@@ -90,3 +90,19 @@ export async function writeCache(env, key, text) {
 }
 // الأقوى أولاً للشرح: Gemini Flash (نحو 20 طلباً مجانياً في اليوم) ثم Flash-Lite ثم Workers AI
 export const deepEnv = (env) => ({ ...env, GEMINI_ORDER: "main", AI_EFFORT: "medium", AI_FIRST_BYTE_MS: env.AI_FIRST_BYTE_MS || "30000" });
+
+/* ---------- حارس الأرقام (رقم لم يكن في المحاضرة، 24 ديسمبر) ----------
+   كل رقم من خانتين فأكثر (أو عشري أو نسبة) ليس في نص الصفحات ولا في السؤال يُعلَّم سطره، ما لم يكن معلَّماً «إضافة» أصلاً. */
+const digits = (s) => String(s || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/٫/g, ".").replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
+const numbersIn = (s) => digits(s).match(/\d+(?:\.\d+)?%?/g) || [];
+export function flagNumbers(text, source, explain = "ar") {
+  const known = new Set(numbersIn(source).map((x) => x.replace("%", "")));
+  const note = explain === "en" ? " (addition: number not in the lecture)" : " (إضافة: رقم ليس في المحاضرة)";
+  return String(text || "").split("\n").map((line) => {
+    if (/^\s*(?:>|#|\|)/.test(line) || /إضافة|⚠️|\(addition/.test(line)) return line;
+    const body = line.replace(/^\s*\d+[.)]\s+/, "").replace(/\(\s*(?:ص|p\.?)\s*\d+\s*\)/g, "");
+    const odd = numbersIn(body).some((x) => (x.length > 1) && !known.has(x.replace("%", "")));
+    return odd ? line + note : line;
+  }).join("\n");
+}
+export const JUDGE_NUMBERS = "\nNumbers: state a number, dose, size or percentage only if it is in the lecture text above; any other number must be followed by (إضافة). Never invent one.";
