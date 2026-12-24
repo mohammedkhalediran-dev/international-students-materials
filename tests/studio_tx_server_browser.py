@@ -16,7 +16,7 @@ try:
       window.SpeechSynthesisUtterance = class { constructor(t){ this.text = t; } set voice(v){} };""")
     def api(r):
         if r.request.url.endswith('status'): return r.fulfill(json={'translate': True, 'explain': True, 'signedIn': True})
-        sent.append(json.loads(r.request.post_data)); r.fulfill(json={'ok': True, 'to': 'ar', 'text': 'الانقسامات\n• الانقسام الانتصافي الأول\n• الانقسام الانتصافي الثاني'})
+        sent.append(json.loads(r.request.post_data)); time.sleep(0.6); r.fulfill(json={'ok': True, 'to': 'ar', 'text': 'الانقسامات\n• الانقسام الانتصافي الأول\n• الانقسام الانتصافي الثاني'})
     ctx.route('**/api/ai/*', api)
     g = ctx.new_page(); g.on('pageerror', lambda e: errs.append(str(e)) if 'Transition' not in str(e) else None)
     g.goto(reader(BASE, URL)); g.wait_for_selector('section.page .st-text span', timeout=20000); g.wait_for_timeout(800)

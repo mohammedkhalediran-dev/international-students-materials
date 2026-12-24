@@ -649,7 +649,7 @@
     if (!t) return;
     if (!sy) return toast('هذا المتصفح لا يدعم النطق. جرّب Chrome أو Safari.');
     const tok = ++sayTok, name = { ar: 'عربي', fa: 'فارسي', en: 'إنجليزي' }[code];
-    const voices = sy.getVoices() || [], mine = voices.filter(v => String(v.lang).toLowerCase().startsWith(code)), voice = mine.find(v => v.localService) || mine[0];
+    const voices = sy.getVoices() || [], mine = voices.filter(v => String(v.lang).toLowerCase().startsWith(code)), want = code === 'ar' ? 'ar-SA' : code === 'fa' ? 'fa-IR' : 'en-US', voice = mine.find(v => String(v.lang).replace('_', '-') === want) || mine[0];
     if (voices.length && !voice) return toast('لا يوجد في جهازك صوت ' + name + '. أضفه من إعدادات «تحويل النص إلى كلام» في الجهاز.');
     const parts = []; for (const s of t.match(/[^.!?؟;؛]+[.!?؟;؛]*/g) || [t]) for (let i = 0; i < s.length; i += 180) parts.push(s.slice(i, i + 180));
     let started = false;
@@ -659,8 +659,7 @@
       try {
         for (const p of parts) {
           const u = new SpeechSynthesisUtterance(p);
-          if (voice) u.voice = voice;
-          u.lang = voice ? voice.lang : code === 'ar' ? 'ar-SA' : code === 'fa' ? 'fa-IR' : 'en-US'; u.rate = 0.85;
+          u.lang = voice ? String(voice.lang).replace('_', '-') : want; u.rate = 0.85;
           u.onstart = () => { started = true; };
           u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') fail(); };
           sy.speak(u);
@@ -802,7 +801,7 @@
     const show_ = s => {
       if (tok !== P.tok) return;
       P.gnote.hidden = !(s.acts || []).some(b => b.id === 'st-tx-google');
-      P.el.classList.toggle('is-done', !!s.out); P.el.classList.toggle('is-wait', !!s.busy && s.pct == null);
+      P.el.classList.toggle('is-done', !!s.out); P.el.classList.toggle('is-wait', !!s.busy && s.pct == null && !s.out);
       P.bar.hidden = s.pct == null; if (s.pct != null) { P.bar.firstChild.style.width = s.pct + '%'; P.bar.setAttribute('aria-valuenow', s.pct); }
       P.out.lang = s.out ? (s.to || P.to) : ''; showTerms(P, s.terms); render(P, s);
     };
@@ -844,7 +843,10 @@
     if (med && med.exact) return show_({ msg: 'من المعجم الطبي الموحد (منظمة الصحة العالمية).', out: med.exact, acts: tools(med.exact, P.to) });
     if (text.length > MAX && !first2000) return show_({ msg: 'النص المحدد طويل (' + text.length + ' حرفاً)، والخدمة تترجم 2000 حرف في كل مرة.', acts: [btn('st-tx-more', 'ترجم أول 2000 حرف فقط', () => runTranslate(true), true)] });
     show_({ busy: true, msg: 'جارٍ الترجمة…' });
-    const r = await aiPost(P, 'translate', { text: cut(text), to: P.to }); if (tok !== P.tok) return;
+    const req = aiPost(P, 'translate', { text: cut(text), to: P.to }); let done = false;
+    /* المترجم على الجهاز محمّل: تظهر ترجمته فوراً، ثم تحل محلها ترجمة الخادم الأدق */
+    if (devOk) MT.has(P.to).then(h => h && !done && tok === P.tok ? MT.translate(text, P.to) : '').then(q => { if (q && !done && tok === P.tok) show_({ busy: true, msg: 'ترجمة أولية، تتحسن الآن…', out: q }); }).catch(() => {});
+    const r = await req; done = true; if (tok !== P.tok) return;
     const out = r.status === 200 && r.j.ok === true && typeof r.j.text === 'string' ? r.j.text.trim() : '';
     const lang = { ar: 'إلى العربية', en: 'إلى الإنجليزية', fa: 'إلى الفارسية' };
     if (out) return show_({ msg: 'ترجمة آلية ' + lang[r.j.to || P.to] + (first2000 ? ' لأول 2000 حرف' : '') + '؛ راجعها مع المحاضرة.', out, to: r.j.to || P.to, terms: med && med.list, acts: [...tools(out, r.j.to || P.to)] });

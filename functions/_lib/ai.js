@@ -6,7 +6,7 @@
 //   POST /api/ai/translate {text, to?}      → {ok, text, from, to, model}   ('ar' | 'en' | 'fa'؛ الافتراضي اللغة الأخرى)
 //   POST /api/ai/explain   {text, mode}     → {ok, text, mode, model}       (mode: 'short' | 'detailed')
 import { currentUser as defaultCurrentUser } from "./auth.js";
-import { runChain } from "./assistant.js";
+import { providerChain, providerFetch, aiRun, aiText } from "./assistant.js";
 
 export const TRANSLATE_MODEL = "@cf/meta/m2m100-1.2b";
 export const EXPLAIN_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -118,13 +118,35 @@ export function translateMessages(text, to) {
 }
 const inScript = (out, to) => to === "en" || /\p{Script=Arabic}/u.test(out);
 
+/* الطالب ينتظر الترجمة أمام الشاشة: نماذج سريعة بلا تفكير طويل، ومهلة قصيرة لكل محاولة (لا سلسلة المساعد المتأنية) */
+export const FAST_WORKERS = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const FAST_ORDER = ["groq", "gemini", "openrouter", "workers"], FAST_MS = 8000;
+async function fastChat(env, messages, maxTokens, fetchImpl = fetch) {
+  const chain = providerChain(env).sort((a, b) => FAST_ORDER.indexOf(a.name) - FAST_ORDER.indexOf(b.name));
+  for (const p of chain) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), FAST_MS);
+    try {
+      let out = "";
+      if (p.name === "workers") out = aiText(await aiRun(env, FAST_WORKERS, { messages, max_tokens: maxTokens, temperature: 0.2 }, FAST_MS));
+      else {
+        const q = p.name === "gemini" && p.lite ? { ...p, model: p.lite } : p;   // Lite أسرع وحصته أكبر
+        const r = await providerFetch(q, fetchImpl, messages, maxTokens, env, {}, ctl.signal);
+        if (r.ok) out = aiText(await r.json());
+      }
+      if (out) return { text: out, via: p.name };
+    } catch (e) { console.warn("[ai] translate " + p.name + " failed " + errCode(e)); }
+    finally { clearTimeout(timer); }
+  }
+  throw new Error("no_provider");
+}
+
 async function translate(env, text, to, fetchImpl) {
   const detected = detectLang(text);
   const target = to || other(detected);
   // اختار الطالب اللغة نفسها التي كُشفت: الكشف تقريبي، فالمصدر هو الأخرى
   const source = target === detected ? other(target) : detected;
   try {
-    const r = await runChain(env, translateMessages(text, target), 3000, fetchImpl);
+    const r = await fastChat(env, translateMessages(text, target), Math.min(3000, 400 + text.length * 2), fetchImpl);
     const out = String(r.text || "").replaceAll(OPEN, "").replaceAll(CLOSE, "").trim();
     if (out && inScript(out, target)) return { ok: true, text: out, from: source, to: target, model: r.via };
   } catch (e) { console.warn("[ai] translate chain failed " + errCode(e)); }
