@@ -312,6 +312,14 @@
     ST_SYN.forEach(function (s) { if (s[0].test(t) && out.indexOf(s[1]) < 0) out.push(s[1]); });
     return out;
   }
+  /* محرك الشرح العميق (للمشرف): الصفحة التي قبل المطلوبة والتي بعدها، وعنوان القسم (أقرب شريحة عنوان قبلها) */
+  function pageAround(all, got) {
+    if (!all || !got || !got.length || got.length > 4) return {};
+    var lo = Math.min.apply(null, got.map(function (x) { return x.p; })), hi = Math.max.apply(null, got.map(function (x) { return x.p; }));
+    var before = all.filter(function (x) { return x.p < lo; }), after = all.filter(function (x) { return x.p > hi; });
+    var head = before.slice(-6).reverse().filter(function (x) { return x.t.length < 90; })[0];
+    return { around: before.slice(-1).concat(after.slice(0, 1)), section: head ? head.t : "" };
+  }
   function storedPages(data, q) {
     var words = stWords(q), tops = (data && data.topics) || [], syn = ST_SYN.map(function (x) { return x[1]; }); // مصطلح الجزء المذكور يزن أكثر
     if (!words.length || !tops.length) return [];
@@ -1876,6 +1884,7 @@
       toEnd();
       ctl = window.AbortController ? new AbortController() : null;
       // «اعد الشرح» و«كمل» بلا رقم صفحة ولا كلمة من الملف: نرسل صفحات السؤال السابق نفسها (كانت تصل كل الصفحات مقطوعة إلى 300 حرف، فقال «الصفحة 1 غير موجودة»)
+      var near = {};
       var pagesP = file ? pdfText(file.url).then(function (pg) {
         var got = pickPages(pg, q, mode !== "ask"), loose = mode === "ask" && !pageNamed(q) && !pickHit(pg, q);
         var stL = loose && (isAdmin() || v14On) ? storedLecture(file.url) : null; // لحسابك وحسابات التجربة أولاً، مثل 77
@@ -1883,7 +1892,7 @@
         return byStored.then(function (sp) {
           if (sp && sp.length) got = sp;
           else if (loose && lastPick && lastPick.url === file.url) got = lastPick.pages;
-          if (mode === "ask") lastPick = { url: file.url, pages: got };
+          if (mode === "ask") { lastPick = { url: file.url, pages: got }; if (isAdmin()) near = pageAround(pg, got); }
           return got;
         });
       }, function () { return null; }) : Promise.resolve(null);
@@ -1910,6 +1919,7 @@
             question: q, mode: mode, lang: lang(), explain: explainSet(), kmode: isAdmin() || v14On ? kmode() : undefined, stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
             courseName: file ? file.course : (noFile ? "" : opts.courseName),
             lectureTitle: file ? file.title : (noFile ? "" : opts.lectureTitle),
+            around: near.around, section: near.section || undefined,
             pages: pages || [], context: (pages && pages.length) || noFile ? "" : opts.context, stored: stored || undefined,
             history: mode === "ask" ? history : [],
             deep: deep || undefined,

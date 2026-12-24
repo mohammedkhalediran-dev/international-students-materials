@@ -7,6 +7,7 @@
 // قبل الجواب يبحث في فهرس نصوص كل المحاضرات المرفوعة ودليل الموقع (kb.js) ويذكر المحاضرة والصفحة.
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
 import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker, quizRules, cardRules, stickySkill } from "./skills.js";
+import { deepExplainOn, noSay, deepRules, cleanAround, contextBlocks, cacheable, wantsFresh, cacheKey, readCache, writeCache, deepEnv } from "./deep-explain.js";
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
@@ -1324,8 +1325,13 @@ export async function handleAssistant(req, env, opts = {}) {
     let prevSkill = 0; try { prevSkill = Number(last && last.meta && JSON.parse(last.meta).skill) || 0; } catch { /* meta تالف */ }
     skill = stickySkill(question, prevSkill) || skill;
   }
+  // محرك الشرح العميق: لحساب المشرف وحده (deep-explain.js). opts.deepEx للقياس «قبل وبعد» من فحص المشرف
+  const deepUser = opts.deepEx != null ? !!opts.deepEx : deepExplainOn(env, user);
+  const deepEx = deepUser && useSkills && skill === 1 && !image && pages.length > 0;
+  const around = deepEx ? cleanAround(b.around, pages) : [], section = deepEx ? clip(b.section, 160) : "";
+  const cacheOn = deepEx && !evalRun && pages.length <= 2 && cacheable(question);
   const teach = skills ? v14 && skill === 1 : v14 && mode === "ask" && !image && !smallTalkQ(question) && EXPLAIN_RE.test(question) && !isMcqQ(question) && String(env.ASSISTANT_TEACH || "1") !== "0";
-  const maxOut = teach ? 6000 : deep || skill === 1 ? 4000 : 2500;
+  const maxOut = deepEx ? 8000 : teach ? 6000 : deep || skill === 1 ? 4000 : 2500;
   const lastUser = history.filter((m) => m.role === "user").slice(-1)[0], lastBot = history.filter((m) => m.role === "assistant").slice(-1)[0];
   const searchQ = follow ? clip(((lastUser && lastUser.content) || "") + " " + ((lastBot && lastBot.content) || ""), 500) : question;
   // الوكيل (أدوات، طلبان أو أكثر) فقط لما يحتاج أداة: اختبار، بطاقات، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة.
@@ -1345,11 +1351,12 @@ export async function handleAssistant(req, env, opts = {}) {
       const of = Math.max(1, Math.min(40, Number(b.part && b.part.of) || 1)), part = Math.max(1, Math.min(of, Number(b.part && b.part.n) || 1));
       const missed = (Array.isArray(b.missed) ? b.missed : []).slice(0, 4).map((x) => clip(x, 200)).filter(Boolean);
       const src = pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n");
-      return { messages: [{ role: "system", content: sessionPrompt({ explain, part, of, course, lecture, missed }) + (skills ? "\n- Begin explain with two lines: where this part sits in the lecture and why it matters." : "") + (explain === "ar" ? "\n" + glossaryBlock(src) : "") + "\n\nLecture text:\n" + src }, { role: "user", content: question }], cards: [] };
+      const sys = sessionPrompt({ explain, part, of, course, lecture, missed }) + (skills ? "\n- Begin explain with two lines: where this part sits in the lecture and why it matters." : "") + (explain === "ar" ? "\n" + glossaryBlock(src) : "");
+      return { messages: [{ role: "system", content: (deepUser ? noSay(sys) : sys) + "\n\nLecture text:\n" + src }, { role: "user", content: question }], cards: [] };
     }
     if (mode === "sheet") { // ورقة مذاكرة لملف المحاضرة المختار: المصطلح، النطق، الشرح، حيلة الحفظ، الصفحة
       const src = pages.length ? pages.map((x) => "[p." + x.p + "] " + x.t).join("\n") : context;
-      return { messages: [{ role: "system", content: sheetPromptFor(replyLang) + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
+      return { messages: [{ role: "system", content: (deepUser ? noSay(sheetPromptFor(replyLang)) : sheetPromptFor(replyLang)) + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
     }
     let platform = "", found = [];
     // معدلي، وآخر محاضرة نزلت، وآخر رسالة في الدردشة: من ميدكسا نفسها بصلاحيات الطالب، بلا نموذج ولا خصم من الحصة
@@ -1404,7 +1411,14 @@ export async function handleAssistant(req, env, opts = {}) {
     // أسماء عربية معتمدة فقط للمصطلحات الظاهرة هنا، وإلا يبقى المصطلح الإنجليزي (النماذج تخترع ترجمات خاطئة)
     if (rulesLast && (explain === "ar" || replyLang !== "en")) parts.push(glossaryBlock([question, parts.slice(1).join("\n")].join("\n")));
     // النص الذي تُطابَق به الاقتباسات: صفحات الملف، وإلا مقاطع المحاضرات
-    const sources = { pages, excerpts: !pages.length && found.length ? parts.find((x) => x.startsWith("Lecture excerpts:")) || "" : "" };
+    const sources = { pages: [...pages, ...around], excerpts: !pages.length && found.length ? parts.find((x) => x.startsWith("Lecture excerpts:")) || "" : "" };
+    if (deepEx) {
+      // تعليمات الشرح العميق تحل محل الجزء أ والوضع 1
+      const system = [deepRules(explain), course ? "Course: " + course : "", lecture ? "Lecture: " + lecture : "", ...contextBlocks({ around, section, pages }), kmode !== "both" ? kmodeRule(kmode, explain, { sources: true, image: false }) : ""].filter(Boolean).join("\n\n");
+      let cached = null, key = null;
+      if (cacheOn) { key = await cacheKey({ explain, kmode, pages, around, section }); if (!wantsFresh(question)) cached = await readCache(env, key); }
+      return { messages: [{ role: "system", content: system }, ...(cacheOn ? [] : history), { role: "user", content: question }], cards: reg.cards(), sources, cached, key };
+    }
     if (useSkills) parts.push([
       languageRule(explain),
       smallTalk ? "" : partA(explain),
@@ -1415,7 +1429,7 @@ export async function handleAssistant(req, env, opts = {}) {
     else if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain, { sources: found.length > 0 || pages.length > 0 || !!context.trim(), teach, image: !!image }) + (teach ? "\n" + teachRule(explain) : "") : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
     const asked = v12 ? question + v12Tail(question, history, explain, smallTalk) : question + langTail(replyLang); // v12: ذيل الإنجليزية فقط حين لم يطلب الطالب العربية
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
-    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards(), sources };
+    return { messages: [{ role: "system", content: deepUser ? noSay(parts.join("\n\n")) : parts.join("\n\n") }, ...history, userMsg], cards: reg.cards(), sources };
   };
 
   // البث: الكلمات تصل للطالب فور كتابتها بدل انتظار الجواب كاملاً
@@ -1434,10 +1448,11 @@ export async function handleAssistant(req, env, opts = {}) {
         let r = null;
         if (prep.direct) { if (prep.links && prep.links.length) send({ sources: prep.links }); send({ d: prep.direct }); r = { text: prep.direct, via: prep.intent ? "medixa" : "none", model: null, direct: true, priv: !!prep.priv, links: prep.links, pi: prep.pi || null, po: prep.po || 0 }; }
         if (!r && agentOn) {
-          try { r = await runAgent({ env, messages, kmode, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
+          try { r = await runAgent({ env, messages, kmode, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: deepUser ? noSay(sheetPromptFor(replyLang)) : sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
         }
         let deepInfo = null, dr0 = null;
+        if (!r && prep.cached) { send({ d: prep.cached }); r = { text: prep.cached, via: "cache", model: null, direct: true }; }
         if (!r && deepPress) {
           send({ deep: "thinking" });
           const dr = await runDeep({ env, messages, fetchImpl, streamChain }); dr0 = dr;
@@ -1451,7 +1466,7 @@ export async function handleAssistant(req, env, opts = {}) {
         const checker = useSkills && !smallTalk && prep.sources && (prep.sources.pages.length || prep.sources.excerpts) ? makeQuoteChecker({ ...prep.sources, explain, strict: skill === 1 }) : null;
         const out = (d) => { const x = checker ? checker.push(d) : d; if (x) send({ d: x }); };
         if (!r) {
-          r = await streamChain(teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
+          r = await streamChain(deepEx ? deepEnv(env) : teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
           if (checker) { const rest = checker.flush(); if (rest) send({ d: rest }); r.text = checker.text(r.text); }
         } else if (checker && !r.direct && r.text) { const fixed = checker.text(r.text); if (fixed !== r.text) { r.text = fixed; send({ reset: 1 }); send({ d: fixed }); } }
         // بلا مصادر أيضاً: «(م0، ص 0)» يخترعه النموذج أحياناً، فيظهر شارة صفحة وهمية
@@ -1464,6 +1479,7 @@ export async function handleAssistant(req, env, opts = {}) {
           const tidy = tidyAnswer(r.text, { question, mcq: isMcqQ(question) && skill !== 4, noSources: !reg.size && !pages.length && !context.trim(), smallTalk });
           if (tidy !== String(r.text).trim()) { r.text = tidy; send({ reset: 1 }); send({ d: tidy }); }
         }
+        if (prep.key && !r.direct && !r.cut && r.text) await writeCache(env, prep.key, r.text);
         let conversation = null, msg = null;
         if (mode === "ask" && !evalRun && !gone) {
           const isNew = !remembered;

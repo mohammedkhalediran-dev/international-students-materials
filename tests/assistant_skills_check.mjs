@@ -99,4 +99,23 @@ DB._db.prepare("INSERT INTO ai_mistakes(user_id, qkey, item, file, course, misse
 await call({ question: "راجعني" });
 ok(/Which cell is innate\?/.test(sys()) && !/OTHER STUDENT/.test(sys()), "المراجعة من أخطاء الطالب وحده");
 
+// ---- محرك الشرح العميق: للمشرف وحده
+const askAs = async (role, body, e = env, fetch = streamMock) => { const res = await handleAssistant(new Request("https://x/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), e, { currentUser: async () => ({ id: role === "admin" ? 1 : 5, role }), now: () => (t += 1000), fetch }); const txt = await res.text(); let out = ""; for (const x of txt.split("\n\n")) { if (!x.startsWith("data: ")) continue; const ev2 = JSON.parse(x.slice(6)); if (ev2.reset) out = ""; if (ev2.d) out += ev2.d; } return out; };
+const kv = new Map(); const kenv = { ...env, LECTURES: { get: async (k) => kv.get(k) || null, put: async (k, v) => void kv.set(k, v) } };
+const six = [{ p: 6, t: "Dense irregular connective tissue capsule: tunica albuginea divides testis into about 250 lobules" }];
+const near = { around: [{ p: 5, t: "PREVPAGE text" }, { p: 10, t: "NEXTPAGE text" }], section: "Testes" };
+reply = "## الصورة الكاملة\n" + "شرح طويل. ".repeat(100);
+await askAs("admin", { question: "اشرح لي الصفحة 6", pages: six, stream: true, ...near }, kenv);
+ok(/## الصورة الكاملة/.test(sys()) && /وماذا لو اختل/.test(sys()) && /Section title: Testes/.test(sys()) && /PREVPAGE/.test(sys()) && /NEXTPAGE/.test(sys()), "المشرف: المحرك العميق مع ما قبل وما بعد وعنوان القسم");
+ok(!/نطق الكلمة الصعبة|هايبو|كوندرياك/.test(sys()), "بلا نطق");
+ok(sent.at(-1).model === "gemini-flash-latest" && sent.at(-1).max_tokens >= 8000, "الأقوى أولاً: " + sent.at(-1).model);
+const before = sent.length; const again = await askAs("admin", { question: "اشرح الصفحة 6", pages: six, stream: true, ...near }, kenv);
+ok(sent.length === before && again.startsWith("## الصورة"), "الشرح المخزّن: بلا طلب ثانٍ");
+await askAs("admin", { question: "أعد شرح الصفحة 6", pages: six, stream: true, ...near }, kenv);
+ok(sent.length === before + 1, "«أعد الشرح» يكتبه من جديد");
+await askAs("student", { question: "اشرح لي الصفحة 6", pages: six, stream: true, ...near }, kenv);
+ok(sent.length === before + 2 && !/وماذا لو اختل|PREVPAGE/.test(sys()) && /الوضع: اشرح صفحة/.test(sys()), "الطلاب بلا تغيير ولا شرح مخزّن");
+for (const q of ["ما الخصية؟", "اختبرني", "قارن بين أ وب", "الكلمات الصعبة", "ادرس معي", "كمل"]) { await askAs("admin", { question: q, pages: six, stream: true }); ok(!/نطق|هايبو|Pronunciation/.test(sys()), "بلا نطق للمشرف: " + q); }
+for (const m of ["quiz", "cards", "sheet", "session"]) { await askAs("admin", { question: "", mode: m, pages: six, explain: "ar" }, env, fetchMock); ok(!/النطق:|هايبو|Pronunciation \(/.test(sys()), "بلا نطق في " + m); }
+
 console.log("ASSISTANT SKILLS OK: " + n + " checks");
