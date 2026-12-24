@@ -13,6 +13,12 @@
     return /^[A-Za-z0-9._\-\/?=&%#]+$/.test(n) && n.indexOf("//") === -1 && n.indexOf(":") === -1 ? n.replace(/^\//, "") : "index.html";
   }
 
+  /* ---------- سهم «الدخول إلى المنصة» (الهاتف): يختفي حين تظهر أزرار الدخول ---------- */
+  var toLogin = $("toLogin");
+  if (toLogin && "IntersectionObserver" in window) {
+    new IntersectionObserver(function (es) { var e = es[0]; toLogin.classList.toggle("gone", e.isIntersecting || e.boundingClientRect.top < 0); }, { rootMargin: "0px 0px -90px 0px" }).observe($("actions"));
+  }
+
   /* ---------- نافذة التواصل ---------- */
   var dlg = $("contact");
   function openContact() { if (dlg && !dlg.open && dlg.showModal) dlg.showModal(); }

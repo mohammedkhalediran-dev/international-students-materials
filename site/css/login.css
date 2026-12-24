@@ -83,3 +83,8 @@ html[lang=en] .contact{direction:ltr}
 @media (max-width: 1100px) { .features { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; width: 100%; max-width: 440px; direction: rtl; } .feature { width: 100%; min-width: 0; min-height: 70px; justify-content: flex-start; padding: 9px 2px 6px; border-radius: 13px; } .feature .symbol { margin: 0 0 3px; } .feature .symbol svg { width: 24px; height: 24px; } .feature b { font-size: 10.5px; line-height: 1.35; } .feature small { display: none; } }
 @media (max-width: 780px) { .intro { min-height: 610px; } .campus-scene { bottom: 162px; } }
 @media (min-width: 781px) and (max-width: 1100px) { .intro { min-height: 790px; } .campus-scene { bottom: 170px; } }
+.to-login { display: none; }
+@media (max-width: 780px) { .to-login { display: flex; align-items: center; gap: 8px; position: fixed; z-index: 20; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); direction: rtl; white-space: nowrap; padding: 12px 22px; border-radius: 30px; background: #086af5; color: #fff; font-weight: 800; font-size: 15px; text-decoration: none; box-shadow: 0 8px 24px #086af55c; transition: opacity .2s, visibility .2s; } .to-login svg { animation: to-login-nudge 1.4s ease-in-out infinite; } .to-login.gone { opacity: 0; visibility: hidden; } }
+@keyframes to-login-nudge { 50% { transform: translateY(4px); } }
+@media (max-width: 780px) and (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media (prefers-reduced-motion: reduce) { .to-login svg { animation: none; } .to-login { transition: none; } }
