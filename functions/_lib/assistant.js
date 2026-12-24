@@ -1326,7 +1326,7 @@ export async function handleAssistant(req, env, opts = {}) {
     skill = stickySkill(question, prevSkill) || skill;
   }
   // محرك الشرح العميق: لحساب المشرف وحده (deep-explain.js). opts.deepEx للقياس «قبل وبعد» من فحص المشرف
-  const deepUser = opts.deepEx != null ? !!opts.deepEx : deepExplainOn(env, user);
+  const deepUser = skills && (opts.deepEx != null ? !!opts.deepEx : deepExplainOn(env, user)); // ASSISTANT_SKILLS=0 يعيد كل شيء كما كان
   const deepEx = deepUser && useSkills && skill === 1 && !image && pages.length > 0;
   const around = deepEx ? cleanAround(b.around, pages) : [], section = deepEx ? clip(b.section, 160) : "";
   const cacheOn = deepEx && !evalRun && pages.length <= 2 && cacheable(question);
