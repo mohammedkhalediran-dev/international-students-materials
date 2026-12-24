@@ -45,10 +45,10 @@
   const svg = d => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 
   /* ---------- tools ---------- */
-  /* «تحديد نص» (the I-beam): the ink engine hands it the Pencil and the mouse, and the finger when the finger draws.
+  /* «تحديد نص» (the I-beam): the ink engine hands it the Pencil and the mouse (never the finger, which scrolls).
      Tap = the word under it (on release); press + drag = a range by character; a tap while something is selected only
-     dismisses; a tap on a saved text highlight opens its popover. (When the finger scrolls — Pencil mode — the finger's
-     taps and long presses are read further down, in «gestures».) */
+     dismisses; a tap on a saved text highlight opens its popover. (The finger's taps and long
+     presses are read further down, in «gestures».) */
   let sd = null;
   M.registerTool('select', {
     down(pg, e, p) {
@@ -346,8 +346,8 @@
     const touch = e.pointerType === 'touch'; if (touch && touches.size > 1) return;
     const sec = t.closest('section'), p = sec && sec.__p; if (p && p.kind === 'src') loadModel(p.id);
     const onInk = !!t.closest('canvas.ink'), pm = !!(M.penMode && M.penMode()), tool = S.tool;
-    if (tool === 'select' && onInk && (!touch || !pm)) return;        /* the select tool itself (above) */
-    const nav = tool === 'hand' || !onInk || (touch && pm);
+    if (tool === 'select' && onInk && !touch) return;                 /* the Pencil / mouse: the select tool itself (above) */
+    const nav = tool === 'hand' || !onInk || (touch && (pm || tool === 'select'));   /* in «تحديد نص» the finger scrolls, as everywhere on a phone */
     if (!nav && !touch) { tsClear(); return; }                       /* the Pencil / mouse draws, erases or picks objects */
     tp = { id: e.pointerId, type: e.pointerType, p, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, draw: !nav, lpT: 0, mode: null };
     if (touch && nav && onInk && p) { const t0 = tp; t0.lpT = setTimeout(() => longPress(t0), 480); }
@@ -638,15 +638,40 @@
   }
   /* «نطق»: يقرأ النص أو الترجمة بصوت الجهاز عند الضغط فقط. lang: 'ar' أو 'en' */
   function speak(text, lang) {
-    const t = String(text || '').trim().slice(0, 2000), code = lang === 'ar' ? 'ar' : 'en';
+    const t = String(text || '').trim().slice(0, 2000), code = lang === 'ar' || lang === 'fa' ? lang : 'en';
     if (!t) return;
     try {
       const sy = window.speechSynthesis; if (!sy || !window.SpeechSynthesisUtterance) return;
       sy.cancel();
       const u = new SpeechSynthesisUtterance(t);
-      u.lang = code === 'ar' ? 'ar-SA' : 'en-US'; u.rate = 0.8;
+      u.lang = code === 'ar' ? 'ar-SA' : code === 'fa' ? 'fa-IR' : 'en-US'; u.rate = 0.8;
       sy.speak(u);
     } catch {}
+  }
+  const SPEAK = '<path d="M4 9.5h3.5L12 6v12l-4.500-3.500H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>';
+  function iconBtn(id, label, icon, fn) { const b = btn(id, '', fn); b.classList.add('st-tx-ic'); b.innerHTML = svg(icon); b.title = label; b.setAttribute('aria-label', label); return b; }
+  /* under a result: listen and copy, with a short «done» mark on the copy button itself */
+  function tools(out, to) {
+    const say = btn('st-tx-speak', '', () => speak(out, to === 'en' ? 'en' : to)), cp = btn('st-tx-copy', '', async () => { await copyText(out, 'نُسخت الترجمة.'); cp.lastChild.textContent = 'نُسخ ✓'; setTimeout(() => { cp.lastChild.textContent = 'نسخ'; }, 1600); });
+    say.innerHTML = svg(SPEAK) + '<span>استماع</span>'; cp.innerHTML = svg(ICON.copy) + '<span>نسخ</span>'; say.classList.add('st-tx-tool'); cp.classList.add('st-tx-tool');
+    return [cp, say];
+  }
+  /* the medical terms of the selected text with their dictionary Arabic; a tap copies one */
+  function showTerms(P, list) {
+    const box = P.terms; box.replaceChildren(); box.hidden = !(list && list.length); if (box.hidden) return;
+    box.append(el('h3', 'st-tx-th', 'المصطلحات الطبية'));
+    for (const [en, ar] of list) {
+      const b = el('button', 'st-tx-term'), e = el('span', 'st-tx-en', en), a = el('span', 'st-tx-ar', ar); b.type = 'button'; e.dir = 'ltr'; e.lang = 'en'; b.append(a, e);
+      b.onmousedown = x => x.preventDefault(); b.onclick = () => copyText(en + ' — ' + ar, 'نُسخ المصطلح.'); box.append(b);
+    }
+  }
+  /* phones: the sheet is dragged down by its header to close */
+  function swipeClose(P, head) {
+    let y0 = null; const d = P.el;
+    head.addEventListener('pointerdown', e => { if (!PHONE.matches || e.target.closest('button')) return; y0 = e.clientY; head.setPointerCapture(e.pointerId); });
+    head.addEventListener('pointermove', e => { if (y0 != null) d.style.transform = 'translateY(' + Math.max(0, e.clientY - y0) + 'px)'; });
+    const end = e => { if (y0 == null) return; const dy = e.clientY - y0; y0 = null; d.style.transform = ''; if (dy > 70 && e.type === 'pointerup') closePanel(P); };
+    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
   }
   function quoteView(text) { const q = el('p', 'st-ta-quote', text.length > 240 ? text.slice(0, 240) + '…' : text); q.dir = 'auto'; return q; }
   function slots(P, d) {
@@ -699,19 +724,60 @@
   /* ----- ترجمة ----- */
   const TX = { id: 'st-tx', pre: 'st-tx', kind: 'tx', tok: 0, ctl: null, a: null, to: 'ar' }; panels.push(TX);
   function openTranslate(a, from) {
-    TX.a = a; TX.to = langOf(textOf(a)) === 'ar' ? 'en' : 'ar';
-    const d = panel(TX, 'ترجمة');
-    d.append(quoteView(textOf(a)), btn('st-tx-speak-src', 'نطق النص', () => speak(textOf(a), langOf(textOf(a)))), seg('اتجاه الترجمة', 'to', [['ar', 'إلى العربية'], ['en', 'إلى الإنجليزية']], TX.to, v => { TX.to = v; runTranslate(false); }));
+    const mine = localStorage.getItem('ms.lang') === 'fa' ? 'fa' : 'ar';
+    TX.a = a; TX.to = langOf(textOf(a)) === 'ar' ? 'en' : mine; TX.online = false;
+    const d = panel(TX, 'ترجمة'), head = d.firstChild, src = textOf(a);
+    const mark = el('span', 'st-tx-mark'); mark.innerHTML = svg(ICON.tr); head.prepend(mark);
+    TX.badge = el('span', 'st-tx-badge', 'بلا إنترنت'); TX.badge.hidden = true; head.querySelector('h2').after(TX.badge);
+    const card = el('div', 'st-tx-src'), q = el('p', 'st-tx-q', src.replace(/\s*\n\s*/g, ' ')); q.dir = 'auto';
+    q.onclick = () => { q.classList.toggle('open'); placeAgain(d); };   /* a long selection: tap to read it all */
+    card.append(q, iconBtn('st-tx-speak-src', 'نطق النص', SPEAK, () => speak(src, langOf(src))));
+    d.append(card);   /* a choice of direction only where there is one: an English line is not offered «to English» */
+    const ways = langOf(src) === 'ar' ? [['en', 'إلى الإنجليزية']] : mine === 'fa' ? [['fa', 'إلى الفارسية'], ['ar', 'إلى العربية']] : [['ar', 'إلى العربية']];
+    if (ways.length > 1) d.append(seg('اتجاه الترجمة', 'to', ways, TX.to, v => { TX.to = v; TX.online = false; runTranslate(false); }));
     slots(TX, d);
-    TX.note = el('p', 'st-ta-note', 'يُرسل النص المحدد فقط إلى خدمة الترجمة في MEDIXA.'); TX.gnote = el('p', 'st-ta-note', 'زر Google يفتح موقع Google في تبويب جديد ويرسل إليه النص المحدد.'); TX.gnote.hidden = true;
-    d.append(TX.note, TX.gnote);
+    TX.bar = el('div', 'st-tx-bar'); TX.bar.hidden = true; TX.bar.setAttribute('role', 'progressbar'); TX.bar.setAttribute('aria-label', 'تنزيل المترجم'); TX.bar.append(el('i'));
+    TX.msg.after(TX.bar);
+    TX.terms = el('div', 'st-tx-terms'); TX.terms.hidden = true; TX.out.after(TX.terms);
+    TX.note = el('p', 'st-ta-note', ''); TX.gnote = el('p', 'st-ta-note', 'زر Google يفتح موقع Google في تبويب جديد ويرسل إليه النص المحدد.'); TX.gnote.hidden = true;
+    d.append(TX.note, TX.gnote); swipeClose(TX, head);
     openPanel(TX, from, a); runTranslate(false);
   }
   async function runTranslate(first2000) {
     const P = TX, tok = ++P.tok, text = textOf(P.a);
     if (P.ctl) { P.ctl.abort(); P.ctl = null; }
     const google = () => btn('st-tx-google', 'افتح في Google Translate', () => openExternal(gtUrl(text, P.to)));
-    const show_ = s => { if (tok !== P.tok) return; P.gnote.hidden = !(s.acts || []).some(b => b.id === 'st-tx-google'); render(P, s); };
+    const show_ = s => {
+      if (tok !== P.tok) return;
+      P.gnote.hidden = !(s.acts || []).some(b => b.id === 'st-tx-google');
+      P.el.classList.toggle('is-done', !!s.out); P.el.classList.toggle('is-wait', !!s.busy && s.pct == null);
+      P.bar.hidden = s.pct == null; if (s.pct != null) { P.bar.firstChild.style.width = s.pct + '%'; P.bar.setAttribute('aria-valuenow', s.pct); }
+      P.out.lang = s.out ? (s.to || P.to) : ''; showTerms(P, s.terms); render(P, s);
+    };
+    /* on the device first: English into Arabic or Persian needs no internet and sends nothing */
+    const MT = window.MedixaMT, local = !P.online && P.to !== 'en' && langOf(text) !== 'ar' && MT && MT.supported;
+    P.badge.hidden = !local; P.note.textContent = local ? '' : 'يُرسل النص المحدد فقط إلى خدمة الترجمة في MEDIXA.'; P.note.hidden = !!local;
+    if (local) {
+      const net = () => { const b = btn('st-tx-online', 'ترجمة عبر الإنترنت', () => { P.online = true; runTranslate(false); }); b.classList.add('st-tx-link'); return b; };
+      try {
+        if (!(await MT.has(P.to))) {
+          if (!navigator.onLine) return show_({ msg: 'المترجم لم يتحمّل على هذا الجهاز بعد. اتصل بالإنترنت مرة واحدة ليتحمّل، ثم يعمل بلا إنترنت.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true)] });
+          show_({ busy: true, pct: 0, msg: 'جارٍ تنزيل المترجم، مرة واحدة فقط…', acts: [net()] });
+          await MT.download(P.to, n => show_({ busy: true, pct: n, msg: 'جارٍ تنزيل المترجم: ' + n + '%', acts: [net()] }));
+          if (tok !== P.tok) return;
+        }
+        show_({ busy: true, msg: 'جارٍ الترجمة على جهازك…' });
+        const med = P.to === 'ar' ? await MT.lookup(text).catch(() => null) : null; if (tok !== P.tok) return;
+        /* a selected term is answered by the dictionary itself, not by the engine */
+        if (med && med.exact) return show_({ msg: 'من المعجم الطبي الموحد (منظمة الصحة العالمية).', out: med.exact, acts: [...tools(med.exact, P.to), net()] });
+        const out = await MT.translate(text, P.to); if (tok !== P.tok) return;
+        if (!out) throw new Error('empty');
+        return show_({ msg: med && med.list.length ? 'ترجمة آلية على جهازك؛ المصطلحات من المعجم الطبي الموحد.' : 'ترجمة آلية على جهازك؛ راجع المصطلح الطبي مع النص الإنجليزي.', terms: med && med.list, out, acts: [...tools(out, P.to), net()] });
+      } catch (e) {
+        if (tok !== P.tok) return;
+        return show_({ msg: 'تعذّر المترجم على الجهاز الآن.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true), net(), google()] });
+      }
+    }
     show_({ busy: true, msg: 'جارٍ التحقق من خدمة الترجمة…' });
     const sv = await aiStatus(); if (tok !== P.tok) return;
     if (!sv) return show_({ msg: 'تعذّر الاتصال بخادم MEDIXA الآن. تحقّق من الإنترنت ثم أعد المحاولة.', acts: [btn('st-tx-retry', 'إعادة المحاولة', () => runTranslate(first2000), true), google()] });
@@ -721,7 +787,7 @@
     show_({ busy: true, msg: 'جارٍ الترجمة…' });
     const r = await aiPost(P, 'translate', { text: cut(text), to: P.to }); if (tok !== P.tok) return;
     const out = r.status === 200 && r.j.ok === true && typeof r.j.text === 'string' ? r.j.text.trim() : '';
-    if (out) return show_({ msg: 'ترجمة آلية ' + ((r.j.to || P.to) === 'en' ? 'إلى الإنجليزية' : 'إلى العربية') + (first2000 ? ' لأول 2000 حرف' : '') + '؛ راجعها مع المحاضرة.', out, acts: [btn('st-tx-speak', 'نطق الترجمة', () => speak(out, (r.j.to || P.to) === 'en' ? 'en' : 'ar')), btn('st-tx-copy', 'نسخ الترجمة', () => copyText(out, 'نُسخت الترجمة'))] });
+    if (out) return show_({ msg: 'ترجمة آلية ' + ((r.j.to || P.to) === 'en' ? 'إلى الإنجليزية' : 'إلى العربية') + (first2000 ? ' لأول 2000 حرف' : '') + '؛ راجعها مع المحاضرة.', out, to: r.j.to || P.to, acts: [...tools(out, r.j.to || P.to)] });
     const f = failure(P, r, runTranslate, first2000, []);
     if (r.status === 401 || r.status === 503 || r.status === 0 || r.status >= 500) f.acts.push(google());
     show_(f);

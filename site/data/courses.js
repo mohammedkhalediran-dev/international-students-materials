@@ -228,6 +228,16 @@ const COURSES = [
           { label: "Slides: Renal Physiology", path: "فسيولوجيا-الكلية/المحاضرة-1-Kidney-Slides.pdf", added: "2026-10-15" },
           { label: "Guyton & Hall 2026, Chapter 26", path: "فسيولوجيا-الكلية/المحاضرة-1-Guyton-Chapter-26.pdf", added: "2026-10-15" }
         ]
+      },
+      {
+        // الملفات مرفوعة من صفحة الرفع وتُدمج هنا عبر MS.applyUploads. study: شرح مخزّن عميق لكل صفحة (data/study/physiology-kidney-3.js)
+        number: 3,
+        title: "Renal Tubular Reabsorption and Secretion",
+        titleAr: "إعادة الامتصاص والإفراز في الأنابيب الكلوية",
+        study: true,
+        // الملف المشروح صفحةً صفحة (ملاحظات الدكتور، 22 صفحة): المساعد يعرض شرحه المخزّن لـ«اشرح لي الصفحة N» من هذا الملف
+        deepFile: "8b340d2a-076c-48cb-9dad-13dc123f0065",
+        files: []
       }
     ]
   },

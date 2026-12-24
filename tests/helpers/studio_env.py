@@ -13,6 +13,7 @@ def start_server(port):
     srv = subprocess.Popen(['node', '--no-warnings', os.path.join(ROOT, 'tests', 'dev_server.mjs'), str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1.5); return srv
 def reader(base, f): return base + 'pdf-notes.html?file=' + urllib.parse.quote(f, safe='')
 def new_context(browser, fixtures, **kw):
+    kw.setdefault('service_workers', 'block')   # عامل الخدمة (يسجّله القارئ للمترجم) يجلب من الخادم فيتجاوز ملفات الفحص الوهمية
     ctx = browser.new_context(**kw)
     ctx.route('https://fonts.googleapis.com/**', lambda r: r.abort())
     def cdn(r):

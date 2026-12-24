@@ -30,7 +30,15 @@ COURSES.forEach(c=>c.lectures.forEach(l=>{
    if(!f.en||!LAT.test(f.en))fail('study fact en '+at+'#'+i);
    if(!f.ar||LAT.test(f.ar))fail('study fact ar (no Latin letters) '+at+'#'+i);
    if(!f.trick||LAT.test(f.trick))fail('study fact trick missing or has Latin letters '+at+'#'+i);
+   // الشرح العميق (physiology-kidney-3 وما بعدها): سطور اختيارية بالعربية فقط، وعلامة المصدر
+   ['why','clinical','confuse','exam'].forEach(k=>{if(f[k]!=null&&(typeof f[k]!=='string'||!f[k].trim()||LAT.test(f[k])))fail('study fact '+k+' must be Arabic only '+at+'#'+i)});
+   if(f.steps!=null&&(!Array.isArray(f.steps)||!f.steps.length||f.steps.some(x=>typeof x!=='string'||!x.trim()||LAT.test(x))))fail('study fact steps must be Arabic lines '+at+'#'+i);
+   if(f.src!=null&&f.src!=='guyton')fail('study fact src '+at+'#'+i);
+   if(f.page!=null&&!(Number.isInteger(f.page)&&f.page>0))fail('study fact page '+at+'#'+i);
   });
+  if(t.summary!=null&&(typeof t.summary!=='string'||LAT.test(t.summary)))fail('study summary must be Arabic only '+at);
+  if(t.pages!=null&&(!Array.isArray(t.pages)||!t.pages.length||t.pages.some(n=>!(Number.isInteger(n)&&n>0))))fail('study pages '+at);
+  if(d.deep&&!t.pages)fail('study deep topic needs pages '+at);
   if(!t.quiz||t.quiz.length<2)fail('study quiz needs 2+ questions '+at);
   (t.quiz||[]).forEach((q,i)=>{
    if(!q.q||!Array.isArray(q.options)||q.options.length<2||q.options.length>5)fail('study quiz options '+at+'#'+i);
