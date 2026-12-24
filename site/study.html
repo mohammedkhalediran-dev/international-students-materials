@@ -169,7 +169,7 @@
         var ctx = data.topics.map(function (t) { return t.term + ": " + (t.facts || []).map(function (f) { return f.en; }).join(" "); }).join("\n").slice(0, 6000);
         var pdfs = (lecture.files || []).filter(function (f) { return !f.external && !f.draft && (/\.pdf$/i.test(f.path || f.url || "") || /api\/file\//.test(f.url || "")); });
         // الملف المشروح أولاً، فيعرض المساعد شرحه المخزّن لـ«اشرح لي الصفحة N»
-        var pdf = (lecture.deepFile && pdfs.filter(function (f) { return String(f.url || "").indexOf("api/file/" + lecture.deepFile) >= 0; })[0]) || pdfs[0];
+        var pdf = (lecture.deepFile && pdfs.filter(function (f) { return f.path === lecture.deepFile || String(f.url || "").indexOf("api/file/" + lecture.deepFile) >= 0; })[0]) || pdfs[0];
         AIChat.mount($("aiPanel"), { courseName: course.name, lectureTitle: lecture.title, context: ctx, file: pdf ? (pdf.url || SITE.filesBase + String(pdf.path).split("/").map(encodeURIComponent).join("/")) : null });
       };
       loader.onerror = function () { if (loading.parentNode) root.removeChild(loading); failLoad(); };

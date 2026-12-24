@@ -135,7 +135,7 @@
         if (l.draft) return;
         var pdfs = (l.files || []).filter(function (x) { return !x.draft && isPdf(x); });
         // محاضرة لها شرح مخزّن: ملفها المشروح أولاً، لأن أرقام الصفحات في الشرح أرقام صفحاته
-        var f = (l.deepFile && pdfs.filter(function (x) { return String(x.url || "").indexOf("api/file/" + l.deepFile) >= 0; })[0]) || pdfs[0];
+        var f = (l.deepFile && pdfs.filter(function (x) { return x.path === l.deepFile || String(x.url || "").indexOf("api/file/" + l.deepFile) >= 0; })[0]) || pdfs[0];
         if (f) out.push({ course: c.name, courseId: c.id, number: l.number, title: l.title || "", url: fileHref(f) });
       });
     });
@@ -205,10 +205,17 @@
      يُعرض من data/study/<المادة>-<رقم المحاضرة>.js بلا طلب إلى الخادم، فلا ينتظر الطالب ولا يُحتسب من حدّه اليومي.
      المحاضرة تعلن ملفها المشروح في courses.js بـ deepFile (معرّف الملف المرفوع)، لأن أرقام الصفحات أرقام صفحاته. */
   var STORED_ASK = /(اشرح|إشرح|اشرحي|شرح|فهّمني|فهمني|افهمني|درّسني|درسني|علّمني|علمني|explain|teach)/i;
+  // deepFile معرّف ملف مرفوع، أو مسار ملف في files/ (محاضرة ملفاتها في المستودع، مثل المحاضرة الأولى من الكلية)
+  function deepIs(url, df) {
+    url = String(url || ""); if (!df) return false;
+    if (String(df).indexOf("/") < 0) return (/api\/file\/([\w-]+)/.exec(url) || [])[1] === df;
+    var enc = String(df).split("/").map(encodeURIComponent).join("/"), u = url.split(/[?#]/)[0];
+    return u.slice(-enc.length - 1) === "/" + enc || u.slice(-String(df).length - 1) === "/" + df;
+  }
   function storedLecture(url) {
-    var id = (/api\/file\/([\w-]+)/.exec(String(url || "")) || [])[1], hit = null;
-    if (!id || typeof COURSES === "undefined") return null;
-    COURSES.forEach(function (c) { (c.lectures || []).forEach(function (l) { if (l.deepFile === id && l.study) hit = { key: c.id + "-" + l.number, id: c.id, number: l.number }; }); });
+    var hit = null;
+    if (!url || typeof COURSES === "undefined") return null;
+    COURSES.forEach(function (c) { (c.lectures || []).forEach(function (l) { if (l.study && deepIs(url, l.deepFile)) hit = { key: c.id + "-" + l.number, id: c.id, number: l.number }; }); });
     return hit;
   }
   function loadStudy(key) {
