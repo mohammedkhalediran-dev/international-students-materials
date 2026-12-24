@@ -76,3 +76,8 @@ html[lang=en] .contact{direction:ltr}
 #pwForm .pw-wrap{position:relative}
 #pwForm .pw-wrap input{padding-right:84px}
 #pwForm .pw-eye{position:absolute;top:8px;right:8px;width:auto;min-height:38px;margin:0;padding:0 12px;display:block;grid-template-columns:none;border:1px solid #d4e0ef;border-radius:10px;background:#f3f8ff;color:#0869f8;font:700 13px Cairo,Tahoma,sans-serif}
+/* ft231: عشر مميزات بدل أربع */
+@media (min-width: 781px) { .features { display: grid; grid-template-columns: repeat(auto-fit,minmax(118px,1fr)); gap: 10px; direction: rtl; } .feature { width: 100%; min-height: 104px; padding: 6px; } .intro { min-height: 880px; } .campus-scene { bottom: 200px; } }
+@media (max-width: 780px) { .features { width: 100%; max-width: 420px; gap: 8px; } .feature { display: grid; grid-template-columns: 30px minmax(0,1fr); column-gap: 8px; align-content: center; min-height: 62px; padding: 8px 10px; text-align: start; } .feature .symbol { grid-row: span 2; align-self: center; margin: 0; } .feature .symbol svg { width: 26px; height: 26px; } .feature b { font-size: 12.5px; } .feature small { font-size: 11px; } .intro { min-height: 820px; } .campus-scene { bottom: 355px; } }
+@media (min-width: 1101px) { .features { grid-template-columns: repeat(5,minmax(0,1fr)); } }
+@media (min-width: 781px) and (max-width: 1100px) { .features { grid-template-columns: repeat(2,minmax(0,1fr)); } .feature { display: grid; grid-template-columns: 34px minmax(0,1fr); column-gap: 8px; align-content: center; min-height: 72px; padding: 8px 10px; text-align: start; } .feature .symbol { grid-row: span 2; align-self: center; margin: 0; } .intro { min-height: 920px; } .campus-scene { bottom: 300px; } }
