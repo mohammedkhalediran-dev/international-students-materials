@@ -465,7 +465,9 @@ async function planAnswer(env, user, q, ar, { sem, manifest, now }) {
     // المادة التي امتحانها أقرب ولها ما بقي؛ تُضاعف المحاضرات حين يضيق الوقت
     const open = pending.filter((p) => p.left.length && p.c.exam > day.d).sort((a, b) => a.c.exam.localeCompare(b.c.exam));
     if (!open.length) { day.tasks.push({ kind: "free" }); streak++; continue; }
-    const p = open[0], room = Math.max(1, days.filter((x) => x.d >= day.d && x.d < addDays(p.c.exam, -1)).length);
+    // الأيام المتاحة فقط: يوم امتحان أي مادة أو اليوم الذي قبله محجوز للمراجعة، فلا يُحسب
+    const busy = (d) => courses.some((c) => c.exam === d || addDays(d, 1) === c.exam);
+    const p = open[0], room = Math.max(1, days.filter((x) => x.d >= day.d && x.d < addDays(p.c.exam, -1) && !busy(x.d)).length);
     const per = Math.min(3, Math.max(1, Math.ceil(p.left.length / room)));
     for (let i = 0; i < per && p.left.length; i++) { const it = p.left.shift(); day.tasks.push({ kind: it.read ? "recap" : "study", c: p.c, it }); }
     streak++;
