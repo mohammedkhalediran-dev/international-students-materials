@@ -45,7 +45,7 @@ const ask = async (body, env, role = "admin") => {
 };
 const sys = (i = 0) => sent[i].body.messages[0].content;
 const userText = (i = 0) => { const m = sent[i].body.messages.at(-1); return Array.isArray(m.content) ? m.content[0].text : m.content; };
-const env = { DB, AI, GEMINI_API_KEY: "g", DAILY_QUOTA_UNITS: "50", AI_FIRST_BYTE_MS: "150", GEMINI_ORDER: "main" }; // Flash أولاً لاختبار التخطي
+const env = { DB, AI, ASSISTANT_SKILLS: "0", GEMINI_API_KEY: "g", DAILY_QUOTA_UNITS: "50", AI_FIRST_BYTE_MS: "150", GEMINI_ORDER: "main" }; // Flash أولاً لاختبار التخطي
 const envDef = { ...env, GEMINI_ORDER: undefined }; // الترتيب الافتراضي بعد الفحص الحقيقي
 const lastMeta = () => JSON.parse(DB._db.prepare("SELECT meta FROM ai_messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").get().meta || "{}");
 const text = (ev) => ev.filter((e) => typeof e.d === "string").map((e) => e.d).join("");

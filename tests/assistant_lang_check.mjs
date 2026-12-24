@@ -48,7 +48,7 @@ const ask = async (body, env) => {
 };
 const sys = (i = 0) => sent[i].body.messages[0].content;
 const userText = (i = 0) => { const m = sent[i].body.messages.at(-1); return Array.isArray(m.content) ? m.content[0].text : m.content; };
-const env = { DB, GROQ_API_KEY: "k", GROQ_MODEL: "meta-llama/llama-4-scout-17b-16e-instruct", DAILY_QUOTA_UNITS: "50" };
+const env = { DB, ASSISTANT_SKILLS: "0", GROQ_API_KEY: "k", GROQ_MODEL: "meta-llama/llama-4-scout-17b-16e-instruct", DAILY_QUOTA_UNITS: "50" };
 const lastMeta = () => JSON.parse(DB._db.prepare("SELECT meta FROM ai_messages WHERE role='assistant' ORDER BY id DESC LIMIT 1").get().meta || "{}");
 
 // 1) سؤال عربي بلا اختيار ← جواب إنجليزي، والقاعدة في آخر التعليمات وفي رسالة الطالب نفسها

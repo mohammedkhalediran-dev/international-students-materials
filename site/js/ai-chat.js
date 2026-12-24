@@ -20,7 +20,8 @@
   }
   function lang() { try { return JSON.parse(localStorage.getItem("ms.lang")) || "ar"; } catch (e) { return "ar"; } }
   // لغة شرح المساعد: الإنجليزية افتراضياً، أو العربية مع المصطلحات. تُحفظ في حساب الطالب (ms.explain)
-  function explainLang() { try { return JSON.parse(localStorage.getItem("ms.explain")) === "ar" ? "ar" : "en"; } catch (e) { return "en"; } }
+  function explainSet() { try { var v = JSON.parse(localStorage.getItem("ms.explain")); return v === "ar" || v === "en" ? v : undefined; } catch (e) { return undefined; } } // ما اختاره الطالب فعلاً
+  function explainLang() { return explainSet() === "en" ? "en" : "ar"; } // العربية ما لم يختر الإنجليزية (مهارات التدريس)
   // وضع المعرفة: محاضراتي فقط، أو المعرفة الطبية العامة، أو الاثنان (الافتراضي). يلتزم به الخادم أيضاً
   var KMODE_LABEL = { source: "محاضراتي فقط", medical: "المعرفة الطبية", both: "محاضراتي + المعرفة الطبية" };
   // المساعد الجديد للمشرف وحده حتى يُقاس (والخادم يخبر بقية الحسابات المفتوحة لها في قائمة المحادثات)
@@ -70,6 +71,12 @@
       }
       table = null;
       if (!line || /^-{3,}$/.test(line)) { list = null; return; }
+      // «> جملة من الملف»: اقتباس (الخادم دقّقه بنص الصفحة قبل وصوله)
+      var bq = /^>\s?(.*)$/.exec(line);
+      if (bq) {
+        list = null; if (!bq[1]) return;
+        var qt = el("blockquote", "ai-quote"); qt.dir = "auto"; inline(qt, bq[1]); box.appendChild(qt); return;
+      }
       var li = /^(?:[*-]|\d+[.)])\s+(.*)$/.exec(line);
       if (li) {
         if (!list) { list = el("ul", "ai-list"); box.appendChild(list); }
@@ -1048,7 +1055,7 @@
       setBusy(true); toEnd(true);
       fetch("api/assistant/ask", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "session", question: "", lang: lang(), explain: explainLang(), courseName: ss.file.course, lectureTitle: ss.file.title, pages: pages, part: { n: n, of: of }, missed: ss.missed.slice(-4) })
+        body: JSON.stringify({ mode: "session", question: "", lang: lang(), explain: explainSet(), courseName: ss.file.course, lectureTitle: ss.file.title, pages: pages, part: { n: n, of: of }, missed: ss.missed.slice(-4) })
       }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }, function () { return { ok: false, j: {} }; }); })
         .then(function (res) {
           setBusy(false);
@@ -1889,7 +1896,7 @@
           method: "POST", credentials: "same-origin", signal: ctl ? ctl.signal : undefined,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            question: q, mode: mode, lang: lang(), explain: explainLang(), kmode: isAdmin() || v14On ? kmode() : undefined, stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
+            question: q, mode: mode, lang: lang(), explain: explainSet(), kmode: isAdmin() || v14On ? kmode() : undefined, stream: streamIt, conversation: mode === "ask" ? conv : null, replaceLast: replaceLast || undefined,
             courseName: file ? file.course : (noFile ? "" : opts.courseName),
             lectureTitle: file ? file.title : (noFile ? "" : opts.lectureTitle),
             pages: pages || [], context: (pages && pages.length) || noFile ? "" : opts.context, stored: stored || undefined,

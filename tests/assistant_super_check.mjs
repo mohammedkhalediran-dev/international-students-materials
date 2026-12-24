@@ -43,7 +43,7 @@ const fetchMock = async (url, init) => {
   if (step.json) return new Response(JSON.stringify({ choices: [{ message: { content: step.json } }] }), { status: 200 });
   return new Response(sseOf(step.sse), { status: 200, headers: { "content-type": "text/event-stream" } });
 };
-const env = { DB, GROQ_API_KEY: "qk", DAILY_QUOTA_UNITS: "50" };
+const env = { DB, ASSISTANT_SKILLS: "0", GROQ_API_KEY: "qk", DAILY_QUOTA_UNITS: "50" };
 const ask = async (body, e = env) => {
   const req = new Request("https://m.test/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: "https://m.test" }, body: JSON.stringify({ stream: true, ...body }) });
   const res = await handleAssistant(req, e, { currentUser: async () => ({ id: 1, role: "student" }), now: () => t, fetch: fetchMock });

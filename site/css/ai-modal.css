@@ -168,6 +168,7 @@ body.ai-modal-open { overflow: hidden; }
 .ai-body { font-size: 1.0625rem; color: var(--color-text); }
 .ai-body > :first-child { margin-block-start: 0; }
 .ai-body .ai-p { margin: 0 0 var(--space-3); }
+.ai-body .ai-quote { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-inline-start: 3px solid var(--color-petrol); border-radius: 8px; background: color-mix(in srgb, var(--color-petrol) 7%, transparent); }
 .ai-body .ai-h { margin: var(--space-5) 0 var(--space-2); padding-inline-start: var(--space-3); border-inline-start: 3px solid var(--color-secondary); font-family: var(--font-display); font-size: var(--text-md); font-weight: 700; line-height: 1.6; color: var(--color-heading); }
 .ai-body .ai-term { margin: var(--space-4) 0 var(--space-2); font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; line-height: 1.5; letter-spacing: .005em; color: var(--color-heading); text-align: left; }
 .ai-body .ai-term + .ai-lab-say { margin-block-start: calc(-1 * var(--space-1)); }

@@ -39,7 +39,7 @@ const call = async (uid, body, env, path = "/api/assistant/ask") => {
 // ---- سلسلة المزوّدين
 ok(providerChain({}).length === 0, "بلا مفاتيح ولا AI: لا مزوّد");
 ok(providerChain({ AI }).map((p) => p.name).join() === "workers", "Workers AI وحده");
-const env = { DB, AI, GEMINI_API_KEY: "gk", GROQ_API_KEY: "qk", DAILY_QUOTA_UNITS: "20" };
+const env = { DB, AI, ASSISTANT_SKILLS: "0", GEMINI_API_KEY: "gk", GROQ_API_KEY: "qk", DAILY_QUOTA_UNITS: "20" };
 ok(providerChain(env).map((p) => p.name).join() === "gemini,groq,workers", "الترتيب: Gemini ثم Groq ثم Workers");
 ok(providerChain({ ...env, AI_PROVIDERS: "groq,gemini" }).map((p) => p.name).join() === "groq,gemini,workers", "AI_PROVIDERS يغيّر الترتيب ويبقى Workers احتياطاً");
 ok(providerChain({ ...env, GEMINI_MODEL: "gemini-2.5-pro" })[0].model === "gemini-2.5-pro", "النموذج قابل للضبط");

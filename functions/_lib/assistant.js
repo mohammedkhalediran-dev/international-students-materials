@@ -6,6 +6,7 @@
 // النماذج (كلها مجانية): مفتاح Gemini أو Groq أو OpenRouter إن ضبطه المشرف سرّاً في Cloudflare، ثم Workers AI (ربط AI) احتياطاً.
 // قبل الجواب يبحث في فهرس نصوص كل المحاضرات المرفوعة ودليل الموقع (kb.js) ويذكر المحاضرة والصفحة.
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
+import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker } from "./skills.js";
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
@@ -290,13 +291,18 @@ const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 export function systemPrompt(mode, o) {
   const lang = o.lang === "ar" ? "ar" : o.lang === "bi" ? "bi" : "en";
   const notIn = NOT_IN[lang];
-  const base = [
+  // مع مهارات التدريس (skills.js): الجزء أ يحمل الهوية وأسلوب الشرح وقواعد الملف، فلا تُكرَّر هنا
+  const base = o.skills ? [
+    "You are the Medixa study tutor (Medixa is an unofficial site that collects the students' lecture files). Use your own medical knowledge fully; lecture excerpts and platform data, when given below, are extra context."
+  ] : [
     "You are the Medixa study tutor for international medical students (Medixa is an unofficial site that collects their lecture files). They study and sit their exams in English.",
     "Teach like an expert medical tutor: accurate, complete and clear, at the depth the student asks for. Use your own medical knowledge fully. Lecture excerpts and platform data, when given below, are extra context, never a limit on the answer.",
-    "Never invent a source: no lecture names, page numbers or source numbers that weren't given to you, and no grades, exam dates, schedules or announcements that aren't in the platform data. If such a fact is missing, say you don't know and where on the site to look. You don't have the student's grades; they are on the «درجاتي» page."
   ];
+  base.push("Never invent a source: no lecture names, page numbers or source numbers that weren't given to you, and no grades, exam dates, schedules or announcements that aren't in the platform data. If such a fact is missing, say you don't know and where on the site to look. You don't have the student's grades; they are on the «درجاتي» page.");
   if (mode === "anatomy") {
     base.push("The student is in the 3D anatomy lab. Explain the structure shown: where it is, what attaches to or relates to it, its main landmarks, its function, and one common clinical point. If unsure of a detail, say so instead of guessing.");
+  } else if (o.hasPages && o.skills) {
+    base.push("You have the lecture file's text split into pages «[ص N]».");
   } else if (o.hasPages) {
     base.push("You have the lecture file's text split into pages «[ص N]». Base the answer on it and put the page after each point taken from it, like (ص 3).",
       "If the file doesn't cover the question, say so in one short line, then answer fully from your own knowledge.");
@@ -1290,7 +1296,8 @@ export async function handleAssistant(req, env, opts = {}) {
   const follow = mode === "ask" && !image && isFollowUp(question, history);
   // «كمل» وحدها تكمل بلغة الجواب السابق
   // لغة الشرح التي اختارها الطالب (الإنجليزية افتراضياً)؛ «كمل» وحدها تكمل بلغة الجواب السابق
-  const explainAsked = b.explain === "ar" ? "ar" : "en";
+  const skills = skillsOn(env);
+  const explainAsked = skills ? (b.explain === "en" ? "en" : "ar") : b.explain === "ar" ? "ar" : "en"; // مع المهارات: العربية ما لم يختر الطالب الإنجليزية
   const v14 = isV14(env, user) || opts.v14 === true;
   const kmode = v14 && mode === "ask" ? kmodeOf(b.kmode) : "both"; // وضع المعرفة يلتزم به الخادم (غير المشمولين: «الاثنان» = سلوك اليوم)
   // v12 للجميع منذ 23 ديسمبر 2026 (بموافقة محمد). للرجوع إلى المساعد القديم للطلاب: ASSISTANT_V12=0 في إعدادات Cloudflare Pages
@@ -1302,8 +1309,10 @@ export async function handleAssistant(req, env, opts = {}) {
   const replyLang = v12 ? explain : follow && CONT_RE.test(question.trim()) && lastBotLang(history) ? lastBotLang(history) : replyLangOf(question, explain);
   const deep = !!image || follow || DEEP_RE.test(question);
   // طلب شرح (v14 أولاً): عمق لكل نقطة، وخرج أطول، وتفكير متوسط بدل القليل. سؤال الاختيار له REASONING_V14
-  const teach = v14 && mode === "ask" && !image && !smallTalkQ(question) && EXPLAIN_RE.test(question) && !isMcqQ(question) && String(env.ASSISTANT_TEACH || "1") !== "0";
-  const maxOut = teach ? 6000 : deep ? 4000 : 2500;
+  const useSkills = skills && v12 && mode === "ask";
+  const skill = useSkills && !image && !smallTalkQ(question) ? pickSkill(question, history) : 0; // وضع واحد على الأكثر
+  const teach = skills ? v14 && skill === 1 : v14 && mode === "ask" && !image && !smallTalkQ(question) && EXPLAIN_RE.test(question) && !isMcqQ(question) && String(env.ASSISTANT_TEACH || "1") !== "0";
+  const maxOut = teach ? 6000 : deep || skill === 1 ? 4000 : 2500;
   const lastUser = history.filter((m) => m.role === "user").slice(-1)[0], lastBot = history.filter((m) => m.role === "assistant").slice(-1)[0];
   const searchQ = follow ? clip(((lastUser && lastUser.content) || "") + " " + ((lastBot && lastBot.content) || ""), 500) : question;
   // الوكيل (أدوات، طلبان أو أكثر) فقط لما يحتاج أداة: اختبار، بطاقات، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة.
@@ -1363,7 +1372,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (mode === "ask" && kmode === "source" && !smallTalk && !follow && !pages.length && !context.trim() && !found.length && !needPlatform && !agentOn)
       return { direct: explain === "ar" ? "لم أجد هذا في مصادر ميدكسا المتاحة لك (المحاضرات المرفوعة لموادك).\n\nجرّب كلمات أخرى، أو اختر المحاضرة من «اختر محاضرة»، أو غيّر الوضع إلى «المعرفة الطبية» لجواب من المعرفة العامة." : "This isn't in your available Medixa sources (the lectures uploaded for your courses).\n\nTry other words, pick the lecture with «اختر محاضرة», or switch to «المعرفة الطبية» for an answer from general medical knowledge.", cards: [] };
     const rulesLast = mode === "ask" || mode === "anatomy";
-    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12 })];
+    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12, skills: useSkills })];
     if (mode === "ask") parts.push((needPlatform ? "Platform data (from the site's database):\n" : "") + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("Course: " + course);
@@ -1376,10 +1385,19 @@ export async function handleAssistant(req, env, opts = {}) {
     if (follow) parts.push(FOLLOW_NOTE);
     // أسماء عربية معتمدة فقط للمصطلحات الظاهرة هنا، وإلا يبقى المصطلح الإنجليزي (النماذج تخترع ترجمات خاطئة)
     if (rulesLast && (explain === "ar" || replyLang !== "en")) parts.push(glossaryBlock([question, parts.slice(1).join("\n")].join("\n")));
-    if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain, { sources: found.length > 0 || pages.length > 0 || !!context.trim(), teach, image: !!image }) + (teach ? "\n" + teachRule(explain) : "") : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
+    // النص الذي تُطابَق به الاقتباسات: صفحات الملف، وإلا مقاطع المحاضرات
+    const sources = { pages, excerpts: !pages.length && found.length ? parts.find((x) => x.startsWith("Lecture excerpts:")) || "" : "" };
+    if (useSkills) parts.push([
+      languageRule(explain),
+      smallTalk ? "" : partA(explain),
+      smallTalk ? "" : skillBlock(skill, { course, lecture }),
+      v14 && kmode !== "both" ? kmodeRule(kmode, explain, { sources: found.length > 0 || pages.length > 0 || !!context.trim(), image: !!image }) : "",
+      v14 && skill !== 4 && !smallTalk ? REASONING_V14 : ""
+    ].filter(Boolean).join("\n\n"));
+    else if (rulesLast) parts.push(v12 ? languageRule(explain) + "\n" + FORMAT_V12 + (v14 && mode === "ask" ? "\n" + REASONING_V14 + "\n" + kmodeRule(kmode, explain, { sources: found.length > 0 || pages.length > 0 || !!context.trim(), teach, image: !!image }) + (teach ? "\n" + teachRule(explain) : "") : "") : answerRules(replyLang)); // آخر ما يقرؤه النموذج قبل السؤال
     const asked = v12 ? question + v12Tail(question, history, explain, smallTalk) : question + langTail(replyLang); // v12: ذيل الإنجليزية فقط حين لم يطلب الطالب العربية
     const userMsg = image ? { role: "user", content: [{ type: "text", text: asked }, { type: "image_url", image_url: { url: image } }] } : { role: "user", content: asked };
-    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards() };
+    return { messages: [{ role: "system", content: parts.join("\n\n") }, ...history, userMsg], cards: reg.cards(), sources };
   };
 
   // البث: الكلمات تصل للطالب فور كتابتها بدل انتظار الجواب كاملاً
@@ -1412,7 +1430,12 @@ export async function handleAssistant(req, env, opts = {}) {
           r = { text: dr.answer, via: "deep", model: "deep:" + dr.models.filter((m) => m.ok).map((m) => m.id).join("+") };
           send({ d: r.text });
         }
-        if (!r) r = await streamChain(teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
+        const checker = useSkills && !smallTalk && prep.sources && (prep.sources.pages.length || prep.sources.excerpts) ? makeQuoteChecker({ ...prep.sources, explain, strict: skill === 1 }) : null;
+        const out = (d) => { const x = checker ? checker.push(d) : d; if (x) send({ d: x }); };
+        if (!r) {
+          r = await streamChain(teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
+          if (checker) { const rest = checker.flush(); if (rest) send({ d: rest }); r.text = checker.text(r.text); }
+        } else if (checker && !r.direct && r.text) { const fixed = checker.text(r.text); if (fixed !== r.text) { r.text = fixed; send({ reset: 1 }); send({ d: fixed }); } }
         // بلا مصادر أيضاً: «(م0، ص 0)» يخترعه النموذج أحياناً، فيظهر شارة صفحة وهمية
         if (reg.size || /م\s?\d/.test(r.text || "")) {
           const chk = checkCitations(r.text, reg.size);
@@ -1420,7 +1443,7 @@ export async function handleAssistant(req, env, opts = {}) {
           if (reg.size) send({ sources: reg.cards().filter((c) => chk.cited.has(c.n)) }); // تبقى فقط المصادر التي ذكرها الجواب فعلاً
         }
         if (mode === "ask" && !r.direct && r.text && String(env.ASSISTANT_TIDY || "1") !== "0") {
-          const tidy = tidyAnswer(r.text, { question, mcq: isMcqQ(question), noSources: !reg.size && !pages.length && !context.trim(), smallTalk });
+          const tidy = tidyAnswer(r.text, { question, mcq: isMcqQ(question) && skill !== 4, noSources: !reg.size && !pages.length && !context.trim(), smallTalk });
           if (tidy !== String(r.text).trim()) { r.text = tidy; send({ reset: 1 }); send({ d: tidy }); }
         }
         let conversation = null, msg = null;
@@ -1450,7 +1473,7 @@ export async function handleAssistant(req, env, opts = {}) {
   }
 
   try {
-    const { messages, cards, direct, links, priv, intent } = await prepare();
+    const { messages, cards, direct, links, priv, intent, sources } = await prepare();
     if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: links || [], via: intent ? "medixa" : "none", ...(priv ? { priv: 1 } : {}), ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
     // الجلسة تمر بحدود المزوّدين اليومية وعدّ الاستهلاك (metered) مثل السؤال العادي، فلا تتجاوز الحصة المجانية
     const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true })
@@ -1469,8 +1492,9 @@ export async function handleAssistant(req, env, opts = {}) {
       return json({ ok: true, mode, items, via: r.via, quota });
     }
     const chk = cards.length || /م\s?\d/.test(r.text || "") ? checkCitations(r.text, cards.length) : null;
-    const answer0 = chk ? chk.text : r.text;
-    const answer = mode === "ask" && String(env.ASSISTANT_TIDY || "1") !== "0" ? tidyAnswer(answer0, { question, mcq: isMcqQ(question), noSources: !cards.length && !pages.length && !context.trim(), smallTalk: smallTalkQ(question) }) : answer0;
+    const cited = chk ? chk.text : r.text;
+    const answer0 = useSkills && sources && (sources.pages.length || sources.excerpts) ? makeQuoteChecker({ ...sources, explain, strict: skill === 1 }).text(cited) : cited;
+    const answer = mode === "ask" && String(env.ASSISTANT_TIDY || "1") !== "0" ? tidyAnswer(answer0, { question, mcq: isMcqQ(question) && skill !== 4, noSources: !cards.length && !pages.length && !context.trim(), smallTalk: smallTalkQ(question) }) : answer0;
     return json({ ok: true, mode, answer, sources: chk && chk.cited.size ? cards.filter((c) => chk.cited.has(c.n)) : cards, via: r.via, quota });
   } catch (e) {
     console.error("assistant", String(e && e.message).slice(0, 200));
