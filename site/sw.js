@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-sk226";
+var V = "medixa-sk227";
 var SHELL = [
   "assets/apple-touch-icon.png",
   "assets/brain-pearl.webp",
@@ -10,7 +10,7 @@ var SHELL = [
   "assistant.html",
   "chat.html",
   "course.html",
-  "css/ai-modal.css?v=sk226",
+  "css/ai-modal.css?v=sk227",
   "css/chat.css?v=ra159",
   "css/convert.css?v=cv174",
   "css/dafter.css?v=ly188",

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
 import { handleAssistant } from "../functions/_lib/assistant.js";
-import { partA, pickSkill, skillBlock, makeQuoteChecker, MODE_TEXT } from "../functions/_lib/skills.js";
+import { partA, pickSkill, skillBlock, makeQuoteChecker, MODE_TEXT, stickySkill } from "../functions/_lib/skills.js";
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
@@ -71,5 +71,18 @@ const quiz = await (await call({ question: "", mode: "quiz", pages: page })).jso
 ok(/two graded hints/.test(sys()) && quiz.items[0].hints.join() === "h1,h2", "الاختبار: تلميحان متدرجان");
 await call({ question: "", mode: "quiz", pages: page }, { ...env, ASSISTANT_SKILLS: "0" });
 ok(!/graded hints/.test(sys()), "الإيقاف يشمل الاختبار");
+
+// ---- الأوضاع 6 إلى 10
+ok(pickSkill("قارن بين T وB") === 6 && pickSkill("ما الفرق بين الاثنين") === 6 && pickSkill("سوي لي بطاقات") === 7 && pickSkill("أعطني حالة سريرية") === 8 && pickSkill("في حالة الجفاف ماذا يحدث") === 0 && pickSkill("لخص المحاضرة") === 9 && pickSkill("وضع الامتحان") === 9 && pickSkill("ادرس معي") === 10, "اختيار 6-10");
+ok(stickySkill("التنفس", 10) === 10 && stickySkill("خلاص يكفي", 10) === 0 && stickySkill("لماذا؟", 8) === 0 && stickySkill("نعم", 3) === 0, "استمرار الجلسة والحالة");
+reply = "سؤال توقع: لماذا؟";
+await (await call({ question: "ادرس معي هذه المحاضرة", pages: page, stream: true }, env, streamMock)).text();
+const conv = DB._db.prepare("SELECT conv_id FROM ai_messages ORDER BY id DESC LIMIT 1").get().conv_id;
+ok(/الوضع: جلسة دراسة/.test(sys()), "جلسة دراسة");
+await call({ question: "لأن الكلى ترشح الدم", pages: page, conversation: conv });
+ok(/الوضع: جلسة دراسة/.test(sys()), "رد الطالب يبقي الجلسة");
+reply = JSON.stringify({ items: [{ q: "Q", a: "A\nع", page: 1 }] });
+await call({ question: "", mode: "cards", pages: page });
+ok(/no duplicate cards/.test(sys()) && /Arabic on a new line/.test(sys()) && !/in brackets after the answer/.test(sys()), "البطاقات: قواعد الوضع 7 تحل محل القديم");
 
 console.log("ASSISTANT SKILLS OK: " + n + " checks");

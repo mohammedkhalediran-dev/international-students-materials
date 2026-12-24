@@ -6,7 +6,7 @@
 // النماذج (كلها مجانية): مفتاح Gemini أو Groq أو OpenRouter إن ضبطه المشرف سرّاً في Cloudflare، ثم Workers AI (ربط AI) احتياطاً.
 // قبل الجواب يبحث في فهرس نصوص كل المحاضرات المرفوعة ودليل الموقع (kb.js) ويذكر المحاضرة والصفحة.
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
-import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker, quizRules } from "./skills.js";
+import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker, quizRules, cardRules, stickySkill } from "./skills.js";
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
@@ -321,6 +321,10 @@ export function systemPrompt(mode, o) {
       '{"items":[{"q":"question","options":["A","B","C","D"],"correct":0,"page":3,"why":"short reason"}]}',
       "Exactly four options, correct is 0 to 3, page is the page holding the answer (or null); vary the position of the right answer. Write the questions in the file's language (usually English) and the reason «why» in " + (lang === "ar" ? "Arabic." : "English."));
     if (o.quizSkill) base.push(quizRules(lang === "ar" ? "ar" : "en"));
+  } else if (mode === "cards" && o.cardSkill) {
+    base.push("Task: review flashcards (short question / short answer) from the lecture text only. Return JSON only, nothing else, in this shape:",
+      '{"items":[{"q":"short question","a":"short answer","page":3}]}',
+      "One card per important fact; page is the page number (or null).", cardRules(lang === "ar" ? "ar" : "en"));
   } else if (mode === "cards") {
     base.push("Task: review flashcards (short question / short answer) from the lecture text only. Return JSON only, nothing else, in this shape:",
       '{"items":[{"q":"short question","a":"short answer","page":3}]}',
@@ -1313,7 +1317,13 @@ export async function handleAssistant(req, env, opts = {}) {
   const deep = !!image || follow || DEEP_RE.test(question);
   // طلب شرح (v14 أولاً): عمق لكل نقطة، وخرج أطول، وتفكير متوسط بدل القليل. سؤال الاختيار له REASONING_V14
   const useSkills = skills && v12 && mode === "ask";
-  const skill = useSkills && !image && !smallTalkQ(question) ? pickSkill(question, history) : 0; // وضع واحد على الأكثر
+  let skill = useSkills && !image && !smallTalkQ(question) ? pickSkill(question, history) : 0; // وضع واحد على الأكثر
+  // الجلسة والحالة تستمران مع ردود الطالب: رقم وضع آخر جواب محفوظ في meta المحادثة (بلا تغيير في الجداول)
+  if (useSkills && !skill && !image && remembered && b.conversation) {
+    const last = await env.DB.prepare("SELECT meta FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(String(b.conversation), user.id).first().catch(() => null);
+    let prevSkill = 0; try { prevSkill = Number(last && last.meta && JSON.parse(last.meta).skill) || 0; } catch { /* meta تالف */ }
+    skill = stickySkill(question, prevSkill);
+  }
   const teach = skills ? v14 && skill === 1 : v14 && mode === "ask" && !image && !smallTalkQ(question) && EXPLAIN_RE.test(question) && !isMcqQ(question) && String(env.ASSISTANT_TEACH || "1") !== "0";
   const maxOut = teach ? 6000 : deep || skill === 1 ? 4000 : 2500;
   const lastUser = history.filter((m) => m.role === "user").slice(-1)[0], lastBot = history.filter((m) => m.role === "assistant").slice(-1)[0];
@@ -1335,7 +1345,7 @@ export async function handleAssistant(req, env, opts = {}) {
       const of = Math.max(1, Math.min(40, Number(b.part && b.part.of) || 1)), part = Math.max(1, Math.min(of, Number(b.part && b.part.n) || 1));
       const missed = (Array.isArray(b.missed) ? b.missed : []).slice(0, 4).map((x) => clip(x, 200)).filter(Boolean);
       const src = pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n");
-      return { messages: [{ role: "system", content: sessionPrompt({ explain, part, of, course, lecture, missed }) + (explain === "ar" ? "\n" + glossaryBlock(src) : "") + "\n\nLecture text:\n" + src }, { role: "user", content: question }], cards: [] };
+      return { messages: [{ role: "system", content: sessionPrompt({ explain, part, of, course, lecture, missed }) + (skills ? "\n- Begin explain with two lines: where this part sits in the lecture and why it matters." : "") + (explain === "ar" ? "\n" + glossaryBlock(src) : "") + "\n\nLecture text:\n" + src }, { role: "user", content: question }], cards: [] };
     }
     if (mode === "sheet") { // ورقة مذاكرة لملف المحاضرة المختار: المصطلح، النطق، الشرح، حيلة الحفظ، الصفحة
       const src = pages.length ? pages.map((x) => "[p." + x.p + "] " + x.t).join("\n") : context;
@@ -1375,7 +1385,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (mode === "ask" && kmode === "source" && !smallTalk && !follow && !pages.length && !context.trim() && !found.length && !needPlatform && !agentOn)
       return { direct: explain === "ar" ? "لم أجد هذا في مصادر ميدكسا المتاحة لك (المحاضرات المرفوعة لموادك).\n\nجرّب كلمات أخرى، أو اختر المحاضرة من «اختر محاضرة»، أو غيّر الوضع إلى «المعرفة الطبية» لجواب من المعرفة العامة." : "This isn't in your available Medixa sources (the lectures uploaded for your courses).\n\nTry other words, pick the lecture with «اختر محاضرة», or switch to «المعرفة الطبية» for an answer from general medical knowledge.", cards: [] };
     const rulesLast = mode === "ask" || mode === "anatomy";
-    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12, skills: useSkills, quizSkill: skills && mode === "quiz" })];
+    const parts = [systemPrompt(mode, { lang: replyLang, hasPages: pages.length > 0, hasContext: !!context.trim(), hasSources: found.length > 0, agent: agentOn, rulesLast, v12, skills: useSkills, quizSkill: skills && mode === "quiz", cardSkill: skills && mode === "cards" })];
     if (mode === "ask") parts.push((needPlatform ? "Platform data (from the site's database):\n" : "") + platform);
     if (mode === "anatomy") parts.push("البنية الظاهرة الآن في المختبر: " + (structure || "غير محددة") + (region ? "\nالمنطقة: " + region : ""));
     if (course) parts.push("Course: " + course);
@@ -1455,7 +1465,7 @@ export async function handleAssistant(req, env, opts = {}) {
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(deepInfo ? { deep: { agree: deepInfo.agree, of: deepInfo.of, ...(dr0 && dr0.models.some((m) => m.why) ? { why: dr0.models.filter((m) => m.why).map((m) => m.id + ": " + m.why) } : {}) } } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(skill ? { skill } : {}), ...(deepInfo ? { deep: { agree: deepInfo.agree, of: deepInfo.of, ...(dr0 && dr0.models.some((m) => m.why) ? { why: dr0.models.filter((m) => m.why).map((m) => m.id + ": " + m.why) } : {}) } } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
