@@ -665,14 +665,41 @@
       b.onmousedown = x => x.preventDefault(); b.onclick = () => copyText(en + ' — ' + ar, 'نُسخ المصطلح.'); box.append(b);
     }
   }
-  /* phones: the sheet is dragged down by its header to close */
-  function swipeClose(P, head) {
-    let y0 = null; const d = P.el;
-    head.addEventListener('pointerdown', e => { if (!PHONE.matches || e.target.closest('button')) return; y0 = e.clientY; head.setPointerCapture(e.pointerId); });
-    head.addEventListener('pointermove', e => { if (y0 != null) d.style.transform = 'translateY(' + Math.max(0, e.clientY - y0) + 'px)'; });
-    const end = e => { if (y0 == null) return; const dy = e.clientY - y0; y0 = null; d.style.transform = ''; if (dy > 70 && e.type === 'pointerup') closePanel(P); };
+  /* «ترجمة» لا تغطّي ما يقرأه الطالب: على الجانب البعيد عن النص (الهاتف: النصف المقابل له)،
+     تُسحب من رأسها إلى أي مكان ويُتذكَّر مكانها، وتختفي بلمسة خارجها */
+  function moveTo(d, x, y) {
+    const lim = limits(), h = d.offsetHeight, phone = PHONE.matches;
+    d.classList.add('is-float');
+    d.style.left = phone ? '' : Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, x)) + 'px';
+    d.style.top = Math.max(8, Math.min(y, Math.max(lim.top, innerHeight - lim.bottom - h))) + 'px';
+    d.style.bottom = 'auto';
+  }
+  function placeTx(d) {
+    const r = d._rect, lim = limits();
+    d.classList.remove('is-float'); d.style.left = d.style.top = d.style.bottom = '';
+    if (TX.pos) return moveTo(d, TX.pos.x, TX.pos.y);
+    if (!r) return;
+    if (PHONE.matches) { if ((r.top + r.bottom) / 2 > innerHeight / 2) moveTo(d, 0, lim.top); return; }
+    moveTo(d, (r.left + r.right) / 2 > innerWidth / 2 ? 12 : innerWidth - d.offsetWidth - 12, r.top - 40);
+  }
+  function dragCard(P, head) {
+    let from = null; const d = P.el;
+    head.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return;
+      const b = d.getBoundingClientRect(); from = { x: e.clientX, y: e.clientY, l: b.left, t: b.top, docked: PHONE.matches && !d.classList.contains('is-float') };
+      head.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    head.addEventListener('pointermove', e => {
+      if (!from) return; const dx = e.clientX - from.x, dy = e.clientY - from.y;
+      if (from.docked && dy > 0) { d.style.transform = 'translateY(' + dy + 'px)'; return; }   /* سحب ورقة الهاتف إلى أسفل يغلقها */
+      d.style.transform = ''; if (Math.hypot(dx, dy) > 4) { moveTo(d, from.l + dx, from.t + dy); P.pos = { x: parseFloat(d.style.left) || 0, y: parseFloat(d.style.top) }; }
+    });
+    const end = e => { if (!from) return; const close = from.docked && e.clientY - from.y > 70 && e.type === 'pointerup'; from = null; d.style.transform = ''; if (close) closePanel(P); };
     head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
   }
+  let outside = null;   /* لمسة (لا تمرير ولا سحب) خارج البطاقة = انتهيت منها */
+  addEventListener('pointerdown', e => { outside = TX.el && !TX.el.hidden && !(e.target.closest && e.target.closest('#st-tx')) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; }, true);
+  addEventListener('pointerup', e => { const o = outside; outside = null; if (o && o.id === e.pointerId && Math.hypot(e.clientX - o.x, e.clientY - o.y) < 10) closePanel(TX, true); }, true);
   function quoteView(text) { const q = el('p', 'st-ta-quote', text.length > 240 ? text.slice(0, 240) + '…' : text); q.dir = 'auto'; return q; }
   function slots(P, d) {
     P.msg = el('p', 'st-ta-msg'); P.msg.id = P.pre + '-msg'; P.msg.setAttribute('role', 'status'); P.msg.setAttribute('aria-live', 'polite');
@@ -704,6 +731,7 @@
   const union = (a, b) => ({ left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) });
   /* beside the anchor (below, else above), clamped to the viewport; phones: CSS bottom sheet, so no inline position */
   function place(d, r) {
+    if (d.id === TX.id) return placeTx(d);
     if (PHONE.matches || !r) { d.style.left = d.style.top = ''; return; }
     const w = d.offsetWidth, h = d.offsetHeight, lim = limits();
     const x = Math.max(8, Math.min(innerWidth - w - 8, (r.left + r.right) / 2 - w / 2));
@@ -714,6 +742,7 @@
   /* content changed (a result came in): stay put while the card still fits, so it does not jump under the student's eyes */
   function placeAgain(d) {
     if (!d || d.hidden) return; const top = parseFloat(d.style.top);
+    if (d.id === TX.id) { if (d.classList.contains('is-float')) moveTo(d, parseFloat(d.style.left) || 0, top); return; }
     if (!PHONE.matches && top >= 0 && top + d.offsetHeight <= innerHeight - limits().bottom) return;
     place(d, d._rect);
   }
@@ -740,7 +769,7 @@
     TX.msg.after(TX.bar);
     TX.terms = el('div', 'st-tx-terms'); TX.terms.hidden = true; TX.out.after(TX.terms);
     TX.note = el('p', 'st-ta-note', ''); TX.gnote = el('p', 'st-ta-note', 'زر Google يفتح موقع Google في تبويب جديد ويرسل إليه النص المحدد.'); TX.gnote.hidden = true;
-    d.append(TX.note, TX.gnote); swipeClose(TX, head);
+    d.append(TX.note, TX.gnote); dragCard(TX, head);
     openPanel(TX, from, a); runTranslate(false);
   }
   async function runTranslate(first2000) {

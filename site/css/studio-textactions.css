@@ -127,11 +127,12 @@ body.medixa-dark .st-hp-sw[aria-pressed=true]::before{box-shadow:0 0 0 2px #1b26
 
 /* ---------- بطاقة الترجمة (tx200): عنوان، النص الأصلي، الاتجاه، ثم الترجمة بخط كبير وأزرارها ---------- */
 #st-tx{--tx-ink:#122c47;--tx-soft:#5b7382;--tx-card:#f3f8f8;--tx-line:#e1eaed;--tx-acc:#0f7676;--tx-result:#eaf6f5;--tx-raise:#fff;
-  display:flex;flex-direction:column;gap:10px;width:min(440px,calc(100vw - 24px));padding:14px 16px 14px;border-radius:20px}
+  display:flex;flex-direction:column;gap:10px;width:min(340px,calc(100vw - 24px));padding:18px 14px 14px;border-radius:20px}
 #st-tx[hidden]{display:none}
 body.medixa-dark #st-tx{--tx-ink:#eaf1f4;--tx-soft:#9fb4c0;--tx-card:#22313c;--tx-line:#34444f;--tx-acc:#7fd4d4;--tx-result:#17373a;--tx-raise:#2a3a46}
 #st-tx>*{flex:0 0 auto;margin:0}
-#st-tx .st-ta-head{margin:0;touch-action:none}
+#st-tx .st-ta-head{margin:0;touch-action:none;cursor:move;-webkit-user-select:none;user-select:none}
+#st-tx .st-ta-head::before{content:"";position:absolute;top:6px;left:50%;width:42px;height:5px;margin-left:-21px;border-radius:3px;background:var(--tx-line)}
 #st-tx .st-tx-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--tx-result);color:var(--tx-acc)}
 #st-tx .st-ta-title{flex:0 1 auto;color:var(--tx-ink);font-size:17px}
 #st-tx .st-tx-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;background:var(--tx-card);color:var(--tx-soft);font-size:11.5px;font-weight:600}
@@ -167,8 +168,10 @@ body.medixa-dark #st-tx{--tx-ink:#eaf1f4;--tx-soft:#9fb4c0;--tx-card:#22313c;--t
 @keyframes st-tx-wait{to{background-position:-200% 0}}
 @media(max-width:720px){
   #st-tx{left:0;right:0;width:auto;bottom:calc(var(--st-tb-h,64px) + 4px);border-radius:24px 24px 18px 18px;border-inline:0;padding:6px 16px 12px;box-shadow:0 -10px 34px #0b1c2e33}
-  #st-tx .st-ta-head::before{content:"";position:absolute;top:6px;left:50%;width:42px;height:5px;margin-left:-21px;border-radius:3px;background:var(--tx-line)}
   #st-tx .st-ta-head{padding-top:12px}
+  #st-tx{max-height:46vh;max-height:46dvh}
+  #st-tx.is-float{border-radius:20px;border-inline:1px solid #dbe5ea}
+  #st-tx .st-ta-out{max-height:24vh}
 }
 @media(prefers-reduced-motion:reduce){#st-tx.is-wait::after{animation:none}#st-tx .st-tx-bar i{transition:none}}
 /* المصطلحات الطبية تحت الترجمة */
