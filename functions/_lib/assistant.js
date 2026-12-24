@@ -13,6 +13,8 @@ import { TIMETABLE_SEMESTERS, loadAll, expand, addDays } from "./timetable.js";
 import { syncKb, kbStatus, searchKb, hasIndexed, keywords, latinCount, rerank, retrieve, GUIDE_HREF, SITE_COURSE, defaultDeps, ocrList, ocrRead, ocrPage, ocrSave, ocrExclude, ocrOff } from "./kb.js";
 import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy } from "./assistant-study.js";
+import { runDeep, DEEP_UNITS, DEEP_DAILY } from "./assistant-deep.js";
+import { platformAnswer, PRIV_STUB } from "./assistant-platform.js";
 import { glossaryBlock, enTermsFromArabic, fixArabic } from "./glossary-ar.js";
 import { notifyUser } from "./push.js";
 import { audit } from "./admin.js";
@@ -129,7 +131,8 @@ export function sessionPrompt({ explain, part, of, course, lecture, missed = [] 
         "- Language: write explain in Arabic, keeping each medical term in English as written in the lecture. Write the questions in English (the exam language) and «why» in Arabic.",
         "- Layout of explain (the student reads Arabic and English mixed on one line as jumbled text): every English term goes on its own line in bold, and the Arabic explanation on the next line. An Arabic line never contains an English word or abbreviation: inside Arabic, refer to the term with its Arabic name from the list below, or describe it in plain Arabic words.",
         "- Full names: the first time a term appears, write its full name with the abbreviation in brackets on its English line, like **Thyrotropin-releasing hormone (TRH)**. Never use an abbreviation or a numeral alone.",
-        "- For a hard term, add its pronunciation in Arabic letters on the Arabic line, in two or three chunks joined by hyphens, like هايبو-ثالاموس.",
+        "- Pronunciation (required): the Arabic line under every English term begins with the term's pronunciation in Arabic letters in brackets, in two chunks (three for a long word) joined by hyphens, then the explanation. Example:\n**Hypothalamus**\n(هايبو-ثالاموس) الوِطاء: يتحكم في إطلاق هرمونات النخامية (ص 3)",
+        "- Write each term's heading once; put further facts about the same term on more Arabic lines under it.",
         "- Start straight with the first point: no greeting and no introduction."
       ].join("\n")
       : "- Language: write explain, the questions and «why» in English (the exam language). Write each term's full name the first time, with the abbreviation in brackets; never an abbreviation alone. Start straight with the first point.",
@@ -186,6 +189,7 @@ export function isSmallTalk(q) {
 }
 // كلمات إنجليزية بحدود كلمة («explanation» لم تعد تشغّل الوكيل لأنها تحوي «plan»، ولا «opposite» بيانات المنصة)
 export const TOOL_INTENT_V12 = /اختبر|امتحن[ي]|كويز|بطاق|ورق[ةه] مذاكرة|لخ[ّ]?ص|ملخص|خط[ةه]|نقاط ضعف|ضعفي|جدول مذاكرة|أخطائ|اخطائ|نقاط ضعفي|الأساتذة|الاساتذة|السنوات السابقة|محاضرات(?:ي| الكورس| المادة)|اقرأ|صفح[ةه] ?\d|كل المحاضرة|\b(?:quiz|test me|flash ?cards?|study sheet|summari[sz]e|summary|study plan|my mistakes|past (?:questions|exams|papers)|list (?:my )?lectures|read (?:the )?(?:lecture|page)|page ?\d+|whole lecture)\b/i;
+export const STORED_NOTE = "Medixa's reviewed explanation of these pages (written in advance from the professor's file and Guyton, then checked). Build your answer on it: keep its mechanism, steps, clinical link, what is commonly confused and its memory trick wherever they serve the question, with their page numbers. Do not contradict it. Answer the question asked, not a recital of the whole explanation. If the question goes beyond it, say which part comes from outside the file.";
 export const PLATFORM_RE_V12 = /امتحان|امتحاني|اختبار(?:ي)? القادم|جدول|موعد|مواعيد|محاضر(?:ة|ات) (?:اليوم|غد|بكرة|بكره|الغد)|اليوم|غداً|غدا|بكرة|بكره|الأسبوع|الاسبوع|تبليغ|إعلان|اعلان|قاعة|درجات|درجتي|موادي|مادتي|كورسي|أراجع|اراجع|أذاكر|اذاكر|خط[ةه]|تقدمي|تقدّمي|قرأت|مقروء|مهامي|المخطط|الموقع|المنصة|ميدكسا|\b(?:medixa|exams?|schedule|timetable|today|tomorrow|this week|announcements?|grades?|my courses|study plan|what should i (?:study|review)|my progress|website)\b/i;
 export const answerRules = (lang) => lang === "ar" ? STYLE_AR : lang === "bi" ? STYLE_BI : STYLE_EN;
 // يتبع رسالة الطالب نفسها: النماذج المجانية الصغيرة تلتزم بما في رسالة المستخدم أكثر من تعليمات النظام
@@ -982,8 +986,9 @@ async function convHistory(env, user, id) {
   try {
     const c = await env.DB.prepare("SELECT id FROM ai_conversations WHERE id = ? AND user_id = ?").bind(id, user.id).first();
     if (!c) return null;
-    const rows = (await env.DB.prepare("SELECT role, content FROM ai_messages WHERE conv_id = ? ORDER BY id DESC LIMIT 10").bind(id).all()).results || [];
-    return keepLastAnswer(rows.reverse(), 1500);
+    const rows = (await env.DB.prepare("SELECT role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id DESC LIMIT 10").bind(id).all()).results || [];
+    // جواب من بيانات الطالب الخاصة (درجات، رسائل دردشة) لا يُرسل إلى أي نموذج في الأسئلة التالية
+    return keepLastAnswer(rows.reverse().map((r) => ({ role: r.role, content: r.role === "assistant" && /"priv":1/.test(r.meta || "") ? PRIV_STUB : r.content })), 1500);
   } catch { return null; }
 }
 async function saveTurn(env, user, conv, isNew, question, answer, meta, now, replaceLast = false) {
@@ -1032,7 +1037,7 @@ async function handleConversations(p, req, env, user) {
       let rows;
       try { rows = (await env.DB.prepare("SELECT id, role, content, meta, rating FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || []; }
       catch { rows = (await env.DB.prepare("SELECT id, role, content, meta FROM ai_messages WHERE conv_id = ? ORDER BY id LIMIT 200").bind(m[1]).all()).results || []; } // 0032 لم يُطبَّق
-      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { id: r.id, role: r.role, content: r.content, sources: meta && meta.sources || [], rating: r.rating || 0 }; }) });
+      return json({ ok: true, id: own.id, title: own.title, messages: rows.map((r) => { let meta = null; try { meta = r.meta ? JSON.parse(r.meta) : null; } catch { /* تالف */ } return { id: r.id, role: r.role, content: r.content, sources: meta && meta.sources || [], rating: r.rating || 0, ...(meta && (meta.priv || meta.via === "medixa") ? { priv: 1 } : {}), ...(meta && meta.deep ? { deep: 1 } : {}) }; }) });
     }
     if (req.method === "PATCH") { // إعادة التسمية والتثبيت
       if (!sameOrigin()) return fail("forbidden", 403);
@@ -1221,6 +1226,14 @@ export async function handleAssistant(req, env, opts = {}) {
   if (!question && mode === "session") question = "اشرح هذا الجزء ثم اختبرني عليه.";
   // جلسة المذاكرة: للمشرف ومن في ASSISTANT_V14_USERS أولاً، قبل أن تصل الطلاب
   if (mode === "session" && !isV14(env, user)) return fail("not_allowed", 403, "جلسة المذاكرة غير متاحة لحسابك بعد.");
+  // «فكّر بعمق»: ثلاثة نماذج مجانية على سؤال واحد ثم نموذج يجمع أجوبتها (assistant-deep.js). للسؤال المكتوب مع البث فقط
+  const deepPress = b.deep === true && mode === "ask" && !image && b.stream === true;
+  if (deepPress && !isV14(env, user)) return fail("not_allowed", 403, "التفكير العميق غير متاح لحسابك بعد.");
+  if (deepPress) {
+    const cap = Number(env.DEEP_DAILY) > 0 ? Number(env.DEEP_DAILY) : DEEP_DAILY;
+    const d = await env.DB.prepare("SELECT COALESCE(SUM(requests),0) AS n FROM ai_usage WHERE day = ? AND provider = 'deep'").bind(dayUTC(now)).first().catch(() => null);
+    if (Number((d && d.n) || 0) >= cap) return fail("deep_busy", 429, "انتهت ضغطات التفكير العميق لهذا اليوم في الموقع. اسأل سؤالك بالطريقة العادية، ويعود غداً.");
+  }
   if (!question && mode === "anatomy" && structure) question = "اشرح لي هذه البنية.";
   if (!question) return fail("bad_request", 400, "اكتب سؤالك.");
   if ((mode === "quiz" || mode === "cards" || mode === "sheet" || mode === "session") && !pages.length && !clip(b.context, 50).trim()) return fail("no_lecture", 400, "اختر محاضرة أولاً ليصنع المساعد الأسئلة من ملفها.");
@@ -1242,9 +1255,22 @@ export async function handleAssistant(req, env, opts = {}) {
       return json({ ok: false, error: "quota", message: "انتهت حصتك اليومية من الأسئلة. عد غداً، أو اطلب من المشرف زيادة حدك.", quota: await quotaNow(), request: rq && rq.day === day ? rq : null, can_request: !(rq && rq.day === day) }, 429);
     }
   }
-  const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run(); // لا نخصم عن فشل
+  // التفكير العميق أربعة نداءات، فيُحجز معه سؤالان آخران (3 من حصة اليوم) دفعة واحدة، ويُعاد كله إن فشل
+  const units = deepPress && !evalRun ? DEEP_UNITS : 1;
+  if (units > 1) {
+    const extra = units - 1;
+    const got2 = open ? await env.DB.prepare("UPDATE ai_quota SET used = used + ? WHERE user_id=? AND day_key=?").bind(extra, user.id, day).run()
+      : await env.DB.prepare("UPDATE ai_quota SET used = used + ? WHERE user_id=? AND day_key=? AND used + ? <= ?").bind(extra, user.id, day, extra, limit).run();
+    if (got2 && got2.meta && got2.meta.changes === 0) {
+      await env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - 1) WHERE user_id=? AND day_key=?").bind(user.id, day).run();
+      return json({ ok: false, error: "deep_quota", message: "التفكير العميق يحتاج " + units + " أسئلة من حصتك، والباقي لك اليوم أقل من ذلك. اسأل بالطريقة العادية.", quota: await quotaNow() }, 429);
+    }
+  }
+  const refund = () => evalRun ? Promise.resolve() : env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - ?) WHERE user_id=? AND day_key=?").bind(units, user.id, day).run(); // لا نخصم عن فشل
 
   const course = clip(b.courseName, 120), lecture = clip(b.lectureTitle, 160), context = clip(b.context, 6000);
+  // شرح ميدكسا المكتوب والمراجع مسبقاً لصفحات السؤال (data/study): يبني عليه النموذج بدل إعادة صياغة الشريحة. نص يرسله الطالب نفسه عن محاضرته، فلا يمس غيره
+  const stored = mode === "ask" && pages.length && (isV14(env, user) || opts.v14 === true) && String(env.ASSISTANT_STORED || "1") !== "0" ? clip(b.stored, 5000) : "";
   const json_ = mode === "quiz" || mode === "cards" || mode === "session";
   const fetchImpl = opts.fetch || fetch;
   // الذاكرة: محادثة محفوظة في الحساب (آخر 10 رسائل) وإلا ما أرسلته الواجهة
@@ -1282,7 +1308,7 @@ export async function handleAssistant(req, env, opts = {}) {
   const searchQ = follow ? clip(((lastUser && lastUser.content) || "") + " " + ((lastBot && lastBot.content) || ""), 500) : question;
   // الوكيل (أدوات، طلبان أو أكثر) فقط لما يحتاج أداة: اختبار، بطاقات، ورقة، خطة، أخطائي، أسئلة سابقة، قراءة صفحة.
   // سؤال الشرح العادي جواب مباشر بطلب واحد مهما كانت نتيجة البحث
-  let agentOn = b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && (v12 ? TOOL_INTENT_V12 : TOOL_INTENT).test(question) && String(env.AGENT || "1") !== "0";
+  let agentOn = !deepPress && b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && (v12 ? TOOL_INTENT_V12 : TOOL_INTENT).test(question) && String(env.AGENT || "1") !== "0";
   const PLAT = v12 ? PLATFORM_RE_V12 : PLATFORM_RE;
   // بيانات المنصة كاملة (الجدول، الامتحانات، التبليغات، التقدّم) لسؤال عنها فقط؛ غيرها سطر واحد لا يزاحم الشرح
   const needPlatform = mode === "ask" && (agentOn || PLAT.test(question) || (follow && lastUser && PLAT.test(lastUser.content)));
@@ -1304,6 +1330,21 @@ export async function handleAssistant(req, env, opts = {}) {
       return { messages: [{ role: "system", content: sheetPromptFor(replyLang) + (course ? "\nالمادة: " + course : "") + (lecture ? "\nالمحاضرة: " + lecture : "") + "\n\nنص المحاضرة:\n" + src }, { role: "user", content: question }], cards: [] };
     }
     let platform = "", found = [];
+    // معدلي، وآخر محاضرة نزلت، وآخر رسالة في الدردشة: من ميدكسا نفسها بصلاحيات الطالب، بلا نموذج ولا خصم من الحصة
+    // للمشرف ومن في ASSISTANT_V14_USERS أولاً (مثل شرح 77)، ثم للطلاب بـ ASSISTANT_V14=1 بعد أن يجربه محمد على الموقع الحقيقي
+    if (v14 && mode === "ask" && !image && String(env.ASSISTANT_PLATFORM || "1") !== "0") {
+      const pa = await (async () => {
+        const k = await studentKeys(env, user); await loadCustomSubjects(env);
+        // «وقبلها؟»: البحث نفسه بالصفحة التالية، من meta آخر جواب في محادثة الطالب نفسه
+        let prev = null;
+        if (remembered && b.conversation) {
+          const m = await env.DB.prepare("SELECT meta FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(String(b.conversation), user.id).first().catch(() => null);
+          try { const o = m && m.meta ? JSON.parse(m.meta) : null; if (o && o.pi) prev = { pi: String(o.pi), po: Number(o.po) || 0 }; } catch { /* meta تالف */ }
+        }
+        return platformAnswer(env, user, question, { explain, sem: semOf(k), manifest: (opts.kbDeps || defaultDeps(env)).manifest || null, quota: async () => { const q = await quotaNow(); return evalRun || q.open ? q : { ...q, used: Math.max(0, q.used - 1), remaining: Math.min(q.limit, q.remaining + 1) }; }, now, prev }); // هذا السؤال محجوز الآن ويُردّ، فلا يُحتسب
+      })().catch((e) => { console.error("platform answer", String(e && e.message).slice(0, 120)); return null; });
+      if (pa) return { direct: pa.text, cards: [], links: pa.links || [], priv: pa.priv, intent: pa.intent, pi: pa.pi, po: pa.po };
+    }
     if (mode === "ask") {
       const k = await studentKeys(env, user);
       const sem = semOf(k);
@@ -1328,6 +1369,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (course) parts.push("Course: " + course);
     if (lecture) parts.push("Lecture: " + lecture);
     if (pages.length) parts.push("Lecture file text:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n"));
+    if (stored) parts.push(STORED_NOTE + "\n" + stored);
     else if (context) parts.push("Lecture context:\n" + context);
     else if (found.length) parts.push("Lecture excerpts:\n" + formatResults(reg, found, 1100));
     if (image) parts.push(VISION_NOTE);
@@ -1354,10 +1396,21 @@ export async function handleAssistant(req, env, opts = {}) {
         const prep = await prepare(), { messages } = prep;
         if (reg.size) send({ sources: reg.cards() });
         let r = null;
-        if (prep.direct) { send({ d: prep.direct }); r = { text: prep.direct, via: "none", model: null, direct: true }; }
+        if (prep.direct) { if (prep.links && prep.links.length) send({ sources: prep.links }); send({ d: prep.direct }); r = { text: prep.direct, via: prep.intent ? "medixa" : "none", model: null, direct: true, priv: !!prep.priv, links: prep.links, pi: prep.pi || null, po: prep.po || 0 }; }
         if (!r && agentOn) {
           try { r = await runAgent({ env, messages, kmode, fetchImpl, emit: send, courses, reg, englishTerms, runChain, systemPrompt, sheetPrompt: sheetPromptFor(replyLang), lang: replyLang, parseItems, aiText, extraParams, providerChain, providerFetch, aiRun, deadline: Date.now() + (Number(env.AGENT_DEADLINE_MS) || 45000), userId: user.id }); }
           catch (e) { console.error("agent fallback", String(e && e.message).slice(0, 120)); }
+        }
+        let deepInfo = null, dr0 = null;
+        if (!r && deepPress) {
+          send({ deep: "thinking" });
+          const dr = await runDeep({ env, messages, fetchImpl, streamChain }); dr0 = dr;
+          await env.DB.prepare("INSERT INTO ai_usage (day, provider, model, requests, errors, ms_total, tokens_in, tokens_out, neurons) VALUES (?,?,?,1,0,?,0,0,0) ON CONFLICT(day, provider, model) DO UPDATE SET requests = requests + 1, ms_total = ms_total + excluded.ms_total").bind(dayUTC(now), "deep", "press", dr.ms).run().catch(() => null);
+          deepInfo = { agree: dr.agree, of: dr.of, mcq: dr.mcq, joined: dr.joined, models: dr.models.map((m) => ({ id: m.id, ok: m.ok, letter: m.letter })) };
+          // نموذج واحد فقط أجاب: الجواب ليس أعمق من السؤال العادي، فلا يُحسب إلا سؤالاً واحداً
+          if (dr.of < 2 && units > 1 && !evalRun) await env.DB.prepare("UPDATE ai_quota SET used = MAX(0, used - ?) WHERE user_id=? AND day_key=?").bind(units - 1, user.id, day).run().catch(() => null);
+          r = { text: dr.answer, via: "deep", model: "deep:" + dr.models.filter((m) => m.ok).map((m) => m.id).join("+") };
+          send({ d: r.text });
         }
         if (!r) r = await streamChain(teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, (d) => send({ d }), () => send({ reset: 1 }), { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
         // بلا مصادر أيضاً: «(م0، ص 0)» يخترعه النموذج أحياناً، فيظهر شارة صفحة وهمية
@@ -1376,14 +1429,14 @@ export async function handleAssistant(req, env, opts = {}) {
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(deepInfo ? { deep: { agree: deepInfo.agree, of: deepInfo.of, ...(dr0 && dr0.models.some((m) => m.why) ? { why: dr0.models.filter((m) => m.why).map((m) => m.id + ": " + m.why) } : {}) } } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
           }
         }
         if (r.direct) await refund().catch(() => null); // جواب «غير موجود في المصادر» لا يُحسب من حصة الطالب
-        send({ done: 1, via: r.via, ...(v14 ? { kmode } : {}), steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
+        send({ done: 1, via: r.via, ...(r.priv ? { priv: 1 } : {}), ...(deepInfo ? { deep: deepInfo } : {}), ...(v14 ? { kmode } : {}), steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         if (evalRun && e && e.attempts) send({ attempts: e.attempts });
@@ -1397,8 +1450,8 @@ export async function handleAssistant(req, env, opts = {}) {
   }
 
   try {
-    const { messages, cards, direct } = await prepare();
-    if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: [], via: "none", ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
+    const { messages, cards, direct, links, priv, intent } = await prepare();
+    if (direct) { await refund(); return json({ ok: true, mode, answer: direct, sources: links || [], via: intent ? "medixa" : "none", ...(priv ? { priv: 1 } : {}), ...(v14 ? { kmode } : {}), quota: await quotaNow() }); }
     // الجلسة تمر بحدود المزوّدين اليومية وعدّ الاستهلاك (metered) مثل السؤال العادي، فلا تتجاوز الحصة المجانية
     const r = image ? await streamChain(env, messages, maxOut, fetchImpl, () => {}, () => {}, { vision: true })
       : mode === "session" ? await streamChain(env, messages, 3000, fetchImpl, () => {}, () => {}, { v12: true, v14: true })

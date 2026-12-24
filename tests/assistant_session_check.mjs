@@ -62,7 +62,7 @@ ok(r.s === 502 && used(1) === 1, "جواب غير صالح: خطأ، والسؤ�
 
 // ---- ترتيب الشرح العربي (عيوب جلسة حقيقية 23 ديسمبر: «الهيبرثلاموس»، و«المهاد» للـ hypothalamus، وإنجليزي داخل السطر العربي، واختصارات وحدها)
 const prAr = sessionPrompt({ explain: "ar", part: 1, of: 2 });
-ok(/own line in bold/.test(prAr) && /An Arabic line never contains an English word or abbreviation/.test(prAr) && /Thyrotropin-releasing hormone \(TRH\)/.test(prAr) && /Never use an abbreviation or a numeral alone/.test(prAr) && /two or three chunks joined by hyphens/.test(prAr) && /no greeting/.test(prAr), "تعليمات الشرح العربي: سطر للمصطلح، لا إنجليزي داخل العربي، الاسم الكامل، النطق بمقطعين أو ثلاثة، بلا تحية");
+ok(/own line in bold/.test(prAr) && /An Arabic line never contains an English word or abbreviation/.test(prAr) && /Thyrotropin-releasing hormone \(TRH\)/.test(prAr) && /Never use an abbreviation or a numeral alone/.test(prAr) && /Pronunciation \(required\)/.test(prAr) && /\(هايبو-ثالاموس\) الوِطاء/.test(prAr) && /heading once/.test(prAr) && /no greeting/.test(prAr), "تعليمات الشرح العربي: سطر للمصطلح، لا إنجليزي داخل العربي، الاسم الكامل، النطق بمقطعين أو ثلاثة، بلا تحية");
 ok(/full name the first time/.test(sessionPrompt({ explain: "en", part: 1, of: 1 })), "وبالإنجليزية أيضاً: الاسم الكامل أول مرة");
 ok(fixArabic("مقدمة الهيبرثلاموس والغدة النخامية", "Hypothalamus") === "مقدمة الوطاء والغدة النخامية" && fixArabic("وظائف الهايبر-ثالاموس", "") === "وظائف الوطاء", "«الهيبرثلاموس» يُصحَّح");
 ok(fixArabic("هرمونات المهاد تُنقل داخل المهاد", "The hypothalamus releases hormones") === "هرمونات الوطاء تُنقل داخل الوطاء", "«المهاد» تُصحَّح حين يتكلم المصدر عن hypothalamus وحده");
