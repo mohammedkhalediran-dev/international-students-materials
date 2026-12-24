@@ -357,6 +357,7 @@
   /* Text / sticky: drawn by the browser (so Arabic shaping and RTL are exact). */
   function drawTextBox(ctx, s, w, h) {
     const b = C.bounds(s), x = b[0] * w, y = b[1] * h, bw = (b[2] - b[0]) * w, bh = (b[3] - b[1]) * h;
+    if (s.tool === 'sticky' && s.min) { drawNoteIcon(ctx, s, x, y, bw, bh); return; }
     ctx.save(); ctx.beginPath(); ctx.rect(x, y, bw, bh); ctx.clip();
     if (s.tool === 'sticky') { ctx.fillStyle = s.fill || '#fff3a3'; ctx.shadowColor = 'rgba(0,0,0,.2)'; ctx.shadowBlur = 6; ctx.fillRect(x, y, bw, bh); ctx.shadowBlur = 0; }
     ctx.fillStyle = s.color || '#18334b';
@@ -367,6 +368,12 @@
     const tx = al === 'c' ? x + bw / 2 : al === 'r' ? x + bw - pad : x + pad; let ty = y + pad;
     for (const line of lines) { ctx.fillText(line, tx, ty); ty += size * 1.35; }
     ctx.restore();
+  }
+  function drawNoteIcon(ctx, s, x, y, w, h) {
+    const l = Math.max(1, w * 0.07), r = w * 0.2, c = w * 0.36, X = x + l / 2, Y = y + l / 2, R = x + w - l / 2, Bt = y + h - l / 2;
+    ctx.save(); ctx.fillStyle = s.fill || '#fff3a3'; ctx.strokeStyle = '#18334b'; ctx.lineWidth = l; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(X + r, Y); ctx.arcTo(R, Y, R, Bt, r); ctx.lineTo(R, Bt - c); ctx.lineTo(R - c, Bt); ctx.arcTo(X, Bt, X, Y, r); ctx.arcTo(X, Y, R, Y, r); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(R, Bt - c); ctx.lineTo(R - c, Bt - c); ctx.lineTo(R - c, Bt); ctx.stroke(); ctx.restore();
   }
   /* Lines of a text at a width (current ctx.font): spaces are kept, a word longer than the line is broken. */
   function textLines(ctx, text, max) {
@@ -450,13 +457,15 @@
     if (s.tool === 'text' || s.tool === 'sticky' || s.tool === 'image') { pg.dirty = true; paint(pg); return; }
     const b = paintBox(s), d = pg.damaged; pg.damaged = d ? [Math.min(d[0], b[0]), Math.min(d[1], b[1]), Math.max(d[2], b[2]), Math.max(d[3], b[3])] : b.slice(); paint(pg);
   }
+  /* what was written on a sticky note folds away with it */
+  const folded = s => !!s.on && S.items.some(n => n && n.id === s.on && n.min);
   function drawPageItems(ctx, n, pw, ph, only) {
     let batch = [];
     const flushHl = () => { if (batch.length) drawHighlights(ctx, batch, pw, ph); batch = []; };
     for (const s of S.items) {
       if (!s || s.page !== n || !C.validStroke(s)) continue;
       if (S.skip && S.skip.has(s.id)) continue;                    /* being dragged: a tool draws it on the live overlay */
-      if (only && !meet(paintBox(s), only)) continue;
+      if (folded(s) || (only && !meet(paintBox(s), only))) continue;
       if (isHl(s)) continue;                                           /* drawn into the page picture by studio-reader (multiply), never on the ink layer */
       flushHl(); drawStroke(ctx, s, pw, ph);
     }
@@ -946,7 +955,7 @@
     tidyInk(L);
     if (!C.validStroke(L)) { paint(pg); setState(S.dirty ? 'pending' : 'saved'); return; }
     if (L.tool === 'pen' && !L.poly && S.input.scribble) {                      /* scratched out: what is under the scribble goes, and so does the scribble */
-      const ids = C.scribbleHits(L.points, S.items.filter(s => s && s.page === pg.n && (s.tool === 'pen' || s.tool === 'highlight' || C.SHAPES.includes(s.tool)) && C.validStroke(s)), aspect(pg.n));
+      const ids = C.scribbleHits(L.points, S.items.filter(s => s && s.page === pg.n && !folded(s) && (s.tool === 'pen' || s.tool === 'highlight' || C.SHAPES.includes(s.tool)) && C.validStroke(s)), aspect(pg.n));
       if (ids.length) { paint(pg); api.commit(removeItems(ids)); emit('scribble', ids.length); return; }
     }
     S.items.push(L); idx(pg.n).insert(L);
@@ -959,7 +968,7 @@
   /* ----- erasing: whole strokes, precise split, or lasso area; filtered by target ----- */
   const eraseSize = () => C.clamp(S.styles.eraser.size || 12, 4, 60);
   function canErase(s) {
-    if (!s) return false;
+    if (!s || folded(s)) return false;
     const st = S.styles.eraser || {};
     if (st.keepShapes && (C.SHAPES.includes(s.tool) || s.poly || s.tool === 'image' || s.tool === 'text' || s.tool === 'sticky')) return false;
     if (st.target === 'highlight') return s.tool === 'highlight' || s.tool === 'texthl';
@@ -1207,7 +1216,7 @@
       map.set(id, pg);
     });
     for (const [id, page] of map) {
-      const strokes = S.items.filter(x => x && x.page === id && C.validStroke(x)); if (!strokes.length) continue;
+      const strokes = S.items.filter(x => x && x.page === id && !folded(x) && C.validStroke(x)); if (!strokes.length) continue;
       const box = page.getCropBox ? page.getCropBox() : page.getMediaBox(), rot = page.getRotation().angle;
       const [dw, dh] = C.displaySize(box, rot);
       if (expand && S.layout.margins[id]) growBoxes(page, box, rot, S.layout.margins[id]);
@@ -1450,7 +1459,7 @@
     ctx.save(); ctx.globalCompositeOperation = 'multiply'; drawHighlights(ctx, list, w, h); ctx.restore();
   }
   const api = {
-    S, C, init, draftKeys, setPageActive, pageOrder, addBlank, removeBlank, moveBlank, detachPage, setSources(n) { S.nSources = n; }, marginReport, setMargins, marginsOf, needExt, saveLayout, registerTool(n, t) { TOOLS[n] = t; }, addItem, removeItems, clearPage, patchItem, reorder, commit, fitTextHeight, textWidth, textShift, textFont: fontOf, rebuildIndexPage, setState, banner,
+    S, C, init, draftKeys, setPageActive, pageOrder, addBlank, removeBlank, moveBlank, detachPage, setSources(n) { S.nSources = n; }, marginReport, setMargins, marginsOf, needExt, saveLayout, folded, registerTool(n, t) { TOOLS[n] = t; }, addItem, removeItems, clearPage, patchItem, reorder, commit, fitTextHeight, textWidth, textShift, textFont: fontOf, rebuildIndexPage, setState, banner,
     page: n => S.pages.get(n), bakeHighlights, ready, attachPage, setTool, snapEnd, startInk, modelMove, endInk, tidyInk, undo, redo, flush, mergeAndSave, recoverDraft, exportPdf, on, emit, markDirty, rebuildAll, invalidate, paint, idx, rebuildIndex, drawStroke, drawTextBox, aspect, downloadJson,
     style: tool => S.styles[GROUPS[tool] || tool] || null, setStyle, input: () => S.input, setInput, penMode, markPen,
     gesture: { get state() { return G.state; }, get pointers() { return [...G.ptrs.values()].map(r => ({ id: r.id, type: r.type, role: r.role })); }, get penSeen() { return penSeenAt; }, get native() { return G.native; }, forgetPen() { penSeenAt = 0; syncNative(); wr(PEN_SEEN_KEY, 0); emit('input', S.input); } },
