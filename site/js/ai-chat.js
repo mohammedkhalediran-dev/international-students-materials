@@ -453,6 +453,8 @@
     opts = opts || {};
     root.hidden = false;
     var history = [];
+    // جواب من بيانات الطالب الخاصة (درجاته ورسائله): لا يرجع إلى أي نموذج في الأسئلة التالية
+    var PRIV_STUB = "[جواب من بيانات ميدكسا الخاصة بالطالب، عُرض له ولا يُرسل هنا]";
     var current = opts.file ? { url: opts.file, course: opts.courseName || "", title: opts.lectureTitle || "" } : null;
     var lastPick = null; // صفحات السؤال السابق من الملف نفسه، لـ«اعد الشرح» و«كمل»
     var conv = null, busy = false, ctl = null, picked = null, convs = [], convsLoaded = false, gen = 0;
@@ -1632,7 +1634,7 @@
         var body = el("div", "ai-body"); wait.appendChild(body);
         render(body, String(res.j.answer));
         showSources(wait, res.j.sources); tools(wait, String(res.j.answer), res.j.sources, { q: mode === "ask" ? q : "" });
-        history.push({ role: "user", content: q }, { role: "assistant", content: String(res.j.answer) });
+        history.push({ role: "user", content: q }, { role: "assistant", content: res.j.priv ? PRIV_STUB : String(res.j.answer) });
         history = history.slice(-6);
       } else if (res.status === 401) {
         wait.className = "ai-msg ai-err"; wait.textContent = "";
@@ -1707,7 +1709,7 @@
             render(body, text); showSources(wait, sources);
             if (end.conversation) onConv(end.conversation, q);
             tools(wait, text, sources, { mid: end.msg, q: hadPic ? "" : q });
-            history.push({ role: "user", content: q }, { role: "assistant", content: text }); history = history.slice(-6);
+            history.push({ role: "user", content: q }, { role: "assistant", content: end.priv ? PRIV_STUB : text }); history = history.slice(-6);
             if (end.cut) cutShort(wait, T("الجواب طويل ولم يكتمل."), true);
           } else if (!end && text.trim()) { foldSteps(stepsBox); render(body, text); keepPartial(q, text); cutShort(wait, T("انقطع الجواب قبل أن يكتمل."), true); }
           else fail(wait, (end && end.message) || T("حدث خطأ، حاول مرة أخرى."));
