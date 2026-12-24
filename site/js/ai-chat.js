@@ -1581,6 +1581,14 @@
         var rg = iconBtn("redo", "أعد الجواب", "ai-act ai-regen");
         rg.addEventListener("click", function () { redo(box, meta.q); });
         acts.appendChild(rg);
+        // «فكّر بعمق»: ثلاثة نماذج مجانية ثم جامع، ويحل الجواب الجديد محل هذا. يُحسب 3 أسئلة من الحصة
+        [].forEach.call(log.querySelectorAll(".ai-deep"), function (b) { b.remove(); });
+        if (modesOn() && !meta.deep) {
+          var dp = el("button", "ai-deep"); dp.type = "button"; dp.title = T("ثلاثة نماذج تجيب ثم أجمع أجوبتها. يُحسب 3 أسئلة من حصتك");
+          dp.appendChild(ico("spark")); dp.appendChild(el("span", "", T("فكّر بعمق")));
+          dp.addEventListener("click", function () { redo(box, meta.q, false, true); });
+          acts.appendChild(dp);
+        }
       }
       row.appendChild(acts);
       var lec = (sources || []).filter(function (s) { return !s.site && s.number; })[0];
@@ -1621,14 +1629,14 @@
       ub.appendChild(b);
     }
     /* إعادة آخر تبادل: يُحذف من الشاشة ومن المحادثة المحفوظة ثم يُسأل من جديد */
-    function redo(fromEl, q, isUser) {
+    function redo(fromEl, q, isUser, deep) {
       if (busy) return;
       var users = log.querySelectorAll(".ai-user"), lastU = users[users.length - 1];
       if (!lastU || (isUser && fromEl !== lastU)) return;
       while (lastU.nextSibling) lastU.nextSibling.remove();
       lastU.remove();
       if (history.length >= 2 && history[history.length - 1].role === "assistant") history = history.slice(0, -2);
-      ask(q, "ask", { noFile: !current, replaceLast: true });
+      ask(q, "ask", { noFile: !current, replaceLast: true, deep: !!deep });
     }
     /* ورقة المذاكرة: تُعرض كاملة مع نسخ و«اختبرني عليها» */
     function showSheet(box, text, src) {
@@ -1713,6 +1721,13 @@
       m.appendChild(row);
     }
 
+    /* ما حدث في «فكّر بعمق»، بلا ادعاء أن الجواب صحيح: اتفاق النماذج لا يثبت الصواب */
+    function deepLine(d) {
+      if (!d) return "";
+      if (d.mcq && d.agree && d.of >= 2) return d.agree === d.of ? (d.of === 3 ? T("اتفقت 3 نماذج من 3 على هذا الاختيار") : T("اتفق نموذجان من 2 على هذا الاختيار"))
+        : d.agree >= 2 ? T("اتفق نموذجان من 3 على هذا الاختيار، وخالفهما الثالث") : T("اختلفت النماذج، فقارنت أجوبتها واخترت");
+      return d.of >= 2 ? T("جواب مجموع من أجوبة") + " " + d.of + " " + T("نماذج") : T("أجاب نموذج واحد فقط هذه المرة");
+    }
     /* البث: الخطوات والكلمات تظهر فور وصولها */
     function readStream(r, wait, q, hadPic, mine) {
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "", text = "", sources = null, end = null, queued = false, closed = false;
@@ -1738,6 +1753,7 @@
           log.insertBefore(sb, wait.nextSibling);
           showSheet(sb, o.sheet.text, o.sheet.source);
         }
+        else if (o.deep === "thinking") { var dots = body.querySelector(".ai-dots"); if (dots) dots.textContent = T("ثلاثة نماذج تفكر في سؤالك، ثم أجمع أجوبتها…"); }
         else if (typeof o.d === "string") { text += o.d; if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(paint); } }
         else if (o.reset) { text = ""; if (!queued) { queued = true; (window.requestAnimationFrame || setTimeout)(paint); } }
         else if (o.done || o.error) end = o;
@@ -1761,7 +1777,8 @@
             foldSteps(stepsBox);
             render(body, text); showSources(wait, sources);
             if (end.conversation) onConv(end.conversation, q);
-            tools(wait, text, sources, { mid: end.msg, q: hadPic ? "" : q });
+            if (end.deep) { var dl = el("p", "ai-deep-line"); dl.appendChild(ico("spark")); dl.appendChild(el("span", "", deepLine(end.deep))); wait.insertBefore(dl, body.nextSibling); }
+            tools(wait, text, sources, { mid: end.msg, q: hadPic ? "" : q, deep: !!end.deep });
             history.push({ role: "user", content: q }, { role: "assistant", content: end.priv ? PRIV_STUB : text }); history = history.slice(-6);
             if (end.cut) cutShort(wait, T("الجواب طويل ولم يكتمل."), true);
           } else if (!end && text.trim()) { foldSteps(stepsBox); render(body, text); keepPartial(q, text); cutShort(wait, T("انقطع الجواب قبل أن يكتمل."), true); }
@@ -1824,7 +1841,8 @@
       var replaceLast = !!(how && how.replaceLast) && mode === "ask";
       setBusy(true);
       var mine = ++gen;
-      var wait = add("ai-bot ai-pending", file ? T("أقرأ ملف المحاضرة…") : T("جارٍ التفكير…"));
+      var deep = !!(how && how.deep) && mode === "ask" && !img;
+      var wait = add("ai-bot ai-pending", file ? T("أقرأ ملف المحاضرة…") : deep ? T("ثلاثة نماذج تفكر في سؤالك، ثم أجمع أجوبتها…") : T("جارٍ التفكير…"));
       toEnd(true);
       // خطأ في الاتصال أو تأخر: زر «حاول مرة أخرى» يعيد السؤال نفسه (لا يُحفظ شيء في المحادثة قبل نجاح الجواب)
       if (!img) wait._retry = function () { if (ub.parentNode) ub.remove(); if (wait.parentNode) wait.remove(); ask(q, mode, how); };
@@ -1867,6 +1885,7 @@
             lectureTitle: file ? file.title : (noFile ? "" : opts.lectureTitle),
             pages: pages || [], context: (pages && pages.length) || noFile ? "" : opts.context, stored: stored || undefined,
             history: mode === "ask" ? history : [],
+            deep: deep || undefined,
             image: img || undefined
           })
         });
