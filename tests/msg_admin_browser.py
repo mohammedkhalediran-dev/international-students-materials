@@ -90,6 +90,17 @@ try:
             v.evaluate("visualViewport.height = 480; visualViewport.offsetTop = 20; visualViewport.dispatchEvent(new Event('resize'))"); time.sleep(.2); ok(low() == 500, f"ومع لوحة المفاتيح ({low()})")
             v.close()
         errs = [e for e in errs if "gis" not in e]; ok(not errs, "بلا أخطاء في الصفحة: " + "; ".join(errs[:3]))
+        # بلاغ الخاص يُنهى من لوحة الرسائل ولا يعود بعد التحديث
+        r = api(c, "dm/send", {"peer": ida, "body": "رسالة للبلاغ الثاني"}); assert r["s"] == 201, r
+        a.goto(B + f"dm.html?u={idc}"); a.wait_for_selector(".dm-msg"); time.sleep(.8)
+        a.locator(".dm-msg:has-text('للبلاغ الثاني') .dm-bub").first.click(button="right"); a.click(".dm-ctx-item[data-ico=report]")
+        ok(until(lambda: "تم إرسال البلاغ" in a.inner_text("body")) is not None, "بلاغ ثانٍ أُرسل")
+        a.goto(B + "dm.html"); a.wait_for_selector(".dm-report:has-text('للبلاغ الثاني')")
+        ok(a.locator(".dm-report:has-text('للبلاغ الثاني')").count() == 1, "يظهر في لوحة الرسائل")
+        a.locator(".dm-report:has-text('للبلاغ الثاني') .dm-report-btn.is-ok").click()
+        ok(until(lambda: a.locator(".dm-report:has-text('للبلاغ الثاني')").count() == 0) is not None, "تمت المراجعة تُخفيه فوراً")
+        a.reload(); a.wait_for_selector("#dmList"); time.sleep(1.5)
+        ok(a.locator(".dm-report:has-text('للبلاغ الثاني')").count() == 0, "ولا يعود بعد التحديث")
         br.close()
 finally:
     srv.terminate()
