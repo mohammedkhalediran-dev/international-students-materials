@@ -26,6 +26,14 @@
       return box;
     }
 
+    // نص القراءة (قسم الإنجليزي): يظهر فوق كل سؤال منه
+    function passage(q) {
+      var box = el("div", "bank-passage");
+      box.appendChild(dir(el("p", "bank-en", q.passage.en), "ltr"));
+      box.appendChild(dir(el("p", "bank-ar", q.passage.ar), "rtl"));
+      return box;
+    }
+
     function list() {
       var h = history();
       function section(heading, items) {
@@ -82,7 +90,7 @@
       card.appendChild(el("p", "subtle", (c ? w.name(c) + " · " : "") + count(all.length)));
       var b = Core.best(history(), s.id);
       if (b) card.appendChild(el("p", "subtle", t("أفضل نتيجة: ", "Best score: ", "بهترین نتیجه: ") + b.correct + " / " + b.total));
-      var pdf = w.link(t("الملف الأصلي (فارسي)", "Original file (Persian)", "فایل اصلی"), s.pdf, "btn btn-secondary bank-original");
+      var pdf = w.link(t("الملف الأصلي", "Original file", "فایل اصلی"), s.pdf, "btn btn-secondary bank-original");
       pdf.target = "_blank"; pdf.rel = "noopener";
       var groups = Core.subjects(all), scope = null;
       if (groups.length > 1) {
@@ -131,6 +139,8 @@
         fill.style.setProperty("--p", Math.round(Object.keys(st.answers).length / qs.length * 100) + "%");
         bar.appendChild(fill); card.appendChild(bar);
         if (q.image) { var img = el("img", "bank-image"); img.src = q.image; img.alt = ""; card.appendChild(img); }
+        if (q.noAr) card.classList.add("bank-no-ar");
+        if (q.passage) card.appendChild(passage(q));
         var head = bi("h2", "quiz-statement bank-q", q); head.tabIndex = -1; card.appendChild(head);
         var options = el("div", "quiz-options");
         q.options.forEach(function (o, k) {
@@ -193,6 +203,7 @@
         var box = el("article", "card workspace-card bank-card bank-review");
         box.appendChild(el("p", "bank-verdict " + (right ? "is-right" : "is-miss"), (n + 1) + " — " + (a === undefined ? t("لم تُجب", "Not answered", "بی‌پاسخ") : right ? t("صحيح", "Correct", "درست") : t("خطأ", "Wrong", "نادرست"))));
         if (q.image) { var img = el("img", "bank-image"); img.src = q.image; img.alt = ""; img.loading = "lazy"; box.appendChild(img); }
+        if (q.passage) box.appendChild(passage(q));
         box.appendChild(bi("h3", "quiz-statement bank-q", q));
         var options = el("div", "quiz-options");
         q.options.forEach(function (o, k) {
@@ -206,6 +217,7 @@
         var why = el("div", "quiz-feedback");
         why.appendChild(el("strong", "", t("الشرح", "Explanation", "توضیح")));
         why.appendChild(dir(el("p", "", q.why), "rtl"));
+        if (q.note) why.appendChild(dir(el("p", "bank-note", q.note), "rtl"));
         if (!q.verified) why.appendChild(el("p", "bank-unverified", t("الجواب غير مراجَع: لا يوجد مفتاح رسمي لهذا السؤال.", "Unverified answer: there is no official key for this question.", "پاسخ بازبینی نشده: کلید رسمی ندارد.")));
         box.appendChild(why); root.appendChild(box);
       });

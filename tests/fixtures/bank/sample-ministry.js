@@ -91,6 +91,12 @@ window.BANK["sample-ministry"] = [
    "ar": "فسلجة",
    "en": "Physiology",
    "fa": "فیزیولوژی"
+  },
+  "noAr": true,
+  "note": "ملاحظة تجريبية",
+  "passage": {
+   "en": "Sample passage text.",
+   "ar": "نص قراءة تجريبي."
   }
  }
 ];

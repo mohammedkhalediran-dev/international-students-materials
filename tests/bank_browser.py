@@ -20,6 +20,8 @@ try:
             if data:
                 c.route("**/data/bank/*.js*", lambda r: r.fulfill(path=FX / r.request.url.split("?")[0].split("/")[-1], content_type="application/javascript"))
                 c.route("**/files/sample.pdf", lambda r: r.fulfill(path=FX / "files/sample.pdf", content_type="application/pdf"))
+            else:
+                c.route("**/data/bank/index.js*", lambda r: r.fulfill(body="window.BANK_INDEX = [];", content_type="application/javascript"))
             g = c.new_page(); g.on("pageerror", lambda e: errs.append(f"{lang}{w}: {e}")); return g
         flat = lambda g: g.evaluate("document.documentElement.scrollWidth <= innerWidth")
         def shot(g, n):
@@ -52,6 +54,10 @@ try:
         v.goto(B + "workspace.html?view=results"); v.wait_for_selector(".result-row"); ok(v.locator(".result-row a[href*='set=sample-course']").count() == 1, "النتائج تعيد إلى الملف")
         v.goto(URL + "&set=sample-ministry"); v.wait_for_selector(".bank-scope"); ok(v.locator(".bank-scope option").count() == 3, "كامل أو حسب المادة")
         v.select_option(".bank-scope", "Physiology"); v.click(".bank-start"); v.wait_for_selector(".quiz-option"); ok(v.locator(".bank-num").count() == 1, "أسئلة المادة فقط")
+        v.goto(URL + "&set=sample-ministry"); v.wait_for_selector(".bank-scope"); v.select_option(".bank-scope", "Physiology"); v.click(".bank-start"); v.wait_for_selector(".quiz-option")
+        ok("Sample passage text." in v.inner_text(".bank-passage") and v.locator(".bank-ar:visible").count() == 0, "نص القراءة، والترجمة مخفية أثناء الحل")
+        v.click(".quiz-option >> nth=2"); v.click(".bank-submit"); v.wait_for_selector(".bank-review")
+        r = v.inner_text(".bank-review"); ok("نص قراءة تجريبي." in r and "سؤال تجريبي 3" in r and "ملاحظة تجريبية" in r, "بعد التسليم: الترجمة والملاحظة")
         v = page(extra=";Storage.prototype.setItem=function(){throw new Error('quota')}"); v.goto(URL + "&set=sample-course"); v.wait_for_selector(".bank-start"); v.click(".bank-start")
         for i in range(3): v.click(f".bank-num >> nth={i}"); v.click(".quiz-option >> nth=0")
         v.click(".bank-submit"); v.wait_for_selector(".score-number"); ok(True, "امتلاء التخزين لا يوقف الاختبار")

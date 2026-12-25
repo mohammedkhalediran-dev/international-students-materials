@@ -39,6 +39,8 @@ function check(dir, base) {
       if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= o.length) qb("answer");
       if (typeof q.verified !== "boolean") qb("verified");
       if (s.section === "ministry" && !names(q.subject)) qb("subject");
+      if (q.note !== undefined && !arabic(q.note)) qb("note");
+      if (q.passage !== undefined && !(text(q.passage.en) && arabic(q.passage.ar))) qb("passage");
       if (q.image !== undefined && !file(q.image)) qb("image missing");
     }
   }
