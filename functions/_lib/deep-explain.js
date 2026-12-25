@@ -81,8 +81,8 @@ export function contextBlocks({ around = [], section = "", pages = [] }) {
 const PLAIN_RE = /^\s*(?:(?:أعد|اعد)\s+)?(?:[اإ]شرح|explain)(?:\s*لي)?\s*(?:(?:هذه|this)\s*)?(?:(?:ال)?صفح[ةه]|page)(?:\s*(?:رقم\s*)?\d+)?(?:\s*مرة\s*(?:أخرى|ثانية))?\s*[.!؟?]*\s*$/i;
 export const cacheable = (question) => PLAIN_RE.test(String(question || ""));
 export const wantsFresh = (question) => /^\s*(?:أعد|اعد)/.test(String(question || "")) || /مرة\s*(?:أخرى|ثانية)/.test(String(question || ""));
-export async function cacheKey({ explain, kmode, pages, around, section, course, lecture }) {
-  const data = new TextEncoder().encode(JSON.stringify([DEEP_VERSION, explain, kmode, pages.map((x) => x.t), around.map((x) => x.t), section || "", course || "", lecture || ""]));
+export async function cacheKey({ ver = null, explain, kmode, pages, around, section, course, lecture }) {
+  const data = new TextEncoder().encode(JSON.stringify([ver || DEEP_VERSION, explain, kmode, pages.map((x) => x.t), around.map((x) => x.t), section || "", course || "", lecture || ""]));
   const h = await crypto.subtle.digest("SHA-256", data);
   return "explaincache/v1/" + [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -109,3 +109,101 @@ export function flagNumbers(text, source, explain = "ar") {
   }).join("\n");
 }
 export const JUDGE_NUMBERS = "\nNumbers: state a number, dose, size or percentage only if it is in the lecture text above; any other number must be followed by (إضافة). Never invent one.";
+
+/* ---------- المحرك الرابع (2026-12-25) ----------
+   أول جواب حقيقي من المحرك الثالث (الخصية ص 6): الترتيب جيد، والأسباب عامة («لضمان القدرة على الإنجاب»)، ولم يذكر الهرمون اللوتيني،
+   وانتظر الطالب 30 ثانية نموذجاً لم يُجب، وعلّم الحارس عمر المريض كأنه رقم مخترع. الجديد:
+   مثال محلول بالعمق المطلوب، ثم مراجعة ثانية تعيد كتابة الأسطر العامة وحدها، ثم ترتيب أخير بلا نموذج.
+   لحساب المشرف ومن في ASSISTANT_V14_USERS حتى يوافق محمد. الإيقاف: ASSISTANT_DEEP_V4=0 */
+export const deepV4On = (env) => String(env.ASSISTANT_DEEP_V4 == null ? "1" : env.ASSISTANT_DEEP_V4).trim() !== "0";
+export const DEEP_V4 = "4";
+// Flash لم يبدأ الجواب في مهلته في 9 من 10 محاولات (23 و24 ديسمبر)، فنبدأ بـ Flash-Lite
+export const deepEnv4 = (env) => ({ ...env, AI_EFFORT: "medium" });
+
+const EXAMPLE_V4 = [
+  "مثال على العمق المطلوب، من موضوع آخر. قلّد العمق لا الكلمات:",
+  "### Type II alveolar cells",
+  "> Type II cells secrete surfactant (ص 9)",
+  "**ما هو؟** خلايا مكعبة في جدار الحويصلة الهوائية تفرز مادة دهنية تطلي سطحها.",
+  "**لماذا؟** طبقة الماء التي تبطن الحويصلة تتجاذب جزيئاتها فتشد الجدار إلى الداخل. لولا هذه المادة لانطبقت الحويصلات الصغيرة في آخر كل زفير، ولاحتاج فتحها جهداً كبيراً في كل شهيق. (إضافة)",
+  "**كيف؟** الكورتيزول قرب نهاية الحمل ينشّط الخلية، فتصنع الدهون الفوسفورية وتخزنها في أجسام صفائحية. تمدد الرئة يطلقها على السطح، فتدخل بين جزيئات الماء وتضعف تجاذبها. (إضافة)",
+  "**وماذا لو اختل؟** الطفل المولود قبل الأسبوع 34 لا يملك منها ما يكفي، فتنطبق حويصلاته ويتعب من التنفس. لذلك تُعطى الأم الكورتيزون قبل الولادة المبكرة. (إضافة)",
+  "سطر مرفوض: «لتوفير الدعم للحويصلة». مرفوض لأنه لا يقول من يفعل ماذا، ولا ما يحدث من دونه."
+].join("\n");
+const V4_AR = RULES_AR
+  .replace("هدفك الفهم العميق المترابط، لا ترجمة الجمل.", "هدفك الفهم العميق المترابط، لا ترجمة الجمل.\nقبل أن تكتب أي «لماذا» أو «كيف» اسأل نفسك: ما الإشارة (هرمون أو عصب أو ضغط)؟ أي خلية تستقبلها؟ ماذا تصنع؟ إلى أين يذهب؟ وماذا يحدث من دونه؟ واكتب هذه السلسلة بأسمائها.")
+  .replace("لكل كلمة سطر: الكلمة، ثم معنى كل جزء منها، ثم المعنى الكامل.", "الكلمة الإنجليزية في سطر وحدها، وتحتها سطر عربي: معنى كل جزء منها، ثم المعنى الكامل.")
+  .replace("- كل ما ليس في نص المحاضرة", "- (إضافة) لما ليس في نص المحاضرة وحده؛ رقم أو معلومة من الجملة المقتبسة لا تُعلَّم. كل ما ليس في نص المحاضرة")
+  + "\n\n" + EXAMPLE_V4;
+export const deepRules4 = (explain) => (explain === "en" ? RULES_EN + "\nBefore any Why/How, work out the chain: signal (hormone, nerve, pressure) → cell that receives it → what it makes → where it goes → what happens without it, and write it with real names. «To provide support» is not a reason." : V4_AR);
+
+// صفحة صورة (شريحة نسيج أو رسم): كانت تعود قائمة أسماء مترجمة فقط (الخصية ص 9، 24 ديسمبر)
+export const IMAGE_V4 = (explain) => explain === "en" ? "" : [
+  "الصفحة المطلوبة صورة. لا تكتف بترجمة الأسماء. اكتب بهذا الترتيب:",
+  "## ماذا ترى؟ سطر أو سطران: العضو، والصبغة إن ظهرت، ومن أين يبدأ النظر.",
+  "## التراكيب. لكل تركيب مسمّى أو واضح في الصورة: المصطلح الإنجليزي في سطر وحده يبدأ بـ ###، ثم «**كيف تعرفه؟**» الشكل واللون والموقع، ثم «**لماذا شكله هكذا؟**» علاقة الشكل بالوظيفة بسلسلة سبب ونتيجة، وينتهي بـ (إضافة).",
+  "## لا تخلط: تركيبان متشابهان في الصورة والفرق المرئي بينهما.",
+  "## سؤالان بالإنجليزية عن تمييز ما في الصورة، بأربعة خيارات، بلا أجوبة.",
+  "لا تسمِّ تركيباً لا تراه. إن كانت التسمية في الصورة غير مقروءة فقل ذلك."
+].join("\n");
+
+/* الأسطر العامة: «لماذا» أو «كيف» يبدأ بغاية («لضمان»، «لتوفير») بلا سبب بعده، أو أقصر من أن يشرح آلية */
+const WHY_RE = /^\s*(?:[-•]\s*)?\*\*\s*(?:لماذا|كيف|وماذا لو اختل|ماذا لو اختل)[^*]*\*\*/;
+const CAUSE_RE = /لأن|لأنه|بسبب|إذ\s|لولا|من دون|بدون|بلا هذا|وإلا|لو\s|نتيجة|يؤدي|تؤدي|فيرتفع|فينخفض|فيزيد|فتزيد|فيقل|فتقل|فيمنع|فتمنع|يحفّز|يحفز|تحفز|ينشّط|ينشط|يثبط|يستجيب/;
+const GOAL_RE = /^(?:ل(?:ضمان|توفير|حماية|تأمين|دعم|تغذية|لقيام|تسهيل|تنظيم|تحقيق|لحفاظ|منع|تقليل|زيادة|تمكين|تلبية|تجاوز|تقسيم|فصل|إنتاج|تفسير)|من أجل|بهدف|عبر|من خلال|عن طريق)/;
+export function weakLines(text) {
+  const out = []; let area = "";
+  String(text || "").split("\n").forEach((line, i) => {
+    if (/^##\s/.test(line)) area = line;
+    if (/أسئلة|كلمات/.test(area) || !WHY_RE.test(line)) return;
+    const body = line.replace(WHY_RE, "").replace(/\((?:إضافة|ص\s*\d+)[^)]*\)/g, "").trim();
+    const words = body.split(/\s+/).filter(Boolean).length;
+    if ((GOAL_RE.test(body) && !CAUSE_RE.test(body)) || (words < 10 && !CAUSE_RE.test(body))) out.push({ i, line: line.trim() });
+  });
+  return out;
+}
+export function refinePrompt(weak, { pages = [], course = "", lecture = "" }) {
+  return [
+    "أنت أستاذ طب تراجع شرحاً كتبه مساعد. الأسطر المرقّمة أدناه عامة ولا تعلّم شيئاً. أعد كتابة كل سطر بآلية محددة.",
+    "لكل سطر: سمِّ الإشارة (هرمون أو عصب أو ضغط) إن وُجدت، والخلية أو البنية التي تستقبلها، وما تفعله، وإلى أين يذهب الناتج، وماذا يحدث من دونه. جملتان أو ثلاث بالعربية البسيطة.",
+    "اكتب ما أنت متأكد منه من المراجع الطبية فقط. إن لم يكن للسطر سبب حقيقي معروف فاكتب بدله: احذف",
+    "لا تكرر معلومة بين سطرين. الاسم الكامل قبل الاختصار. لا تبدأ السطر بكلمة إنجليزية، ولا تكتب نطقاً بحروف عربية.",
+    "أرجع الأسطر وحدها، كل سطر بهذا الشكل بالضبط: رقمه، ثم |، ثم النص. بلا مقدمة.",
+    course ? "Course: " + course : "", lecture ? "Lecture: " + lecture : "",
+    "Lecture page:\n" + pages.map((x) => "[ص " + x.p + "] " + x.t).join("\n").slice(0, 5000),
+    "الأسطر:\n" + weak.map((w, k) => (k + 1) + "| " + w.line).join("\n")
+  ].filter(Boolean).join("\n\n");
+}
+export function applyRefine(text, weak, answer) {
+  const lines = String(text || "").split("\n"), got = new Map();
+  for (const l of String(answer || "").split("\n")) { const m = /^\s*(\d{1,2})\s*[|｜]\s*(.+)$/.exec(l); if (m) got.set(Number(m[1]), m[2].trim()); }
+  let changed = 0; const drop = new Set();
+  weak.forEach((w, k) => {
+    let t = got.get(k + 1); if (!t) return;
+    t = t.replace(WHY_RE, "").trim();
+    if (/^احذف[.\s]*$/.test(t)) { drop.add(w.i); changed++; return; }
+    if (t.split(/\s+/).length < 8 || !/[\u0621-\u064a]/.test(t[0])) return; // أقصر من أن يشرح، أو يبدأ بالإنجليزية: يبقى السطر الأول
+    const head = (WHY_RE.exec(lines[w.i]) || [""])[0];
+    lines[w.i] = head + " " + t.replace(/\s*\(إضافة\)\s*\.?$/, "") + " (إضافة)"; changed++;
+  });
+  return { text: lines.filter((_, i) => !drop.has(i)).join("\n"), changed };
+}
+/* ترتيب أخير بلا نموذج: «- Term: عربي» يصير سطرين، وأسطر الربط بلا علامة تأخذ (إضافة) */
+export function finish4(text) {
+  let area = ""; const out = [];
+  for (const line of String(text || "").split("\n")) {
+    if (/^##\s/.test(line)) area = line;
+    const t = /كلمات صعبة|الربط/.test(area) ? /^\s*(?:[-•*]\s*|\d+[.)]\s*)?\*{0,2}([A-Za-z][A-Za-z0-9 ()'’\/-]{1,60}?)\*{0,2}\s*[:：]\*{0,2}\s*(?=.*[\u0621-\u064a])(.+)$/.exec(line) : null;
+    const rows = t ? [t[1].trim(), t[2].trim()] : [line];
+    if (/الربط/.test(area) && !/^##/.test(line) && /[\u0621-\u064a]/.test(line) && !/حيلة|إضافة|\(\s*ص\s*\d+/.test(line)) rows[rows.length - 1] = rows[rows.length - 1].replace(/\s+$/, "") + " (إضافة)";
+    out.push(...rows);
+  }
+  return out.join("\n");
+}
+// حارس الأرقام في المحرك الرابع: قسم الأسئلة (عمر المريض في الحالة) لا يُعلَّم
+export function flagNumbers4(text, source, explain) {
+  const i = String(text || "").search(/^##\s*(?:أسئلة|سؤالان|Questions)/m);
+  if (i < 0) return flagNumbers(text, source, explain);
+  const rest = text.slice(i), j = rest.slice(3).search(/^##\s/m);
+  return flagNumbers(text.slice(0, i), source, explain) + (j < 0 ? rest : rest.slice(0, j + 3) + flagNumbers(rest.slice(j + 3), source, explain));
+}
