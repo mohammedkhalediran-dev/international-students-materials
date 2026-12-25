@@ -157,3 +157,27 @@ html[dir=ltr] .semester-tile>div { padding-left:0; padding-right:var(--space-6);
  .question-hero img { height:130px; }
  html[dir=ltr] .welcome-art { left:auto; right:-12%; }
 }
+
+/* بنك الأسئلة (js/bank.js) */
+.bank-card { max-width:760px; margin-inline:auto; }
+.bank-card + .bank-card { margin-top:var(--space-4); }
+.bank-q, .bank-opt { display:block; }
+.bank-en, .bank-ar { display:block; }
+.bank-ar { direction:rtl; text-align:right; font-weight:400; font-size:var(--text-sm); color:var(--color-muted); font-family:var(--font-body); margin-top:var(--space-1); }
+.bank-opt { flex:1; min-width:0; overflow-wrap:anywhere; }
+.quiz-option.is-picked { border-color:var(--color-secondary); background:var(--color-secondary-soft); }
+.bank-image { display:block; max-width:100%; height:auto; margin:var(--space-4) auto 0; border-radius:var(--radius-md); }
+.bank-nav { margin-top:var(--space-5); }
+.bank-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(44px, 1fr)); gap:var(--space-2); max-height:220px; overflow-y:auto; margin-top:var(--space-4); }
+.bank-num { min-height:44px; border:1px solid var(--color-border-strong); border-radius:var(--radius-sm); background:var(--color-surface); color:var(--color-text); cursor:pointer; }
+.bank-num.is-done { background:var(--color-secondary-soft); border-color:var(--color-secondary); }
+.bank-num.is-flag { background:var(--color-warning-soft); border-color:var(--color-fav); color:var(--color-warning); }
+.bank-num.is-now { outline:2px solid var(--color-petrol); outline-offset:-3px; font-weight:700; }
+.bank-verdict { font-weight:700; }
+.bank-verdict.is-right { color:var(--color-success); }
+.bank-verdict.is-miss { color:var(--color-danger); }
+.bank-mine { color:var(--color-muted); white-space:nowrap; }
+.bank-unverified { color:var(--color-warning); margin-top:var(--space-2); }
+.bank-scope { margin-top:var(--space-3); }
+div.quiz-option { cursor:default; }
+div.quiz-option:hover:not(.is-correct):not(.is-wrong) { border-color:var(--color-border-strong); }
