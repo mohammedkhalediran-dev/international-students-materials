@@ -280,6 +280,9 @@ div.quiz-option:hover:not(.is-correct):not(.is-wrong) { border-color:var(--color
 .bank-tabs { display:flex; gap:var(--space-1); padding:var(--space-1); border-radius:var(--radius-lg); background:var(--color-surface-alt); }
 .bank-tab { flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:48px; border:0; border-radius:var(--radius-md); background:transparent; color:var(--color-muted); font:inherit; font-weight:700; cursor:pointer; }
 .bank-tab b { min-width:24px; padding:0 var(--space-1); border-radius:var(--radius-sm); background:var(--color-surface); font-size:var(--text-xs); }
+.bank-tab { min-height:60px; padding:var(--space-2); }
+.bank-tab-label { display:flex; flex-direction:column; line-height:var(--leading-tight); }
+.bank-tab-label small { font-size:var(--text-xs); font-weight:400; }
 .bank-tab[aria-selected="true"] { background:var(--color-petrol); color:var(--color-on-petrol); }
 .bank-tab[aria-selected="true"] b { background:var(--color-ring-track); }
 .bank-chips { display:flex; gap:var(--space-2); overflow-x:auto; }
