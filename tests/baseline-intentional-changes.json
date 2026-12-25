@@ -10,9 +10,9 @@
     "reason": "المساعد الأذكى: ذاكرة المحاضرات (kb.js)، وهيكل المراسلة (msg.js وmsgx.js)؛ وملفات الطالب الخاصة (mine.js)"
   },
   "site/data/courses.js": {
-    "step": "kidney1",
-    "sha256": "de3c80fd5bb52276346166cfb489b15fdf10194d316af69ee21ae0d3b95c4ca9",
-    "reason": "Physiology of Kidney lecture 1 now has a stored deep explanation (site/data/study/physiology-kidney-1.js, deep: true): deepFile names the professor's Session 1 notes PDF by its path in files/, because this lecture's files are in the repository. Lectures 2 and 3 unchanged (deepFile = uploaded notes ids). 2026-12-24, at Mohammed's request («ابدا بفسلجه الكليه»)."
+    "step": "testis1",
+    "sha256": "c74622b1d1058d86a49254a2f5e5d920a81665504106fc3ed2d858681561b6b9",
+    "reason": "Physiology of Kidney lecture 1 now has a stored deep explanation (site/data/study/physiology-kidney-1.js, deep: true): deepFile names the professor's Session 1 notes PDF by its path in files/, because this lecture's files are in the repository. Lectures 2 and 3 unchanged (deepFile = uploaded notes ids). 2026-12-24, at Mohammed's request («ابدا بفسلجه الكليه»). Anatomy of the Urogenital System lecture 2 now has a stored explanation of its male reproductive histology file (site/data/study/anatomy-urogenital-2.js). 2026-12-25, at Mohammed's request («كمل تطوير المساعد»)."
   },
   "site/assets/hero-respiratory.webp": {
     "step": "fast103",

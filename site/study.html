@@ -11,9 +11,9 @@
   <meta name="theme-color" content="#13294B">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Medixa">
-  <link rel="stylesheet" href="css/style.css?v=qb1"><link rel="stylesheet" href="css/report.css?v=rep23">
+  <link rel="stylesheet" href="css/style.css?v=ts248"><link rel="stylesheet" href="css/report.css?v=rep23">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
-  <link rel="stylesheet" href="css/ai-modal.css?v=sk227">
+  <link rel="stylesheet" href="css/ai-modal.css?v=ts248">
   <script>
     try { var t = localStorage.getItem("ms.theme"); if (t) document.documentElement.setAttribute("data-theme", JSON.parse(t)); } catch (e) {}
     try { var l = JSON.parse(localStorage.getItem("ms.lang")); if (l === "en" || l === "fa") { document.documentElement.lang = l; document.documentElement.dir = l === "en" ? "ltr" : "rtl"; } } catch (e) {}
@@ -92,12 +92,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data/courses.js?v=kid2"></script><script src="api/subjects.js"></script>
+  <script src="data/courses.js?v=ts248"></script><script src="api/subjects.js"></script>
   <script src="api/uploads.js"></script>
-  <script src="js/i18n.js?v=op230"></script>
+  <script src="js/i18n.js?v=ts248"></script>
   <script src="js/app.js?v=dk168"></script><script src="js/auth.js?v=qb1"></script>
   <script src="js/nav.js?v=tour173"></script><script src="js/quick.js?v=pl170"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=vt186"></script><script src="js/my-course.js?v=tour173"></script>
-  <script src="js/ai-chat.js?v=op230"></script>
+  <script src="js/ai-chat.js?v=ts248"></script>
   <script>
     (function () {
       var $ = MS.$, el = MS.el;
@@ -164,7 +164,7 @@
         var data = window.STUDY && STUDY[key];
         root.removeChild(loading);
         if (!data || !data.topics || !data.topics.length) { failLoad(); return; }
-        start(data.topics);
+        start(data.topics, data);
         /* المساعد الذكي: سياق المحاضرة من محتوى الدراسة نفسه (الإنجليزي من الملف) */
         var ctx = data.topics.map(function (t) { return t.term + ": " + (t.facts || []).map(function (f) { return f.en; }).join(" "); }).join("\n").slice(0, 6000);
         var pdfs = (lecture.files || []).filter(function (f) { return !f.external && !f.draft && (/\.pdf$/i.test(f.path || f.url || "") || /api\/file\//.test(f.url || "")); });
@@ -182,7 +182,7 @@
         root.appendChild(box);
       }
 
-      function start(topics) {
+      function start(topics, data) {
         /* ---------- الحالة المحفوظة على هذا الجهاز ---------- */
         // ans: "رقم الموضوع:رقم السؤال" ← 1 صحيحة، 0 خاطئة (آخر إجابة)
         var total = topics.reduce(function (n, t) { return n + t.quiz.length; }, 0);
@@ -278,17 +278,18 @@
           var tt = el("p", "study-title", t.title);
           tt.setAttribute("data-i18n-skip", "");
           card.appendChild(tt);
+          if (data.note) { var nt = el("p", "study-note", data.note); nt.setAttribute("data-i18n-skip", ""); card.appendChild(nt); }
           // الشرح المخزّن العميق: صفحات الملف التي يشرحها الموضوع، والفكرة في سطرين
           if (t.pages && t.pages.length) card.appendChild(el("p", "study-pages", (t.pages.length > 1 ? "الصفحات " + t.pages[0] + " إلى " + t.pages[t.pages.length - 1] : "الصفحة " + t.pages[0]) + " من ملف المحاضرة"));
           if (t.summary) { var sm = el("p", "study-summary", t.summary); sm.setAttribute("data-i18n-skip", ""); card.appendChild(sm); }
 
           if (t.words && t.words.length) {
-            card.appendChild(el("h3", "study-sub", "الكلمات الصعبة ونطقها"));
+            card.appendChild(el("h3", "study-sub", t.words[0].mean ? "الكلمات الصعبة ومعناها" : "الكلمات الصعبة ونطقها"));
             var wl = el("ul", "study-wordlist");
             t.words.forEach(function (w) {
               var li = el("li");
               li.appendChild(el("span", "study-word en", w.en));
-              var p = el("span", "study-pron", w.pron);
+              var p = el("span", w.mean ? "study-pron study-mean" : "study-pron", w.mean || w.pron);
               p.setAttribute("data-i18n-skip", "");
               li.appendChild(p);
               wl.appendChild(li);
@@ -317,7 +318,8 @@
               var v = f[k[0]];
               if (!v) return;
               var box = el("div", "study-deep study-deep-" + k[0]);
-              box.appendChild(el("span", "study-deep-label", k[1]));
+              var lb = el("span", "study-deep-label"); lb.appendChild(el("span", "", k[1])); box.appendChild(lb);
+              if (data.markAdd && (f.own || []).indexOf(k[0]) < 0) lb.appendChild(el("span", "study-add", "إضافة")); // ليس من ملف المحاضرة
               if (Array.isArray(v)) { var ol = el("ol", "study-steps"); v.forEach(function (x) { var s1 = el("li", "", x); s1.setAttribute("data-i18n-skip", ""); ol.appendChild(s1); }); box.appendChild(ol); }
               else { var vp = el("p", "", v); vp.setAttribute("data-i18n-skip", ""); box.appendChild(vp); }
               li.appendChild(box);
