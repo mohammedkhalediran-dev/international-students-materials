@@ -7,7 +7,7 @@
 // قبل الجواب يبحث في فهرس نصوص كل المحاضرات المرفوعة ودليل الموقع (kb.js) ويذكر المحاضرة والصفحة.
 // سياق المنصة يُبنى هنا من D1 حسب صلاحية الطالب (الجدول والامتحانات للكورس الثالث والمشرف). لا درجات ولا جواز ولا بريد ولا اسم في سياق النموذج.
 import { skillsOn, partA, pickSkill, skillBlock, makeQuoteChecker, quizRules, cardRules, stickySkill } from "./skills.js";
-import { deepExplainOn, noSay, deepRules, cleanAround, contextBlocks, cacheable, wantsFresh, cacheKey, readCache, writeCache, deepEnv, flagNumbers, JUDGE_NUMBERS } from "./deep-explain.js";
+import { deepExplainOn, noSay, deepRules, cleanAround, contextBlocks, cacheable, wantsFresh, cacheKey, readCache, writeCache, deepEnv, flagNumbers, JUDGE_NUMBERS, deepV4On, DEEP_V4, deepEnv4, deepRules4, IMAGE_V4, weakLines, refinePrompt, applyRefine, finish4, flagNumbers4 } from "./deep-explain.js";
 import { currentUser } from "./auth.js";
 import { COURSE_SEMESTERS } from "./course-semesters.js";
 import { loadCustomSubjects } from "./custom-subjects.js";
@@ -1150,7 +1150,7 @@ export async function handleAssistant(req, env, opts = {}) {
     if (set === "check") return json(await runCheckCase(env, user, eo, url.searchParams.get("case")));
     // only=: نماذج بعينها (للمشرف حين يعيد فحص نموذج تعطل)، ويُقبل حتى إن لم يكن في تشغيل اليوم
     const only = String(url.searchParams.get("only") || "").split(",").map((x) => x.trim()).filter(Boolean);
-    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" || lv === "dir" || lv === "trap" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
+    if (set === "medtargets") { const lv = url.searchParams.get("level"), all = lv === "all", qs = await medRunList(env, all || lv === "arterms" || lv === "dir" || lv === "trap" || lv === "src" || lv === "depth" ? lv : "hard"); return json({ ok: true, targets: MED_TARGETS.filter((x) => (only.length ? only.includes(x.id) : all || x.run)).map((x) => ({ id: x.id, provider: x.provider, model: x.model, limit: x.limit || null })), questions: qs.length, list: qs.map((x) => ({ id: x.id, level: x.level || "lecture", area: x.area })), slow_ms: MED_SLOW_MS }); }
     if (set === "retrieval") return json(await runRetrievalCheck(env, { only: only.length ? only : null }));
     // خطأ غير متوقع أثناء فحص نموذج: رسالته نصاً (JSON) بدل صفحة خطأ، حتى يُعرف السبب الحقيقي
     if (set === "med") {
@@ -1328,6 +1328,9 @@ export async function handleAssistant(req, env, opts = {}) {
   // محرك الشرح العميق (deep-explain.js). opts.deepEx للقياس «قبل وبعد» من فحص المشرف
   const deepUser = skills && (opts.deepEx != null ? !!opts.deepEx : deepExplainOn(env, user)); // ASSISTANT_SKILLS=0 يعيد كل شيء كما كان
   const deepEx = deepUser && useSkills && skill === 1 && !image && pages.length > 0;
+  // المحرك الرابع: لحساب المشرف والمجرّبين أولاً. opts.deepVer للقياس «قبل وبعد»
+  const v4 = deepUser && (opts.deepVer != null ? Number(opts.deepVer) >= 4 : isV14(env, user) && deepV4On(env));
+  const img4 = v4 && useSkills && !!image && explain === "ar" && pickSkill(question, history) === 1;
   const around = deepEx ? cleanAround(b.around, pages) : [], section = deepEx ? clip(b.section, 160) : "";
   const cacheOn = deepEx && !evalRun && pages.length <= 2 && cacheable(question);
   const teach = skills ? v14 && skill === 1 : v14 && mode === "ask" && !image && !smallTalkQ(question) && EXPLAIN_RE.test(question) && !isMcqQ(question) && String(env.ASSISTANT_TEACH || "1") !== "0";
@@ -1414,15 +1417,16 @@ export async function handleAssistant(req, env, opts = {}) {
     const sources = { pages: [...pages, ...around], excerpts: !pages.length && found.length ? parts.find((x) => x.startsWith("Lecture excerpts:")) || "" : "" };
     if (deepEx) {
       // تعليمات الشرح العميق تحل محل الجزء أ والوضع 1
-      const system = [deepRules(explain), course ? "Course: " + course : "", lecture ? "Lecture: " + lecture : "", ...contextBlocks({ around, section, pages }), kmode !== "both" ? kmodeRule(kmode, explain, { sources: true, image: false }) : ""].filter(Boolean).join("\n\n");
+      const system = [v4 ? deepRules4(explain) : deepRules(explain), course ? "Course: " + course : "", lecture ? "Lecture: " + lecture : "", ...contextBlocks({ around, section, pages }), kmode !== "both" ? kmodeRule(kmode, explain, { sources: true, image: false }) : ""].filter(Boolean).join("\n\n");
       let cached = null, key = null;
-      if (cacheOn) { key = await cacheKey({ explain, kmode, pages, around, section, course, lecture }); if (!wantsFresh(question)) cached = await readCache(env, key); }
+      if (cacheOn) { key = await cacheKey({ ver: v4 ? DEEP_V4 : null, explain, kmode, pages, around, section, course, lecture }); if (!wantsFresh(question)) cached = await readCache(env, key); }
       return { messages: [{ role: "system", content: system }, ...(cacheOn ? [] : history), { role: "user", content: question }], cards: reg.cards(), sources, cached, key };
     }
     if (useSkills) parts.push([
       languageRule(explain),
       smallTalk ? "" : partA(explain),
       smallTalk ? "" : skillBlock(skill, { course, lecture }),
+      img4 ? IMAGE_V4(explain) : "",
       v14 && kmode !== "both" ? kmodeRule(kmode, explain, { sources: found.length > 0 || pages.length > 0 || !!context.trim(), image: !!image }) : "",
       v14 && skill !== 4 && !smallTalk ? REASONING_V14 : ""
     ].filter(Boolean).join("\n\n"));
@@ -1466,12 +1470,24 @@ export async function handleAssistant(req, env, opts = {}) {
         const checker = useSkills && !smallTalk && prep.sources && (prep.sources.pages.length || prep.sources.excerpts) ? makeQuoteChecker({ ...prep.sources, explain, strict: skill === 1 }) : null;
         const out = (d) => { const x = checker ? checker.push(d) : d; if (x) send({ d: x }); };
         if (!r) {
-          r = await streamChain(deepEx ? deepEnv(env) : teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
+          r = await streamChain(deepEx ? (v4 ? deepEnv4(env) : deepEnv(env)) : teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
           if (checker) { const rest = checker.flush(); if (rest) send({ d: rest }); r.text = checker.text(r.text); }
+          // مراجعة ثانية: الأسطر العامة وحدها تُكتب من جديد بآلية محددة. تعثّرت؟ يبقى الجواب الأول
+          if (deepEx && v4 && explain === "ar" && r.text && !r.cut) {
+            const weak = weakLines(r.text).slice(0, 12);
+            if (weak.length) {
+              const f = await streamChain(deepEnv4(env), [{ role: "system", content: "أنت أستاذ طب دقيق." }, { role: "user", content: refinePrompt(weak, { pages, course, lecture }) }], 3000, fetchImpl, () => {}, () => {}, { v12, v14, caps: !!mine }).catch(() => null);
+              const fixed = f && f.text ? applyRefine(r.text, weak, f.text) : { text: r.text, changed: 0 };
+              r.refined = { weak: weak.length, changed: fixed.changed };
+              if (fixed.changed) r.text = fixed.text;
+            }
+            const last = finish4(r.text);
+            if ((r.refined && r.refined.changed) || last !== r.text) { r.text = last; send({ reset: 1 }); send({ d: r.text }); }
+          }
         } else if (checker && !r.direct && r.text) { const fixed = checker.text(r.text); if (fixed !== r.text) { r.text = fixed; send({ reset: 1 }); send({ d: fixed }); } }
         // حارس الأرقام: جواب عن صفحات ملف فيه رقم ليس فيها يُعلَّم سطره
         if (deepUser && mode === "ask" && pages.length && !r.direct && r.text) {
-          const marked = flagNumbers(r.text, [question, ...pages.map((x) => x.t), ...((prep.sources && prep.sources.pages) || []).map((x) => x.t)].join("\n"), explain);
+          const marked = (v4 ? flagNumbers4 : flagNumbers)(r.text, [question, ...pages.map((x) => x.t), ...((prep.sources && prep.sources.pages) || []).map((x) => x.t)].join("\n"), explain);
           if (marked !== r.text) { r.text = marked; send({ reset: 1 }); send({ d: marked }); }
         }
         // بلا مصادر أيضاً: «(م0، ص 0)» يخترعه النموذج أحياناً، فيظهر شارة صفحة وهمية
@@ -1491,14 +1507,14 @@ export async function handleAssistant(req, env, opts = {}) {
           const id = isNew ? (crypto.randomUUID ? crypto.randomUUID() : String(now) + "-" + Math.random().toString(36).slice(2, 10)) : b.conversation;
           const cards = reg.size ? reg.cards() : [], chk = cards.length ? checkCitations(r.text, cards.length) : null;
           const keep = chk ? cards.filter((c) => chk.cited.has(c.n)) : [];
-          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(skill ? { skill } : {}), ...(deepInfo ? { deep: { agree: deepInfo.agree, of: deepInfo.of, ...(dr0 && dr0.models.some((m) => m.why) ? { why: dr0.models.filter((m) => m.why).map((m) => m.id + ": " + m.why) } : {}) } } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
+          conversation = await saveTurn(env, user, id, isNew, question + (image ? " [صورة]" : ""), r.text, { ...(keep.length ? { sources: keep } : r.links && r.links.length ? { sources: r.links } : {}), ...(r.priv ? { priv: 1 } : {}), ...(r.pi ? { pi: r.pi, po: r.po || 0 } : {}), via: r.via || null, model: r.model || null, lang: replyLang, ...(teach ? { teach: 1 } : {}), ...(skill ? { skill } : {}), ...(deepInfo ? { deep: { agree: deepInfo.agree, of: deepInfo.of, ...(dr0 && dr0.models.some((m) => m.why) ? { why: dr0.models.filter((m) => m.why).map((m) => m.id + ": " + m.why) } : {}) } } : {}), ...(v14 ? { kmode } : {}), ...(v12 ? { v: 12 } : {}), ...(r.refined ? { refined: r.refined } : {}), ...(r.fails && r.fails.length ? { fails: r.fails.slice(0, 4) } : {}), ...(r.attempts ? { attempts: r.attempts.slice(0, 6).map((a) => ({ p: a.provider, m: a.model, s: a.status, h: a.head, f: a.first, ms: a.ms, w: a.why ? String(a.why).slice(0, 200) : undefined, sv: a.served })) } : {}) }, now, replaceLast).catch(() => null);
           if (conversation) {
             const row = await env.DB.prepare("SELECT id FROM ai_messages WHERE conv_id = ? AND user_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1").bind(conversation, user.id).first().catch(() => null);
             msg = row ? row.id : null;
           }
         }
         if (r.direct) await refund().catch(() => null); // جواب «غير موجود في المصادر» لا يُحسب من حصة الطالب
-        send({ done: 1, via: r.via, ...(r.priv ? { priv: 1 } : {}), ...(deepInfo ? { deep: deepInfo } : {}), ...(v14 ? { kmode } : {}), steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null } : {}), quota: await quotaNow() });
+        send({ done: 1, via: r.via, ...(r.priv ? { priv: 1 } : {}), ...(deepInfo ? { deep: deepInfo } : {}), ...(v14 ? { kmode } : {}), steps: r.steps || 0, conversation, msg, cut: r.cut ? 1 : undefined, ...(evalRun ? { model: r.model || null, fails: r.fails || [], attempts: r.attempts || null, refined: r.refined || null } : {}), quota: await quotaNow() });
       } catch (e) {
         console.error("assistant", String(e && e.message).slice(0, 200));
         if (evalRun && e && e.attempts) send({ attempts: e.attempts });

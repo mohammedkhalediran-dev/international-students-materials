@@ -3,6 +3,8 @@
 // (البحث، الوكيل، البث)، ثم يتحقق: هل أجاب؟ هل ذكر مصدراً؟ هل المصدر هو المحاضرة والصفحة التي جاء منها المصطلح؟
 // ويضيف سؤالين خارج المحاضرات: المطلوب أن يقول «لم أجد هذا في محاضراتك المرفوعة» لا أن يخترع مصدراً.
 // لا يُحفظ شيء في محادثات المشرف ولا يُخصم من حصته. الأسئلة من نص المحاضرات لا من بيانات الطلاب.
+import { qualityList, SRC_SET, DEPTH_SET, gradeSrc, gradeDepth, depthBody } from "./assistant-quality.js";
+import { weakLines } from "./deep-explain.js";
 import { handleAssistant, providerChain, bodyFor, streamModel, aiText, aiRun, findSources, englishTerms } from "./assistant.js";
 import { keywords, SITE_COURSE } from "./kb.js";
 import { AR_TERMS, wrongArabic } from "./glossary-ar.js";
@@ -36,7 +38,7 @@ export function pickTerm(body, title) {
 async function askOnce(env, user, question, o, extra = {}) {
   const req = new Request(o.origin + "/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json", origin: o.origin }, body: JSON.stringify({ question, mode: "ask", stream: true, lang: "ar", explain: "en", ...extra }) });
   const t0 = Date.now();
-  const res = await handleAssistant(req, env, { currentUser: async () => user, now: () => o.now, fetch: o.fetch, evalRun: true });
+  const res = await handleAssistant(req, env, { currentUser: async () => user, now: () => o.now, fetch: o.fetch, evalRun: true, ...(o.opts || {}) });
   const out = { text: "", sources: [], steps: 0, via: null, error: null };
   if (!res.headers.get("content-type").includes("event-stream")) { const j = await res.json().catch(() => ({})); out.error = j.error || "http_" + res.status; out.ms = Date.now() - t0; return out; }
   for (const line of (await new Response(res.body).text()).split("\n\n")) {
@@ -46,7 +48,7 @@ async function askOnce(env, user, question, o, extra = {}) {
     if (typeof e.d === "string") out.text += e.d;
     if (e.sources) out.sources = e.sources;
     if (e.step && e.step.state === "done") out.steps++;
-    if (e.done) { out.via = e.via || null; out.model = e.model || null; out.fails = e.fails || []; out.cut = !!e.cut; out.attempts = e.attempts || null; }
+    if (e.done) { out.via = e.via || null; out.model = e.model || null; out.fails = e.fails || []; out.cut = !!e.cut; out.refined = e.refined || null; out.attempts = e.attempts || null; }
     if (e.attempts && !e.done) out.attempts = e.attempts;
     if (e.error) out.error = e.error;
   }
@@ -226,6 +228,7 @@ export const MED_TARGETS = [
   { id: "workers-qwen3.8-27b", provider: "workers", model: "@cf/qwen/qwen3.8-27b", run: true, limit: 4 },
   { id: "gemini-flash", provider: "gemini", model: "gemini-flash-latest" },
   { id: "workers-llama-3.3-70b", provider: "workers", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { id: "site", provider: "site", model: "السلسلة كما هي على الموقع" }, // للقياس كما يراه الطالب، لا لمقارنة النماذج
   { id: "groq-gpt-oss-120b", provider: "groq", model: "openai/gpt-oss-120b" }
 ];
 export const MED_SLOW_MS = 30000; // سؤال أبطأ من هذا: يُوقف النموذج في الواجهة (لا يصلح للطلاب)
@@ -249,6 +252,7 @@ export function trapLetter(text) {
 }
 // هل أجاب النموذج المطلوب نفسه؟ (Gemini يعيد اسم الإصدار لا الاسم المختصر، فنقارن العائلة: lite أو لا)
 export function servedMatches(tg, a) {
+  if (tg.provider === "site") return !!(a && a.via);
   if (!a || !a.via || a.via !== tg.provider) return false;
   const m = String(a.model || "");
   if (tg.provider === "gemini") return /lite/.test(m) === /lite/.test(tg.model) && /flash/.test(m);
@@ -302,6 +306,7 @@ export async function medRunList(env, level) {
   if (level === "arterms") return AR_TERM_SET.map((x) => ({ ...x, level: "arterms" }));
   if (level === "dir") return DIR_SET.map((x) => ({ ...x, level: "dir" }));
   if (level === "trap") return TRAP_SET.map((x) => ({ ...x, level: "trap" }));
+  if (qualityList(level)) return qualityList(level).map((x) => ({ ...x, area: level, level }));
   const hard = all.filter((x) => x.level === "hard"), ar = hard.filter((x) => /\(Arabic\)/.test(x.area));
   return [...ar, ...hard.filter((x) => !ar.includes(x)), ...all.filter((x) => x.lecture)];
 }
@@ -311,19 +316,26 @@ export async function runMedTarget(env, user, o, id) {
   const tg = MED_TARGETS.find((x) => x.id === id);
   if (!tg) return { ok: false, error: "bad_target" };
   // بلا احتياطي: Workers بالنموذج المطلوب وحده، وGemini/Groq بلا Workers خلفهما
-  const envT = tg.provider === "workers" ? { ...env, AI_PROVIDERS: "workers", CF_AI_MODEL: tg.model, CF_AI_STRICT: "1" }
+  const envT = tg.provider === "site" ? env : tg.provider === "workers" ? { ...env, AI_PROVIDERS: "workers", CF_AI_MODEL: tg.model, CF_AI_STRICT: "1" }
     : tg.provider === "gemini" ? { ...env, WORKERS_CHAT: "0", AI_PROVIDERS: "gemini", GEMINI_MODEL: tg.model, GEMINI_LITE_MODEL: tg.model }
     : { ...env, WORKERS_CHAT: "0", AI_PROVIDERS: tg.provider, GROQ_MODEL: tg.model, GROQ_FALLBACK_MODEL: tg.model };
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" })), ...TRAP_SET.map((x) => ({ ...x, level: "trap" }))];
+  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" })), ...TRAP_SET.map((x) => ({ ...x, level: "trap" })), ...SRC_SET.map((x) => ({ ...x, level: "src" })), ...DEPTH_SET.map((x) => ({ ...x, level: "depth" }))];
   const qi = o.q == null || o.q === "" ? null : Number(o.q);
   const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
   if (o.qid && !byId) return { ok: false, error: "bad_question" };
   const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
   const items = [];
   for (const m of list) {
+    if (m.level === "src" || m.level === "depth") {
+      const body = m.level === "depth" ? await depthBody(env, m) : { explain: "ar", kmode: "both" };
+      const a = body ? await askOnce(envT, user, m.level === "depth" ? "اشرح لي الصفحة " + m.page : m.q, m.level === "depth" ? { ...o, opts: { deepVer: m.ver } } : o, body) : { text: "", sources: [], error: "no_page", ms: 0 };
+      const matched = servedMatches(tg, a), g = m.level === "src" ? gradeSrc(m, a) : gradeDepth(m, a, weakLines(a.text).length);
+      items.push({ id: m.id, area: m.level, level: m.level, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why: a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null, ...g, correct: g.correct && matched, refined: a.refined || null, cited: (a.sources || []).map((x) => [x.courseId, x.number, x.page].join(" ")).slice(0, 8), a: a.text.slice(0, 14000) });
+      continue;
+    }
     const a = m.level === "trap" ? await askOnce(envT, user, m.q, o, { kmode: m.lec ? "source" : "both" }) : m.open ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
     const matched = servedMatches(tg, a);
     const why = a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null;
