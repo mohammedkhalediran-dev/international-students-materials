@@ -42,6 +42,10 @@ try:
             b.locator("#msg").press_sequentially("نعم نزلت", delay=20)
             d = until(lambda: "يكتب" in a.inner_text("#dmSub")); ok(d is not None, f"يكتب الآن خلال {d} ث")
             if OUT: a.screenshot(path=OUT / "mx_typing.png")
+            a.set_viewport_size({"width": 1180, "height": 760}); time.sleep(.5)
+            ok(a.evaluate("document.documentElement.scrollHeight <= innerHeight + 1"), "الخاص على الآيباد: الصفحة بطول الشاشة (لا تنزلق)")
+            a.focus("#msg"); a.evaluate("document.body.style.minHeight='2000px'; scrollTo(0, 400)"); a.evaluate("document.activeElement.blur()"); time.sleep(.8)
+            ok(a.evaluate("scrollY") == 0, "الخاص: بعد إخفاء لوحة المفاتيح تعود الصفحة إلى مكانها"); a.evaluate("document.body.style.minHeight=''")
             b.tap("#send"); until(lambda: a.locator(".dm-msg").count() == 2)
             ok(until(lambda: "يكتب" not in a.inner_text("#dmSub"), 3) is not None, "ويختفي بعد الإرسال")
             a.locator(".dm-msg:not(.is-mine) .dm-bub").first.click(button="right")
@@ -73,6 +77,10 @@ try:
         else:
             # ===== الدردشة =====
             a.goto(B + "chat.html"); b.goto(B + "chat.html"); a.wait_for_selector("#form:not([hidden])"); b.wait_for_selector("#form:not([hidden])"); time.sleep(1.5)
+            a.set_viewport_size({"width": 1180, "height": 760}); time.sleep(.5)
+            ok(a.evaluate("document.documentElement.scrollHeight <= innerHeight + 1"), "الدردشة على الآيباد: الصفحة بطول الشاشة (لا تنزلق)")
+            a.focus("#msg"); a.evaluate("document.body.style.minHeight='2000px'; scrollTo(0, 400)"); a.evaluate("document.activeElement.blur()"); time.sleep(.8)
+            ok(a.evaluate("scrollY") == 0, "الدردشة: بعد إخفاء لوحة المفاتيح تعود الصفحة إلى مكانها"); a.evaluate("document.body.style.minHeight=''")
             ok(a.locator("#rooms button").count() >= 1, "الغرف")
             a.fill("#msg", "تذكير: امتحان الجهاز الهضمي يوم الأحد"); a.keyboard.press("Enter")
             d = until(lambda: b.locator(".chat-msg").count() == 1); ok(d is not None and d < 3, f"الدردشة: وصلت خلال {d} ث")
