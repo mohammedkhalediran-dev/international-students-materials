@@ -77,7 +77,7 @@
       var min = sets.filter(function (s) { return s.section === "ministry"; });
       var total = sets.reduce(function (n, s) { return n + s.count; }, 0);
       page.appendChild(hero(t("بنك الأسئلة", "Question bank", "بانک سؤال"), t("أسئلة السنوات السابقة", "Past years' questions", "سؤال‌های سال‌های قبل"),
-        t("ملفات الجامعة وامتحانات علوم پایه، تحلّها بالإنجليزي ويظهر بعد كل جواب الترجمة والشرح.", "University files and Oloom Payeh exams: solve in English, with translation and explanation after each answer.", "فایل‌های دانشگاه و آزمون‌های علوم پایه: به انگلیسی حل کنید؛ ترجمه و توضیح پس از هر پاسخ."),
+        t("أسئلة امتحانات الجامعة وعلوم پایه من السنوات السابقة، تحلّها بالإنجليزي ويظهر بعد كل جواب الترجمة والشرح.", "Past university and Oloom Payeh exam questions: solve in English, with translation and explanation after each answer.", "سؤال‌های امتحان‌های سال‌های قبل دانشگاه و علوم پایه: به انگلیسی حل کنید؛ ترجمه و توضیح پس از هر پاسخ."),
         [[sets.length, t("الملفات", "files", "فایل")], [total, t("الأسئلة", "questions", "سؤال")], [sets.filter(function (s) { return best(s.id); }).length, t("أنجزتها", "completed", "تمام‌شده")]]));
 
       // آخر ملف لم يكتمل
@@ -102,10 +102,13 @@
       var chips = el("div", "bank-chips"), results = el("div", "bank-results");
       var tab = MS.load("ms.bankTab", "course") === "ministry" ? "ministry" : "course", chip = "";
       if (!uni.length) tab = "ministry"; else if (!min.length) tab = "course";
-      [["course", t("ملفات الجامعة", "University files", "فایل‌های دانشگاه"), uni], ["ministry", t("علوم پایه", "Oloom Payeh", "علوم پایه"), min]].forEach(function (x) {
-        var b = button(x[1], function () { tab = x[0]; chip = ""; MS.save("ms.bankTab", tab); draw(); }, "bank-tab");
+      [["course", t("أسئلة الجامعة", "University exams", "سؤال‌های دانشگاه"), uni], ["ministry", t("أسئلة علوم پایه", "Oloom Payeh exams", "سؤال‌های علوم پایه"), min]].forEach(function (x) {
+        var b = button("", function () { tab = x[0]; chip = ""; MS.save("ms.bankTab", tab); draw(); }, "bank-tab");
         b.setAttribute("role", "tab"); b.dataset.tab = x[0];
-        b.appendChild(num(x[2].length)); tabs.appendChild(b);
+        var label = el("span", "bank-tab-label");
+        label.appendChild(el("strong", "", x[1]));
+        label.appendChild(el("small", "", t("السنوات السابقة", "Past years", "سال‌های قبل")));
+        b.appendChild(label); b.appendChild(num(x[2].length)); tabs.appendChild(b);
       });
       page.appendChild(tabs); page.appendChild(chips); page.appendChild(results);
 
@@ -194,7 +197,7 @@
       var page = el("div", "bank-home"), c = s.courseId && MS.course(s.courseId), b = best(s.id), groups = Core.subjects(all);
       var stats = [[all.length, t("سؤالاً", "questions", "سؤال")], [b ? b.correct + " / " + b.total : "—", t("أفضل نتيجة", "best score", "بهترین نتیجه")]];
       if (groups.length > 1) stats.push([groups.length, t("مادة", "subjects", "درس")]);
-      page.appendChild(hero(c ? w.name(c) : t("الوزاري — علوم پایه", "Ministry — Oloom Payeh", "علوم پایه"), title(s), "", stats));
+      page.appendChild(hero(c ? t("أسئلة الجامعة السابقة", "Past university exams", "سؤال‌های قبلی دانشگاه") + " · " + w.name(c) : t("أسئلة علوم پایه السابقة", "Past Oloom Payeh exams", "سؤال‌های قبلی علوم پایه"), title(s), "", stats));
       var card = el("section", "card workspace-card bank-card");
       var pdf = w.link(t("الملف الأصلي", "Original file", "فایل اصلی"), s.pdf, "btn btn-secondary bank-original");
       pdf.target = "_blank"; pdf.rel = "noopener";
