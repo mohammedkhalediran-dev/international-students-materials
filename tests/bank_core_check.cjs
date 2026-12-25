@@ -1,0 +1,13 @@
+const assert = require("assert");
+const C = require("../site/js/bank-core.js");
+const q = (id, answer, subject) => ({ id, answer, subject, options: [{}, {}, {}] });
+const S = (en) => ({ ar: en, en, fa: en });
+const qs = [q("q1", 0, S("A")), q("q2", 1, S("B")), q("q3", 2, S("A"))];
+assert.deepStrictEqual(C.grade(qs, { q1: 0, q2: 0 }), { correct: 1, total: 3, blank: 1, wrong: ["q2"] });
+assert.deepStrictEqual(C.restore({ answers: { q1: 2, q2: 7, gone: 0 }, flags: { q3: true, gone: true }, index: 40 }, qs), { answers: { q1: 2 }, flags: { q3: true }, index: 2 });
+for (const bad of [null, "x", 5, [], { answers: 3 }]) assert.deepStrictEqual(C.restore(bad, qs), { answers: {}, flags: {}, index: 0 });
+assert.deepStrictEqual(C.best([{ set: "s", correct: 8, total: 10 }, { set: "s", correct: 3, total: 3 }, { set: "z", correct: 9, total: 9 }, null, {}], "s"), { correct: 3, total: 3 });
+assert.strictEqual(C.best("broken", "s"), null);
+const g = C.subjects(qs);
+assert.deepStrictEqual(g.map((x) => [x.subject.en, x.questions.map((y) => y.id)]), [["A", ["q1", "q3"]], ["B", ["q2"]]]);
+console.log("PASS bank core");

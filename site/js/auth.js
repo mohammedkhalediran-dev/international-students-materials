@@ -18,7 +18,7 @@
      الكتابة والدفاتر والملاحظات محفوظة في المتصفح. عند الخروج أو دخول حساب آخر تُنقل إلى خزنة باسم صاحبها (mxv:<رقم الحساب>:)
      ولا تُحذف، وتعود عند دخوله. ما كتبه الزائر قبل الدخول يُضم إلى حسابه كما كان. */
   var OWNER = "ms.owner", VAULT = "mxv:", swapped = false, moving = Promise.resolve();
-  var MINE = /^(medixa\.(pdf\.annotations|study|occlusion|reader|notebooks|mine|v85|studytimer|timer|sync\.pdf|v86\.workspace|v88\.session|msgdraft|studio\.(layout|draft|hist|tabs|split))[.:]|ms\.(notes|quizHistory)$)/;
+  var MINE = /^(medixa\.(pdf\.annotations|study|occlusion|reader|notebooks|mine|v85|studytimer|timer|sync\.pdf|v86\.workspace|v88\.session|msgdraft|studio\.(layout|draft|hist|tabs|split))[.:]|ms\.(notes|quizHistory|bankProgress\..+)$)/;
   function lsKeys(test) { var out = []; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (test(k)) out.push(k); } } catch (e) { /* لا شيء */ } return out; }
   function move(from, to, v) { // المفتاح يُحذف أولاً حتى لا نحتاج ضعف المساحة؛ وإن فشلت الكتابة يعود كما كان
     var old = lsGet(from); lsDel(from);

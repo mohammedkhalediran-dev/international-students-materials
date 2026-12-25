@@ -29,6 +29,8 @@
   --color-heading: var(--color-primary);  /* عناوين البطاقات */
   --color-petrol: #0d5863;           /* بترولي: زر الفتح الدائري والبانر */
   --color-petrol-strong: #0b3d44;
+  --color-mint: #8ff0d0;             /* إبراز على البترولي (بنك الأسئلة) */
+  --color-ring-track: rgba(255, 255, 255, 0.18);
   --color-on-petrol: #ffffff;
   --color-on-petrol-muted: rgba(255, 255, 255, 0.8);
   --banner-bg: linear-gradient(100deg, #0d4750 0%, #12585f 55%, #186a6f 100%);
