@@ -27,6 +27,6 @@
 @media (min-width:900px){
   .qs-panel{left:16px;right:auto;bottom:80px;width:380px;max-height:calc(100dvh - 170px);border-radius:18px;box-shadow:0 10px 36px #0c2a3a40}
 }
-.viewer .qs-chip{position:absolute;bottom:12px}
+.viewer .qs-chip{position:absolute;top:12px;bottom:auto;right:auto;inset-inline-start:20px}
 .viewer .qs-panel{position:absolute}
 @media (min-width:900px){.viewer .qs-panel{bottom:16px;max-height:calc(100% - 32px)}}
