@@ -24,7 +24,8 @@ COURSES.forEach(c=>c.lectures.forEach(l=>{
   if(seen.has(t.id))fail('study dup topic '+at);seen.add(t.id);
   if(!t.term||!LAT.test(t.term))fail('study term (English) '+at);
   if(!t.title||LAT.test(t.title))fail('study title must be Arabic only '+at);
-  (t.words||[]).forEach(x=>{if(!x.en||!x.pron||!ARB.test(x.pron)||x.pron.split('-').length<2||x.pron.split('-').length>3)fail('study pron '+at+' '+x.en)});
+  (t.words||[]).forEach(x=>{if(x.en&&!x.pron&&x.mean&&ARB.test(x.mean)&&!LAT.test(x.mean))return; // معنى أجزاء الكلمة بدل نطقها (طلب محمد 24 ديسمبر 2026)
+   if(!x.en||!x.pron||!ARB.test(x.pron)||x.pron.split('-').length<2||x.pron.split('-').length>3)fail('study pron '+at+' '+x.en)});
   if((!t.facts||!t.facts.length)&&t.id!=='exam')fail('study facts '+at);
   (t.facts||[]).forEach((f,i)=>{
    if(!f.en||!LAT.test(f.en))fail('study fact en '+at+'#'+i);
@@ -33,9 +34,11 @@ COURSES.forEach(c=>c.lectures.forEach(l=>{
    // الشرح العميق (physiology-kidney-3 وما بعدها): سطور اختيارية بالعربية فقط، وعلامة المصدر
    ['why','clinical','confuse','exam'].forEach(k=>{if(f[k]!=null&&(typeof f[k]!=='string'||!f[k].trim()||LAT.test(f[k])))fail('study fact '+k+' must be Arabic only '+at+'#'+i)});
    if(f.steps!=null&&(!Array.isArray(f.steps)||!f.steps.length||f.steps.some(x=>typeof x!=='string'||!x.trim()||LAT.test(x))))fail('study fact steps must be Arabic lines '+at+'#'+i);
+   if(f.own!=null&&(!Array.isArray(f.own)||f.own.some(k=>!['why','steps','clinical','confuse','exam'].includes(k)||!f[k])))fail('study fact own '+at+'#'+i);
    if(f.src!=null&&f.src!=='guyton')fail('study fact src '+at+'#'+i);
    if(f.page!=null&&!(Number.isInteger(f.page)&&f.page>0))fail('study fact page '+at+'#'+i);
   });
+  if(d.note!=null&&(typeof d.note!=='string'||LAT.test(d.note)))fail('study note must be Arabic only '+key);
   if(t.summary!=null&&(typeof t.summary!=='string'||LAT.test(t.summary)))fail('study summary must be Arabic only '+at);
   if(t.pages!=null&&(!Array.isArray(t.pages)||!t.pages.length||t.pages.some(n=>!(Number.isInteger(n)&&n>0))))fail('study pages '+at);
   if(d.deep&&!t.pages&&t.id!=='exam')fail('study deep topic needs pages '+at); // مربع أسئلة السنوات السابقة لا صفحة له

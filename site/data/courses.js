@@ -189,7 +189,17 @@ const COURSES = [
       { name: "Dr. Feyzi", role: "histo" },
       { name: "Dr. Noshadian", role: "embryo & anatomy" }
     ],
-    lectures: []
+    lectures: [
+      {
+        // الملفات مرفوعة من صفحة الرفع وتُدمج هنا عبر MS.applyUploads. study: شرح مخزّن لملف الخصية وحده (data/study/anatomy-urogenital-2.js)
+        number: 2,
+        title: "FemaleReproductive",
+        study: true,
+        // الملف المشروح صفحةً صفحة: نسيج الجهاز التناسلي الذكري (56 صفحة)، واحد من ثلاثة ملفات في هذه المحاضرة
+        deepFile: "916df9c5-5001-4ee5-9531-f2fb9a97eb1c",
+        files: []
+      }
+    ]
   },
   {
     id: "physiology-respiratory",

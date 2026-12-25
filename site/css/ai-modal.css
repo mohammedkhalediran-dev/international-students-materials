@@ -497,6 +497,7 @@ body.ai-page { position: fixed; inset-inline: 0; top: var(--app-top, 0px); heigh
 .ai-st-clinical { border-inline-start-color: var(--color-danger); }
 .ai-st-exam { border-inline-start-color: var(--color-secondary); }
 .ai-st-trick { border-inline-start-color: var(--color-fav); background: var(--color-warning-soft); border-radius: var(--radius-sm); padding-block: var(--space-2); }
+.ai-st-add { margin-inline-start: var(--space-2); padding: 1px var(--space-2); border-radius: 999px; background: var(--color-surface); font-weight: 600; }
 .ai-st-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
 .ai-st-tag { padding: 2px var(--space-2); border-radius: 999px; background: var(--color-surface); color: var(--color-muted); font-size: var(--text-xs); }
 .ai-st-tag.is-check { color: var(--color-warning); background: var(--color-warning-soft); }
