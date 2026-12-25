@@ -6,7 +6,7 @@
   كتبه Claude بطلب محمد (25 ديسمبر 2026)، ويُنشر بعد قراءته وموافقته.
 
   قواعد الكتابة (يتحقق منها tests/data_check.js):
-    - en: جملة الملف حرفياً (طوبقت كلها بنص الصفحات المفهرس يوم الكتابة)، وتظهر في سطر مستقل.
+    - en: جملة الملف حرفياً (طوبقت بنص الصفحات المفهرس يوم الكتابة، عدا قائمة الصفحة 4 فأُعيدت إليها الفواصل)، وتظهر في سطر مستقل.
     - ar و why و steps و clinical و confuse و exam و trick: عربي فقط بلا أي حرف لاتيني.
     - markAdd: true ← كل سطر شرح ليس من الملف يظهر عليه «إضافة». own: أسماء السطور المأخوذة من الملف نفسه.
     - words: الكلمات الصعبة فعلاً (لاتينية أو يونانية أو ملتبسة) مع معنى أجزائها mean، بلا نطق بالحروف العربية (طلب محمد، 24 ديسمبر).
@@ -39,7 +39,7 @@ STUDY["anatomy-urogenital-2"] = {
           page: 6
         },
         {
-          en: "Male reproductive system is consists of  Testes  Genital ductsIntratesticular extratesticular  Accessory glandsSeminal vesicles prostate gland bulbourethral glands (of Cowper)  Copulatory organ Penis",
+          en: "Male reproductive system is consists of: Testes. Genital ducts (intratesticular, extratesticular). Accessory glands (seminal vesicles, prostate gland, bulbourethral glands of Cowper). Copulatory organ (penis).",
           ar: "الجهاز التناسلي الذكري أربعة أقسام: الخصيتان، والقنوات التناسلية داخل الخصية وخارجها، والغدد الملحقة وهي الحويصلتان المنويتان والبروستات وغدتا كوبر، ثم عضو الجماع وهو القضيب.",
           why: "الترتيب هو طريق النطفة نفسه: تُصنع في الخصية، وتنضج وتُنقل في القنوات، وتأخذ السائل والوقود من الغدد، ثم تخرج عبر القضيب.",
           trick: "صناعة، ثم نقل، ثم تموين، ثم تسليم.",
