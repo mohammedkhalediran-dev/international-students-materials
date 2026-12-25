@@ -101,7 +101,7 @@ await call({ question: "راجعني" });
 ok(/Which cell is innate\?/.test(sys()) && !/OTHER STUDENT/.test(sys()), "المراجعة من أخطاء الطالب وحده");
 
 // ---- محرك الشرح العميق
-const denv = { ...env, ASSISTANT_DEEPEXPLAIN: undefined };
+const denv = { ...env, ASSISTANT_DEEPEXPLAIN: undefined, ASSISTANT_DEEP_V4: "0" }; // يحرس المحرك الثالث (ما عند الطلاب)؛ الرابع في assistant_deep4_check.mjs
 const askAs = async (role, body, e = denv, fetch = streamMock) => { const res = await handleAssistant(new Request("https://x/api/assistant/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), e, { currentUser: async () => ({ id: role === "admin" ? 1 : 5, role }), now: () => (t += 1000), fetch }); const txt = await res.text(); let out = ""; for (const x of txt.split("\n\n")) { if (!x.startsWith("data: ")) continue; const ev2 = JSON.parse(x.slice(6)); if (ev2.reset) out = ""; if (ev2.d) out += ev2.d; } return out; };
 const kv = new Map(); const kenv = { ...denv, LECTURES: { get: async (k) => kv.get(k) || null, put: async (k, v) => void kv.set(k, v) } };
 const six = [{ p: 6, t: "Dense irregular connective tissue capsule: tunica albuginea divides testis into about 250 lobules" }];
