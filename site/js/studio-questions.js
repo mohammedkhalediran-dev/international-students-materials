@@ -128,7 +128,7 @@
       panel.hidden = !open;
       if (!open) return;
       panel.textContent = "";
-      var head = el("header", "qs-head");
+      var head = el("div", "qs-head");
       head.appendChild(el("b", "", L("صفحة", "Page", "صفحه") + " " + page));
       if (list.length) head.appendChild(el("span", "qs-count", (index + 1) + " / " + list.length));
       var x = btn("qs-x", "✕", close);
@@ -161,7 +161,7 @@
       if (done && q.why) body.appendChild(line("qs-why", q.why, "rtl"));
       panel.appendChild(body);
       if (list.length > 1) {
-        var nav = el("footer", "qs-nav");
+        var nav = el("div", "qs-nav");
         var prev = btn("qs-step", L("السابق", "Previous", "قبلی"), function () { index--; render(); });
         var next = btn("qs-step", L("التالي", "Next", "بعدی"), function () { index++; render(); });
         prev.disabled = index === 0; next.disabled = index >= list.length - 1;

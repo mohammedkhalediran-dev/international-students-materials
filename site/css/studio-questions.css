@@ -23,6 +23,7 @@
 .qs-panel .qs-step{min-height:44px;min-width:100px;border:1px solid #cfdde2;border-radius:12px;background:#fff;color:#14283a}
 .qs-panel .qs-step:disabled{opacity:.4;cursor:default}
 .qs-empty{padding:18px 12px;color:#5d7380}
+@media (max-width:720px){.qs-chip{bottom:calc(132px + env(safe-area-inset-bottom))}}
 @media (min-width:900px){
   .qs-panel{left:16px;right:auto;bottom:80px;width:380px;max-height:calc(100dvh - 170px);border-radius:18px;box-shadow:0 10px 36px #0c2a3a40}
 }
