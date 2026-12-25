@@ -124,6 +124,17 @@
       return (h ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (x < 10 ? "0" : "") + x;
     }
     function letter(k) { return String.fromCharCode(65 + k); }
+    var ICONS = { close: "M6 6l12 12M18 6L6 18", flag: "M5 21V4h13l-3 4 3 4H5", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", back: "M15 5l-7 7 7 7", bolt: "M13 3L5 14h6l-1 7 8-11h-6z" };
+    function icon(name) {
+      var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "exam-icon");
+      path.setAttribute("d", ICONS[name]); svg.appendChild(path); return svg;
+    }
+    // حلقة تقدّم: نسبة p وفي وسطها نص
+    function ring(p, text) {
+      var r = el("span", "exam-ring"); r.style.setProperty("--p", p + "%");
+      r.appendChild(dir(el("span", "", text), "ltr")); return r;
+    }
 
     // شاشة امتحان كاملة: إنجليزي فقط أثناء الحل، وبعد تأكيد كل سؤال يظهر الصحيح والترجمة والشرح.
     // saved = تقدّم محفوظ للاستئناف؛ keep = false عند إعادة الأخطاء (لا يُحفظ ولا يدخل في أفضل نتيجة)
@@ -131,6 +142,7 @@
       close();
       var st = Core.restore(saved, qs), i = st.index, started = Date.now() - ((saved && saved.seconds) || 0) * 1000, keep = !retry;
       var pick = {}, struck = {}, navOpen = false; // اختيار لم يُؤكَّد وخيارات مشطوبة: لا يُحفظان
+      var streak = (saved && saved.streak) || 0, fresh = null; // إجابات صحيحة متتالية، والسؤال المؤكَّد للتو (للحركة)
       var screen = el("div", "exam"); screen.setAttribute("dir", "ltr");
       var top = el("header", "exam-top"), body = el("div", "exam-body"), foot = el("footer", "exam-foot");
       var side = el("aside", "exam-nav"), main = el("div", "exam-main");
@@ -146,7 +158,7 @@
         screen.remove(); document.body.classList.remove("exam-open"); close = function () {};
       };
       function persist() {
-        if (keep) MS.save(progressKey(s), { answers: st.answers, flags: st.flags, index: i, scope: scope, seconds: seconds() });
+        if (keep) MS.save(progressKey(s), { answers: st.answers, flags: st.flags, index: i, scope: scope, seconds: seconds(), streak: streak });
       }
       function go(n) { i = n; navOpen = false; persist(); draw(true); }
       function choose(k) {
@@ -159,7 +171,8 @@
       function confirmAnswer() {
         var q = qs[i];
         if (st.answers[q.id] !== undefined || pick[q.id] === undefined) return;
-        st.answers[q.id] = pick[q.id]; persist(); draw();
+        st.answers[q.id] = pick[q.id];
+        streak = pick[q.id] === q.answer ? streak + 1 : 0; fresh = q.id; persist(); draw(); fresh = null;
       }
       function advance() { if (i < qs.length - 1) go(i + 1); else submit(); }
       function keys(e) {
@@ -173,6 +186,9 @@
       }
       document.addEventListener("keydown", keys);
       function btn(label, fn, cls) { return button(label, fn, cls || "exam-btn"); }
+      function iconBtn(name, label, fn, cls) {
+        var b = btn("", fn, cls); b.appendChild(icon(name)); b.setAttribute("aria-label", label); return b;
+      }
       function arabic(text) { return dir(el("p", "exam-ar", text), "rtl"); }
 
       function draw(move) {
@@ -181,24 +197,19 @@
         qs.forEach(function (x) { var a = st.answers[x.id]; if (a !== undefined) { if (a === x.answer) right++; else wrong++; } });
 
         top.textContent = "";
-        top.appendChild(btn(t("خروج", "Exit", "خروج"), function () { persist(); close(); setPage(s, all); }, "exam-btn exam-exit"));
+        top.appendChild(iconBtn("close", t("خروج", "Exit", "خروج"), function () { persist(); close(); setPage(s, all); }, "exam-round exam-exit"));
+        top.appendChild(ring(Math.round((right + wrong) / qs.length * 100), String(i + 1)));
         var head = el("div", "exam-head");
-        head.appendChild(el("strong", "exam-count", t("السؤال ", "Question ", "سؤال ") + (i + 1) + " / " + qs.length));
-        var name = el("span", "exam-title", title(s)); name.setAttribute("dir", "auto"); head.appendChild(name);
-        top.appendChild(head);
+        var name = el("strong", "exam-title", q.subject ? q.subject.en : title(s)); name.setAttribute("dir", "auto"); name.setAttribute("data-i18n-skip", ""); head.appendChild(name);
+        var sub = el("span", "exam-sub");
+        sub.appendChild(dir(el("span", "exam-count", (i + 1) + " / " + qs.length), "ltr")); sub.appendChild(time);
         var score = dir(el("span", "exam-score"), "ltr");
-        score.appendChild(el("b", "is-right", "✓ " + right)); score.appendChild(el("b", "is-miss", "✕ " + wrong));
-        top.appendChild(score); top.appendChild(time);
-        var flag = btn("⚑", function () {
-          if (st.flags[q.id]) delete st.flags[q.id]; else st.flags[q.id] = true;
-          persist(); draw();
-        }, "exam-btn bank-flag");
-        flag.setAttribute("aria-pressed", String(!!st.flags[q.id]));
-        flag.setAttribute("aria-label", t("علّم السؤال للمراجعة", "Mark for review", "نشان برای مرور"));
-        top.appendChild(flag);
-        var line = el("i", "exam-progress");
-        line.style.setProperty("--p", Math.round((right + wrong) / qs.length * 100) + "%");
-        top.appendChild(line);
+        score.appendChild(el("b", "", "✓ " + right)); score.appendChild(el("b", "", "✕ " + wrong));
+        sub.appendChild(score); head.appendChild(sub); top.appendChild(head);
+        var chain = dir(el("span", "exam-streak"), "ltr");
+        chain.title = t("إجابات صحيحة متتالية", "Correct answers in a row", "پاسخ‌های درست پیاپی");
+        chain.setAttribute("aria-label", chain.title + ": " + streak);
+        chain.appendChild(icon("bolt")); chain.appendChild(el("b", "", String(streak))); top.appendChild(chain);
 
         side.textContent = ""; side.classList.toggle("is-open", navOpen);
         var grid = el("div", "bank-grid");
@@ -214,17 +225,17 @@
         side.appendChild(btn(t("إنهاء الامتحان", "End exam", "پایان آزمون"), submit, "exam-btn exam-end bank-submit"));
 
         main.textContent = "";
-        var sheet = el("article", "exam-sheet" + (done ? " is-answered" : ""));
-        if (q.subject) sheet.appendChild(dir(el("p", "exam-subject", q.subject.en), "ltr"));
-        if (q.image) { var img = el("img", "bank-image"); img.src = q.image; img.alt = ""; sheet.appendChild(img); }
+        var sheet = el("article", "exam-sheet" + (done ? " is-answered" : "") + (move ? " is-new" : "") + (fresh === q.id ? " is-fresh" : ""));
+        var card = el("div", "exam-card"); sheet.appendChild(card);
+        if (q.image) { var img = el("img", "bank-image"); img.src = q.image; img.alt = ""; card.appendChild(img); }
         if (q.passage) {
           var passageBox = el("div", "bank-passage");
           passageBox.appendChild(dir(el("p", "bank-en", q.passage.en), "ltr"));
           if (done) passageBox.appendChild(arabic(q.passage.ar));
-          sheet.appendChild(passageBox);
+          card.appendChild(passageBox);
         }
-        var stem = dir(el("h2", "exam-stem", q.en), "ltr"); stem.tabIndex = -1; sheet.appendChild(stem);
-        if (done) { var tr = arabic(q.ar); tr.classList.add("exam-stem-ar"); sheet.appendChild(tr); }
+        var stem = dir(el("h2", "exam-stem", q.en), "ltr"); stem.tabIndex = -1; card.appendChild(stem);
+        if (done) { var tr = arabic(q.ar); tr.classList.add("exam-stem-ar"); card.appendChild(tr); }
         var options = el("div", "exam-options");
         q.options.forEach(function (o, k) {
           var on = (done ? mine : pick[q.id]) === k, out = !!(struck[q.id] && struck[q.id][k]);
@@ -270,11 +281,16 @@
           var verdict = el("p", "exam-verdict " + (good ? "is-right" : "is-miss"), good ? "✓ " + t("إجابة صحيحة", "Correct", "پاسخ درست") : "✕ " + t("خطأ، الصحيح: ", "Incorrect. Answer: ", "نادرست. پاسخ: ") + letter(q.answer));
           verdict.setAttribute("role", "status"); foot.appendChild(verdict);
         }
-        var prev = btn(t("السابق", "Previous", "قبلی"), function () { go(i - 1); }, "exam-btn exam-prev");
+        var prev = iconBtn("back", t("السابق", "Previous", "قبلی"), function () { go(i - 1); }, "exam-tool exam-prev");
         prev.disabled = i === 0; foot.appendChild(prev);
-        var toggle = btn("▦ " + (i + 1) + "/" + qs.length, function () { navOpen = !navOpen; draw(); }, "exam-btn exam-toggle");
+        var flag = iconBtn("flag", t("علّم السؤال للمراجعة", "Mark for review", "نشان برای مرور"), function () {
+          if (st.flags[q.id]) delete st.flags[q.id]; else st.flags[q.id] = true;
+          persist(); draw();
+        }, "exam-tool bank-flag");
+        flag.setAttribute("aria-pressed", String(!!st.flags[q.id]));
+        foot.appendChild(flag);
+        var toggle = iconBtn("grid", t("قائمة الأسئلة", "Question list", "فهرست سؤال‌ها"), function () { navOpen = !navOpen; draw(); }, "exam-tool exam-toggle");
         toggle.setAttribute("aria-expanded", String(navOpen));
-        toggle.setAttribute("aria-label", t("قائمة الأسئلة", "Question list", "فهرست سؤال‌ها"));
         foot.appendChild(toggle);
         if (done) {
           primary = btn(i < qs.length - 1 ? t("السؤال التالي", "Next question", "سؤال بعدی") : t("عرض النتيجة", "Show result", "نمایش نتیجه"), advance, "exam-btn exam-primary exam-next");
@@ -307,9 +323,11 @@
     function result(s, all, qs, answers, g) {
       root.textContent = ""; window.scrollTo(0, 0);
       var card = el("section", "question-body card workspace-card bank-card");
-      card.appendChild(el("h2", "", t("نتيجتك", "Your score", "نتیجه شما")));
-      card.appendChild(dir(el("div", "score-number", g.correct + " / " + g.total), "ltr"));
-      card.appendChild(dir(el("p", "bank-percent", Math.round(g.correct / g.total * 100) + "%"), "ltr"));
+      var hero = el("div", "bank-hero"), percent = Math.round(g.correct / g.total * 100);
+      hero.appendChild(ring(percent, percent + "%"));
+      hero.appendChild(el("h2", "", t("نتيجتك", "Your score", "نتیجه شما")));
+      hero.appendChild(dir(el("div", "score-number", g.correct + " / " + g.total), "ltr"));
+      card.appendChild(hero);
       card.appendChild(el("p", "subtle", t("خطأ: ", "Wrong: ", "نادرست: ") + g.wrong.length + " · " + t("متروك: ", "Unanswered: ", "بی‌پاسخ: ") + g.blank));
       var actions = el("div", "workspace-toolbar");
       if (g.wrong.length) actions.appendChild(button(t("أعد أخطائي فقط", "Retry my mistakes", "فقط اشتباه‌ها"), function () {
