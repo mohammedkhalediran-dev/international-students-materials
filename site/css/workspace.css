@@ -178,7 +178,7 @@ div.quiz-option:hover:not(.is-correct):not(.is-wrong) { border-color:var(--color
 .bank-passage { max-height:40vh; overflow-y:auto; margin-top:var(--space-4); padding:var(--space-4); background:var(--color-surface-alt); border-radius:var(--radius-md); }
 .bank-passage .bank-en { direction:ltr; text-align:left; line-height:1.7; }
 .bank-note { color:var(--color-warning); margin-top:var(--space-2); }
-.bank-hero { display:flex; flex-direction:column; align-items:center; gap:var(--space-2); padding:var(--space-5); border-radius:var(--radius-lg); background:linear-gradient(160deg, var(--color-petrol-strong), var(--color-petrol)); color:var(--color-on-petrol); }
+.bank-hero { display:flex; flex-direction:column; align-items:center; gap:var(--space-2); padding:var(--space-5); border-radius:var(--radius-lg); background:var(--banner-bg); color:var(--color-on-petrol); }
 .bank-hero h2, .bank-hero .score-number { color:inherit; margin:0; }
 .bank-hero .exam-ring { width:120px; height:120px; font-size:var(--text-xl); }
 .bank-hero .exam-ring > span { width:96px; height:96px; }
@@ -261,3 +261,50 @@ div.quiz-option:hover:not(.is-correct):not(.is-wrong) { border-color:var(--color
   .exam-nav.is-open { display:block; }
   .exam-toggle { display:grid; }
 }
+/* صفحة البنك: أسئلة السنوات السابقة */
+.bank-page .workspace-heading { display:none; }
+.bank-home { max-width:920px; margin-inline:auto; display:flex; flex-direction:column; gap:var(--space-4); }
+.bank-home > .bank-card { width:100%; margin:0 auto; }
+.bank-hero-top { padding:var(--space-5) var(--space-4) var(--space-4); border-radius:var(--radius-lg); background:var(--banner-bg); color:var(--color-on-petrol); box-shadow:var(--shadow-md); }
+.bank-hero-top h1 { margin:var(--space-1) 0 var(--space-2); font-size:var(--text-2xl); line-height:var(--leading-tight); color:inherit; }
+.bank-eyebrow { margin:0; font-weight:700; font-size:var(--text-sm); color:var(--color-mint); }
+.bank-lead { margin:0; font-size:var(--text-sm); color:var(--color-on-petrol-muted); }
+.bank-stats { display:flex; gap:var(--space-2); margin-top:var(--space-4); }
+.bank-stat { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; padding:var(--space-3) var(--space-1); border-radius:var(--radius-md); background:var(--color-ring-track); }
+.bank-stat b { font-size:var(--text-lg); white-space:nowrap; }
+.bank-stat span { font-size:var(--text-xs); color:var(--color-on-petrol-muted); }
+.bank-continue { display:grid; grid-template-columns:1fr auto; gap:var(--space-1) var(--space-3); align-items:center; padding:var(--space-4); border:2px solid var(--color-secondary); border-radius:var(--radius-lg); background:var(--color-surface); color:var(--color-text); text-decoration:none; }
+.bank-continue small { grid-column:1 / -1; font-weight:700; color:var(--color-secondary-ink); }
+.bank-continue strong { grid-column:1 / -1; }
+.bank-search { width:100%; min-height:52px; padding:0 var(--space-4); border:1px solid var(--color-border-strong); border-radius:var(--radius-lg); background:var(--color-surface); color:var(--color-text); font:inherit; }
+.bank-tabs { display:flex; gap:var(--space-1); padding:var(--space-1); border-radius:var(--radius-lg); background:var(--color-surface-alt); }
+.bank-tab { flex:1; display:flex; align-items:center; justify-content:center; gap:var(--space-2); min-height:48px; border:0; border-radius:var(--radius-md); background:transparent; color:var(--color-muted); font:inherit; font-weight:700; cursor:pointer; }
+.bank-tab b { min-width:24px; padding:0 var(--space-1); border-radius:var(--radius-sm); background:var(--color-surface); font-size:var(--text-xs); }
+.bank-tab[aria-selected="true"] { background:var(--color-petrol); color:var(--color-on-petrol); }
+.bank-tab[aria-selected="true"] b { background:var(--color-ring-track); }
+.bank-chips { display:flex; gap:var(--space-2); overflow-x:auto; }
+.bank-chips[hidden] { display:none; }
+.bank-chip { flex:none; min-height:44px; padding:0 var(--space-4); border:1px solid var(--color-border-strong); border-radius:var(--radius-lg); background:var(--color-surface); color:var(--color-text); font:inherit; font-size:var(--text-sm); cursor:pointer; }
+.bank-chip[aria-pressed="true"] { border-color:var(--color-petrol); background:var(--color-secondary-soft); font-weight:700; }
+.bank-results { display:flex; flex-direction:column; gap:var(--space-5); }
+.bank-group { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-3); margin-bottom:var(--space-3); }
+.bank-group h2 { margin:0; font-size:var(--text-md); }
+.bank-group span { flex:none; font-size:var(--text-xs); color:var(--color-muted); }
+.bank-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap:var(--space-3); }
+.bank-file { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3); border:1px solid var(--color-border); border-radius:var(--radius-lg); background:var(--color-surface); box-shadow:var(--shadow-sm); color:var(--color-text); text-decoration:none; }
+.bank-tile { flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center; width:68px; height:76px; border-radius:var(--radius-md); }
+.bank-tile b { font-size:var(--text-lg); }
+.bank-tile small { font-size:var(--text-xs); }
+.bank-hue-1 { background:var(--hue-1-bg); color:var(--hue-1-ink); }
+.bank-hue-2 { background:var(--hue-2-bg); color:var(--hue-2-ink); }
+.bank-hue-3 { background:var(--hue-3-bg); color:var(--hue-3-ink); }
+.bank-hue-4 { background:var(--hue-4-bg); color:var(--hue-4-ink); }
+.bank-file-info { flex:1; min-width:0; display:flex; flex-direction:column; gap:var(--space-2); }
+.bank-file-info strong { line-height:var(--leading-tight); overflow-wrap:anywhere; }
+.bank-meta { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); font-size:var(--text-xs); color:var(--color-muted); }
+.bank-state { padding:0 var(--space-2); border-radius:var(--radius-sm); background:var(--color-surface-alt); }
+.bank-state.is-doing { background:var(--color-warning-soft); color:var(--color-warning); }
+.bank-state.is-done { background:var(--color-success-soft); color:var(--color-success); }
+.bank-best { color:var(--color-fav); font-weight:700; }
+.bank-none { padding:var(--space-5); text-align:center; color:var(--color-muted); }
+.bank-lectures { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); padding:var(--space-4); border:1px dashed var(--color-border-strong); border-radius:var(--radius-lg); color:var(--color-text); text-decoration:none; }

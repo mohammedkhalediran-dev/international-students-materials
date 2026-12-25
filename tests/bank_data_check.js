@@ -19,6 +19,7 @@ function check(dir, base) {
     if (s.section !== "course" && s.section !== "ministry") bad("section");
     if (s.section === "course" && !ids.has(s.courseId)) bad("courseId");
     if (!names(s.title)) bad("title");
+    if (s.section === "ministry" && !Number.isInteger(s.year)) bad("year");
     if (!file(s.pdf)) bad("pdf missing");
     const f = path.join(dir, s.id + ".js");
     if (!fs.existsSync(f)) { bad("data file missing"); continue; }

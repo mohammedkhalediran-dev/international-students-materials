@@ -34,31 +34,136 @@
       return box;
     }
 
+    function best(id) { return Core.best(history(), id); }
+    function answeredIn(id) { var p = MS.load(progressKey({ id: id }), null); return p && p.answers ? Object.keys(p.answers).length : 0; }
+    function num(n) { return dir(el("b", "", String(n)), "ltr"); }
+    function stat(n, label) { var box = el("div", "bank-stat"); box.appendChild(num(n)); box.appendChild(el("span", "", label)); return box; }
+    // رأس الصفحة بهوية Medixa (يحلّ محل رأس أدوات الدراسة العام)
+    function hero(eyebrow, heading, lead, stats) {
+      document.body.classList.add("bank-page");
+      var box = el("header", "bank-hero-top");
+      box.appendChild(el("p", "bank-eyebrow", eyebrow));
+      box.appendChild(el("h1", "", heading));
+      if (lead) box.appendChild(el("p", "bank-lead", lead));
+      var row = el("div", "bank-stats");
+      stats.forEach(function (x) { row.appendChild(stat(x[0], x[1])); });
+      box.appendChild(row);
+      return box;
+    }
+    function bar(p) { var b = el("div", "bar"), f = el("i"); f.style.setProperty("--p", p + "%"); b.appendChild(f); return b; }
+
+    function fileCard(s, hue) {
+      var a = el("a", "bank-file"); a.href = url(s.id);
+      var tile = el("span", "bank-tile bank-hue-" + hue);
+      tile.appendChild(num(s.year || s.count));
+      tile.appendChild(el("small", "", s.year ? t("دورة", "Year", "دوره") : t("سؤال", "questions", "سؤال")));
+      var info = el("span", "bank-file-info"), b = best(s.id), done = answeredIn(s.id);
+      info.appendChild(el("strong", "", title(s)));
+      var meta = el("span", "bank-meta");
+      meta.appendChild(el("span", "", count(s.count)));
+      var state = done ? [t("قيد الحل", "In progress", "در حال حل"), "is-doing"] : b ? [t("أنجزت", "Completed", "تمام شده"), "is-done"] : [t("لم تبدأ", "Not started", "شروع نشده"), ""];
+      meta.appendChild(el("span", "bank-state " + state[1], state[0]));
+      if (b) meta.appendChild(dir(el("span", "bank-best", "★ " + b.correct + " / " + b.total), "ltr"));
+      info.appendChild(meta);
+      if (done) info.appendChild(bar(Math.round(done / s.count * 100)));
+      a.appendChild(tile); a.appendChild(info); a.appendChild(MS.icon("arrow", 20));
+      return a;
+    }
+
     function list() {
-      var h = history();
-      function section(heading, items) {
-        if (!items.length) return;
-        var box = el("section", "bank-section");
-        box.appendChild(el("h2", "study-sub", heading));
-        var cards = el("div", "latest-stack");
-        items.forEach(function (s) {
-          var a = el("a", "latest-item"); a.href = url(s.id);
-          var info = el("div", "latest-main"), c = s.courseId && MS.course(s.courseId), b = Core.best(h, s.id);
-          info.appendChild(el("strong", "latest-name", title(s)));
-          info.appendChild(el("p", "latest-sub", (c ? w.name(c) + " · " : "") + count(s.count)));
-          a.appendChild(info);
-          if (b) a.appendChild(dir(el("span", "latest-date", b.correct + " / " + b.total), "ltr"));
-          a.appendChild(MS.icon("arrow", 20));
-          cards.appendChild(a);
-        });
-        box.appendChild(cards); root.appendChild(box);
+      root.textContent = "";
+      var page = el("div", "bank-home");
+      var uni = sets.filter(function (s) { return s.section === "course"; });
+      var min = sets.filter(function (s) { return s.section === "ministry"; });
+      var total = sets.reduce(function (n, s) { return n + s.count; }, 0);
+      page.appendChild(hero(t("بنك الأسئلة", "Question bank", "بانک سؤال"), t("أسئلة السنوات السابقة", "Past years' questions", "سؤال‌های سال‌های قبل"),
+        t("ملفات الجامعة وامتحانات علوم پایه، تحلّها بالإنجليزي ويظهر بعد كل جواب الترجمة والشرح.", "University files and Oloom Payeh exams: solve in English, with translation and explanation after each answer.", "فایل‌های دانشگاه و آزمون‌های علوم پایه: به انگلیسی حل کنید؛ ترجمه و توضیح پس از هر پاسخ."),
+        [[sets.length, t("الملفات", "files", "فایل")], [total, t("الأسئلة", "questions", "سؤال")], [sets.filter(function (s) { return best(s.id); }).length, t("أنجزتها", "completed", "تمام‌شده")]]));
+
+      // آخر ملف لم يكتمل
+      var doing = sets.filter(function (s) { return answeredIn(s.id); }).sort(function (x, y) {
+        return ((MS.load(progressKey(y), null) || {}).at || 0) - ((MS.load(progressKey(x), null) || {}).at || 0);
+      })[0];
+      if (doing) {
+        var next = el("a", "bank-continue"); next.href = url(doing.id);
+        next.appendChild(el("small", "", t("أكمل من حيث توقفت", "Continue where you stopped", "ادامه از همان‌جا")));
+        next.appendChild(el("strong", "", title(doing)));
+        next.appendChild(bar(Math.round(answeredIn(doing.id) / doing.count * 100)));
+        next.appendChild(dir(el("span", "", answeredIn(doing.id) + " / " + doing.count), "ltr"));
+        page.appendChild(next);
       }
-      section(t("ملفات المواد", "Course files", "فایل‌های درس‌ها"), sets.filter(function (s) { return s.section === "course"; }));
-      section(t("الوزاري — علوم پایه", "Ministry exams — Oloom Payeh", "آزمون علوم پایه"), sets.filter(function (s) { return s.section === "ministry"; }));
-      var last = el("section", "bank-section");
-      last.appendChild(el("h2", "study-sub", t("أسئلة المحاضرات", "Lecture questions", "سؤال‌های جلسه‌ها")));
-      last.appendChild(w.link(t("تدرّب على أسئلة محاضراتك", "Practice your lecture questions", "تمرین سؤال‌های جلسه‌ها"), url("lectures"), "btn btn-secondary"));
-      root.appendChild(last);
+
+      var search = el("input", "bank-search"); search.type = "search";
+      search.placeholder = t("ابحث عن مادة أو ملف أو أستاذ…", "Search a course, file or teacher…", "جست‌وجوی درس، فایل یا استاد…");
+      search.setAttribute("aria-label", search.placeholder);
+      page.appendChild(search);
+
+      var tabs = el("div", "bank-tabs"); tabs.setAttribute("role", "tablist");
+      var chips = el("div", "bank-chips"), results = el("div", "bank-results");
+      var tab = MS.load("ms.bankTab", "course") === "ministry" ? "ministry" : "course", chip = "";
+      if (!uni.length) tab = "ministry"; else if (!min.length) tab = "course";
+      [["course", t("ملفات الجامعة", "University files", "فایل‌های دانشگاه"), uni], ["ministry", t("علوم پایه", "Oloom Payeh", "علوم پایه"), min]].forEach(function (x) {
+        var b = button(x[1], function () { tab = x[0]; chip = ""; MS.save("ms.bankTab", tab); draw(); }, "bank-tab");
+        b.setAttribute("role", "tab"); b.dataset.tab = x[0];
+        b.appendChild(num(x[2].length)); tabs.appendChild(b);
+      });
+      page.appendChild(tabs); page.appendChild(chips); page.appendChild(results);
+
+      // مفتاح التصفية: الكورس (الفصل) لملفات الجامعة، والسنة للوزاري
+      function key(s) { if (s.section === "ministry") return String(s.year); var c = MS.course(s.courseId); return String(c.semester || ""); }
+      function haystack(s) {
+        var c = s.courseId && MS.course(s.courseId), parts = [s.title.ar, s.title.en, s.title.fa, s.year];
+        if (c) parts.push(c.name, c.nameAr, c.nameFa, c.field, (c.professors || []).map(function (p) { return p.name || p; }).join(" "));
+        return parts.join(" ");
+      }
+      function group(heading, sub, items, hue) {
+        var box = el("section", "bank-section");
+        var head = el("div", "bank-group");
+        head.appendChild(el("h2", "", heading)); head.appendChild(el("span", "", sub));
+        box.appendChild(head);
+        var cards = el("div", "bank-cards");
+        items.forEach(function (s) { cards.appendChild(fileCard(s, hue)); });
+        box.appendChild(cards); results.appendChild(box);
+      }
+      function files(n) { return n + " " + t("ملف", "files", "فایل"); }
+      function draw() {
+        Array.prototype.forEach.call(tabs.children, function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === tab)); });
+        var q = search.value, items = (tab === "course" ? uni : min);
+        var keys = []; items.forEach(function (s) { var k = key(s); if (k && keys.indexOf(k) < 0) keys.push(k); });
+        keys.sort().reverse();
+        chips.textContent = ""; chips.hidden = keys.length < 2;
+        if (keys.length > 1) [""].concat(keys).forEach(function (k) {
+          var label = !k ? t("الكل", "All", "همه") : tab === "ministry" ? k : t("الكورس ", "Semester ", "ترم ") + k;
+          var b = button(label, function () { chip = k; draw(); }, "bank-chip");
+          b.setAttribute("aria-pressed", String(chip === k)); chips.appendChild(b);
+        });
+        items = items.filter(function (s) { return (!chip || key(s) === chip) && Core.match(haystack(s), q); });
+        results.textContent = "";
+        if (!items.length) {
+          results.appendChild(el("p", "bank-none", q ? t("لا يوجد ملف بهذا البحث.", "No file matches your search.", "فایلی پیدا نشد.") : t("لا توجد ملفات في هذا القسم بعد.", "No files here yet.", "هنوز فایلی نیست.")));
+          return;
+        }
+        if (tab === "ministry") {
+          keys.forEach(function (year, n) {
+            var part = items.filter(function (s) { return key(s) === year; });
+            if (part.length) group(t("امتحانات ", "Exams ", "آزمون‌های ") + year, files(part.length), part, n % 4 + 1);
+          });
+        } else {
+          var ids = []; items.forEach(function (s) { if (ids.indexOf(s.courseId) < 0) ids.push(s.courseId); });
+          ids.forEach(function (id, n) {
+            var part = items.filter(function (s) { return s.courseId === id; });
+            group(w.name(MS.course(id)), files(part.length), part, n % 4 + 1);
+          });
+        }
+      }
+      search.addEventListener("input", draw);
+      draw();
+
+      var lectures = el("a", "bank-lectures"); lectures.href = url("lectures");
+      lectures.appendChild(el("strong", "", t("تدرّب على أسئلة محاضراتك", "Practice your lecture questions", "تمرین سؤال‌های جلسه‌ها")));
+      lectures.appendChild(MS.icon("arrow", 20));
+      page.appendChild(lectures);
+      root.appendChild(page);
     }
 
     function load(s, done) {
@@ -86,13 +191,14 @@
 
     function setPage(s, all) {
       root.textContent = ""; window.scrollTo(0, 0);
-      var card = el("section", "card workspace-card bank-card"), c = s.courseId && MS.course(s.courseId);
-      card.appendChild(el("p", "subtle", (c ? w.name(c) + " · " : "") + count(all.length)));
-      var b = Core.best(history(), s.id);
-      if (b) card.appendChild(el("p", "subtle", t("أفضل نتيجة: ", "Best score: ", "بهترین نتیجه: ") + b.correct + " / " + b.total));
+      var page = el("div", "bank-home"), c = s.courseId && MS.course(s.courseId), b = best(s.id), groups = Core.subjects(all);
+      var stats = [[all.length, t("سؤالاً", "questions", "سؤال")], [b ? b.correct + " / " + b.total : "—", t("أفضل نتيجة", "best score", "بهترین نتیجه")]];
+      if (groups.length > 1) stats.push([groups.length, t("مادة", "subjects", "درس")]);
+      page.appendChild(hero(c ? w.name(c) : t("الوزاري — علوم پایه", "Ministry — Oloom Payeh", "علوم پایه"), title(s), "", stats));
+      var card = el("section", "card workspace-card bank-card");
       var pdf = w.link(t("الملف الأصلي", "Original file", "فایل اصلی"), s.pdf, "btn btn-secondary bank-original");
       pdf.target = "_blank"; pdf.rel = "noopener";
-      var groups = Core.subjects(all), scope = null;
+      var scope = null;
       if (groups.length > 1) {
         scope = w.select(t("ماذا تحل؟", "What to solve", "کدام بخش؟"), [["", t("الامتحان كاملاً", "Whole exam", "کل آزمون")]].concat(groups.map(function (g) {
           return [g.subject.en, (g.subject[MS.lang] || g.subject.ar) + " (" + g.questions.length + ")"];
@@ -115,7 +221,7 @@
       actions.appendChild(pdf);
       card.appendChild(actions);
       card.appendChild(w.link(t("كل ملفات البنك", "All question files", "همه فایل‌ها"), "workspace.html?view=questions"));
-      root.appendChild(card);
+      page.appendChild(card); root.appendChild(page);
     }
 
     var close = function () {}; // يغلق شاشة الامتحان المفتوحة
@@ -158,7 +264,7 @@
         screen.remove(); document.body.classList.remove("exam-open"); close = function () {};
       };
       function persist() {
-        if (keep) MS.save(progressKey(s), { answers: st.answers, flags: st.flags, index: i, scope: scope, seconds: seconds(), streak: streak });
+        if (keep) MS.save(progressKey(s), { answers: st.answers, flags: st.flags, index: i, scope: scope, seconds: seconds(), streak: streak, at: Date.now() });
       }
       function go(n) { i = n; navOpen = false; persist(); draw(true); }
       function choose(k) {
