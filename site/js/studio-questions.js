@@ -25,7 +25,8 @@
     var list = window.QLINKS_INDEX || [];
     for (var i = 0; i < list.length; i++) {
       for (var j = 0; j < list[i].files.length; j++) {
-        if (path.slice(-(list[i].files[j].length + 7)) === "/files/" + list[i].files[j]) return { entry: list[i], file: list[i].files[j] };
+        var f = list[i].files[j], tail = (f.indexOf("api/file/") === 0 ? "/" : "/files/") + f;
+        if (path.slice(-tail.length) === tail) return { entry: list[i], file: f };
       }
     }
     return null;
@@ -41,14 +42,18 @@
         (out[a.page] = out[a.page] || []).push(q);
       });
     }
-    (links.ministry || []).forEach(function (m) {
-      var q = (banks[m.bank] || []).filter(function (x) { return x.id === m.id; })[0];
-      if (!q) return;
-      add(m.at, {
-        uid: m.bank + ":" + m.id, tag: L("علوم پایه", "Olum Payeh", "علوم پایه"), en: q.en, ar: q.ar,
-        options: q.options.map(function (o) { return { en: o.en, ar: o.ar }; }), answer: q.answer, why: q.why
+    function fromBank(list, tag) {
+      (list || []).forEach(function (m) {
+        var q = (banks[m.bank] || []).filter(function (x) { return x.id === m.id; })[0];
+        if (!q) return;
+        add(m.at, {
+          uid: m.bank + ":" + m.id, tag: tag, en: q.en, ar: q.ar,
+          options: q.options.map(function (o) { return { en: o.en, ar: o.ar }; }), answer: q.answer, why: q.why
+        });
       });
-    });
+    }
+    fromBank(links.ministry, L("علوم پایه", "Olum Payeh", "علوم پایه"));
+    fromBank(links.course, L("سنوات سابقة", "Past exams", "سال‌های قبل"));
     (links.past || []).forEach(function (p) {
       var q = past.filter(function (x) { return x.q === p.q; })[0];
       if (!q) return;
@@ -64,7 +69,7 @@
     var key = m.entry.key, v = "?v=q" + m.entry.v;
     return script("data/qlinks/" + key + ".js" + v).then(function () {
       var links = window.QLINKS[key];
-      var banks = (links.ministry || []).map(function (x) { return x.bank; }).filter(function (b, i, a) { return a.indexOf(b) === i; });
+      var banks = (links.ministry || []).concat(links.course || []).map(function (x) { return x.bank; }).filter(function (b, i, a) { return a.indexOf(b) === i; });
       var need = banks.map(function (b) { return script("data/bank/" + b + ".js" + v); });
       if ((links.past || []).length) need.push(script("data/study/" + key + ".js" + v));
       return Promise.all(need).then(function () {
@@ -202,7 +207,7 @@
   function attach(url, box, host) {
     detach();
     var mine = ticket;
-    return script("data/qlinks/index.js?v=q1").then(function () {
+    return script("data/qlinks/index.js?v=q2").then(function () {
       var m = match(url);
       if (!m) return;
       return load(m).then(function (map) {
