@@ -40,6 +40,14 @@
     });
     return list;
   }
-  var api = { grade: grade, restore: restore, best: best, subjects: subjects };
+  // بحث متسامح: بلا تشكيل، وتتساوى صور الألف والياء والكاف
+  function fold(v) {
+    return String(v == null ? "" : v).toLowerCase().replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا").replace(/[ىی]/g, "ي").replace(/ک/g, "ك").replace(/ة/g, "ه").replace(/\u200c/g, " ");
+  }
+  function match(text, query) {
+    var hay = fold(text);
+    return fold(query).split(/\s+/).every(function (word) { return !word || hay.indexOf(word) >= 0; });
+  }
+  var api = { match: match, grade: grade, restore: restore, best: best, subjects: subjects };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.BankCore = api;
 })(typeof window !== "undefined" ? window : this);

@@ -1,5 +1,5 @@
 // بنك الأسئلة: قائمة الملفات. تُضاف هنا عند استيراد ملف (انظر docs/claude/project-base.md)
 window.BANK_INDEX = [
   { id: "resp-histo-babazadeh", section: "course", courseId: "anatomy-respiratory", title: { ar: "نسيج الجهاز التنفسي — سنوات سابقة (د. بابازاده)", en: "Respiratory histology — past questions (Dr. Babazadeh)", fa: "بافت تنفس — سؤالات سال‌های قبل (دکتر بابازاده)" }, count: 17, pdf: "files/bank/resp-histo-babazadeh.pdf", v: 1 },
-  { id: "oloom-payeh-1405-06", section: "ministry", title: { ar: "امتحان العلوم الأساسية (علوم پایه) — أيلول 2026", en: "Basic Medical Sciences exam — September 2026", fa: "آزمون علوم پایه پزشکی — شهریور ۱۴۰۵" }, count: 190, pdf: "files/bank/oloom-payeh-1405-06.pdf", v: 1 }
+  { id: "oloom-payeh-1405-06", section: "ministry", year: 2026, title: { ar: "امتحان العلوم الأساسية (علوم پایه) — أيلول 2026", en: "Basic Medical Sciences exam — September 2026", fa: "آزمون علوم پایه پزشکی — شهریور ۱۴۰۵" }, count: 190, pdf: "files/bank/oloom-payeh-1405-06.pdf", v: 1 }
 ];
