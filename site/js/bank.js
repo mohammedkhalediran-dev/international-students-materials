@@ -7,9 +7,11 @@
 
   window.MEDIXA_VIEWS.questions = function (w) {
     var root = w.root, el = w.el, t = w.t, button = w.button;
-    var sets = (window.BANK_INDEX || []).filter(function (s) { return s.section === "ministry" || MS.course(s.courseId); });
+    // أسئلة علوم پایه للجميع. أسئلة الجامعة لطلاب كورسها فقط (MS.course لا يرى إلا مواد الكورس المختار، ومن لم يختر لا يرى منها شيئاً)
+    var index = window.BANK_INDEX || [], mine = MS.myCourseOnly;
+    var sets = index.filter(function (s) { return s.section === "ministry" || (mine && MS.course(s.courseId)); });
     var wanted = new URLSearchParams(location.search).get("set");
-    if (!sets.length || wanted === "lectures") return practice(w);
+    if (!index.length || wanted === "lectures") return practice(w);
     var set = sets.filter(function (s) { return s.id === wanted; })[0];
     if (set) open(set); else list();
 
@@ -101,19 +103,20 @@
       var tabs = el("div", "bank-tabs"); tabs.setAttribute("role", "tablist");
       var chips = el("div", "bank-chips"), results = el("div", "bank-results");
       var tab = MS.load("ms.bankTab", "course") === "ministry" ? "ministry" : "course", chip = "";
-      if (!uni.length) tab = "ministry"; else if (!min.length) tab = "course";
+      var sem = mine && (MS.ALL_SEMESTERS || []).filter(function (x) { return x.id === mine; })[0];
+      var semName = sem ? t(sem.name, sem.nameEn, sem.name) : "";
       [["course", t("أسئلة الجامعة", "University exams", "سؤال‌های دانشگاه"), uni], ["ministry", t("أسئلة علوم پایه", "Oloom Payeh exams", "سؤال‌های علوم پایه"), min]].forEach(function (x) {
         var b = button("", function () { tab = x[0]; chip = ""; MS.save("ms.bankTab", tab); draw(); }, "bank-tab");
         b.setAttribute("role", "tab"); b.dataset.tab = x[0];
         var label = el("span", "bank-tab-label");
         label.appendChild(el("strong", "", x[1]));
-        label.appendChild(el("small", "", t("السنوات السابقة", "Past years", "سال‌های قبل")));
+        label.appendChild(el("small", "", x[0] === "ministry" ? t("لكل الكورسات", "For all semesters", "برای همه ترم‌ها") : semName || t("حسب كورسك", "By your semester", "بر اساس ترم شما")));
         b.appendChild(label); b.appendChild(num(x[2].length)); tabs.appendChild(b);
       });
       page.appendChild(tabs); page.appendChild(chips); page.appendChild(results);
 
-      // مفتاح التصفية: الكورس (الفصل) لملفات الجامعة، والسنة للوزاري
-      function key(s) { if (s.section === "ministry") return String(s.year); var c = MS.course(s.courseId); return String(c.semester || ""); }
+      // مفتاح التصفية: المادة لأسئلة الجامعة، والسنة لعلوم پایه
+      function key(s) { return s.section === "ministry" ? String(s.year) : s.courseId; }
       function haystack(s) {
         var c = s.courseId && MS.course(s.courseId), parts = [s.title.ar, s.title.en, s.title.fa, s.year];
         if (c) parts.push(c.name, c.nameAr, c.nameFa, c.field, (c.professors || []).map(function (p) { return p.name || p; }).join(" "));
@@ -136,12 +139,17 @@
         keys.sort().reverse();
         chips.textContent = ""; chips.hidden = keys.length < 2;
         if (keys.length > 1) [""].concat(keys).forEach(function (k) {
-          var label = !k ? t("الكل", "All", "همه") : tab === "ministry" ? k : t("الكورس ", "Semester ", "ترم ") + k;
+          var label = !k ? t("الكل", "All", "همه") : tab === "ministry" ? k : w.name(MS.course(k));
           var b = button(label, function () { chip = k; draw(); }, "bank-chip");
           b.setAttribute("aria-pressed", String(chip === k)); chips.appendChild(b);
         });
         items = items.filter(function (s) { return (!chip || key(s) === chip) && Core.match(haystack(s), q); });
         results.textContent = "";
+        if (tab === "course" && !mine) {
+          results.appendChild(el("p", "bank-none", t("أسئلة الجامعة تظهر حسب كورسك.", "University questions are shown for your semester.", "سؤال‌های دانشگاه بر اساس ترم شما نمایش داده می‌شوند.")));
+          results.appendChild(button(t("اختر كورسك", "Choose your semester", "ترم خود را انتخاب کنید"), function () { MS.chooseCourse(); }, "btn btn-primary bank-choose"));
+          return;
+        }
         if (!items.length) {
           results.appendChild(el("p", "bank-none", q ? t("لا يوجد ملف بهذا البحث.", "No file matches your search.", "فایلی پیدا نشد.") : t("لا توجد ملفات في هذا القسم بعد.", "No files here yet.", "هنوز فایلی نیست.")));
           return;
