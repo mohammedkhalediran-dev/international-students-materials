@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-qb244";
+var V = "medixa-qb247";
 var SHELL = [
   "anatomy/",
   "assets/apple-touch-icon.png",
@@ -32,6 +32,7 @@ var SHELL = [
   "css/studio-compact.css?v=pt203",
   "css/studio-extras.css?v=ap221",
   "css/studio-objects.css?v=shp194",
+  "css/studio-questions.css?v=q3",
   "css/studio-search.css?v=ink2",
   "css/studio-settings.css?v=sb191",
   "css/studio-textactions.css?v=tr219",
@@ -96,6 +97,7 @@ var SHELL = [
   "js/studio-laser.js?v=pt203",
   "js/studio-mt.js?v=tr219",
   "js/studio-panels.js?v=compact1",
+  "js/studio-questions.js?v=q2",
   "js/studio-reader.js?v=nav142",
   "js/studio-search.js?v=ink2",
   "js/studio-shell.js?v=crs163",
