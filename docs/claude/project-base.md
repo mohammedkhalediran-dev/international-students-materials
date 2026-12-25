@@ -65,4 +65,4 @@
 - التصميم: `docs/superpowers/specs/2026-12-25-question-bank-design.md`. الواجهة `site/js/bank.js` + `bank-core.js`؛ تدريب المحاضرات (`questions.js`) صار قسماً (`&set=lectures`) حين يوجد ملف، وكما كان حين لا يوجد.
 - إضافة ملف: مدخل في `site/data/bank/index.js`، أسئلته في `site/data/bank/<id>.js`، الأصل في `site/files/bank/<id>.pdf`، الصور في `site/assets/bank/<id>/`. عند تعديل ملف منشور غيّر `v` في مدخله. الفحص `tests/bank_data_check.js`، والمتصفح `tests/bank_browser.py`.
 - الجواب من مفتاح الملف، وإلا `verified:false`. لا تخمّن سؤالاً لا يُقرأ. أزل أي بيانات شخصية من الأصل.
-- لم يُنشر بعد: ينشر مع أول ملف يرسله محمد.
+- أول ملف (2026-12-25): `resp-histo-babazadeh`، 17 سؤالاً، مادة تشريح الجهاز التنفسي. حُذف من الأصل سطر أسماء مُعدّيه.
