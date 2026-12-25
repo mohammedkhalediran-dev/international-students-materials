@@ -1,5 +1,5 @@
 /* يحفظ صفحات الموقع والملفات التي تفتحها لتعمل بلا إنترنت */
-var V = "medixa-kb250";
+var V = "medixa-kb251";
 var SHELL = [
   "anatomy/",
   "assets/apple-touch-icon.png",
@@ -40,7 +40,7 @@ var SHELL = [
   "css/studio.css?v=hl190",
   "css/study-mode-v5.css",
   "css/study-suite-v85.css",
-  "css/style.css?v=ts248",
+  "css/style.css?v=ts249",
   "css/timetable.css?v=dk163",
   "css/tour.css?v=tour173",
   "css/workspace.css?v=qb6",
@@ -54,7 +54,7 @@ var SHELL = [
   "index.html",
   "js/ai-chat.js?v=ts248",
   "js/anki-scheduler.js",
-  "js/app.js?v=dk168",
+  "js/app.js?v=dk169",
   "js/assistant-page.js?v=ai183",
   "js/auth.js?v=qb1",
   "js/bank-core.js?v=qb2",
@@ -68,7 +68,7 @@ var SHELL = [
   "js/exams.js?v=dk164",
   "js/grades.js?v=step66",
   "js/home.js?v=dk162",
-  "js/i18n.js?v=ts248",
+  "js/i18n.js?v=kb251",
   "js/lab-card.js?v=lab129",
   "js/login-i18n.js?v=ft233",
   "js/login.js?v=ft233",

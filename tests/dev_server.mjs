@@ -28,7 +28,7 @@ const TYPES = { ".wasm": "application/wasm", ".html": "text/html; charset=utf-8"
 
 const store = createMockStore();
 const authEnv = { DB: createMockD1(), GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: process.env.ADMIN_EMAILS || "boss@x.com", GRADES_SECRET: "dev-only-grades-secret-not-for-production" };
-for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0016_anatomy", "0026_msg_edit", "0027_ai_conversations", "0029_messenger", "0032_ai_study", "0033_my_files", "0034_my_course", "0035_usernames", "0037_chat_polls", "0038_msg_admin"]) authEnv.DB.applyLoose(f);
+for (const f of ["0012_activity", "0013_ai_chat", "0014_avatar", "0015_dm", "0016_anatomy", "0026_msg_edit", "0027_ai_conversations", "0029_messenger", "0032_ai_study", "0033_my_files", "0034_my_course", "0035_usernames", "0037_chat_polls", "0038_msg_admin", "0044_msg_sanctions"]) authEnv.DB.applyLoose(f);
 // Web Push للاختبار: مفاتيح VAPID مولّدة عند التشغيل، والإرسال إلى https://push.test/... يُلتقط في الذاكرة (لا إنترنت)
 if (process.env.NO_VAPID !== "1") {
   const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);

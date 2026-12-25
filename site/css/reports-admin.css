@@ -6,6 +6,9 @@
 .rpa-item { padding: 20px 22px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
 .rpa-item:last-child { border-bottom: 0; }
 .rpa-item.is-done { background: var(--raised); }
+.rpa-mute-sel { min-height: 40px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); font: inherit; }
+.rpa-hist { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--raised); font-size: 0.875rem; }
+.rpa-hist-row { color: var(--muted); }
 .rpa-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .rpa-who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .rpa-name { font-size: 15px; }
