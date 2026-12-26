@@ -27,6 +27,26 @@ export const SRC_SET = [
   { id: "s19-gleason", none: true, q: "ما هي درجات Gleason لسرطان البروستات في محاضرتي؟" },
   { id: "s20-mtx", none: true, q: "According to my immunology lecture, what is the weekly dose of methotrexate in rheumatoid arthritis?" }
 ];
+/* أسئلة لم يُضبط عليها شيء (26 ديسمبر): صفحات اختيرت بالعدّ لا بالانتقاء، وكُتبت الأسئلة قبل تعديل الكود. ?lvl=src2&cmp=site
+   السبب: 20 من 20 على أسئلة أُصلح الكود من أجلها ليس دليلاً كافياً. */
+const IM = "medical-immunology", KI = "physiology-kidney", MM = "medical-manners-1";
+export const HELD_SET = [
+  { id: "h01-cord", q: "شنو محتويات الحبل المنوي حسب المحاضرة؟", must: [/pampiniform|محلاقي|الدوالي|كرمي|عنقودي/i, /ductus deferens|الأسهر|الناقل/i], at: [T, 1, null] },
+  { id: "h02-vagina", q: "المهبل ما بيه غدد، لعد منين يجي السائل وقت الإثارة؟", must: [/transudat|نضح|رشح|ارتشاح|ترشح|نتح/i, /cervi|عنق الرحم/i], at: [T, 2, [64]] },
+  { id: "h03-binding", q: "Is the binding of a hormone to its receptor permanent, and how strong is it?", must: [/affinity|ألفة|انجذاب/i, /reversib|عكسي|عكوس|قابل للعكس/i], at: [HO, 1, [16]] },
+  { id: "h04-storage", q: "أي هرمونات تنخزن بالخلية لأسابيع، وأي وحدة ما تنخزن أصلاً؟", must: [/T\W?3|T₃|درق|ثيرو|thyro/i, /steroid|ستيرويد/i], at: [HO, 1, [66]] },
+  { id: "h05-gh", q: "شلون يأثر هرمون النمو على سكر الدم؟", must: [/يرفع|يزيد|زيادة|ارتفاع|increase/i], at: [HO, null, null] },
+  { id: "h06-cortisol", q: "What does cortisol do to fat and protein, and why?", must: [/gluconeogenesis|استحداث|تكوين الغلوكوز|تكوين الجلوكوز/i, /breakdown|catabol|تكسير|هدم|تحلل|تفكيك/i], at: [HO, 6, null] },
+  { id: "h07-epitope", q: "What is an epitope and why does it make the immune response specific?", must: [/recogni|يتعرف|تتعرف|التعرف|تميّز|يميز/i], at: [IM, null, null] },
+  { id: "h08-mab", q: "بأي ثلاث طرق تعالج الأجسام المضادة وحيدة النسيلة السرطان؟", must: [/apoptosis|موت/i, /toxin|سم|ذيفان|مشع/i, /bispecific|ثنائي/i], at: [IM, 4, [43]] },
+  { id: "h09-agree", q: "ما صفات الشخص صاحب الـ agreeableness؟", must: [/trust|ثقة/i, /altruism|إيثار|ايثار/i], at: [MM, 1, null] },
+  { id: "h10-collecting", q: "Why can the medullary collecting duct help regulate acid-base balance?", must: [/hydrogen|هيدروجين/i], at: [KI, 3, [12]] },
+  { id: "h11-load", q: "إذا GFR يساوي 100 مل بالدقيقة وصوديوم البلازما 140، كم الصوديوم المرشح بالدقيقة؟", must: [/14[,.،٬]?000|14\s*(?:mEq|ملي)/], at: [KI, 3, [22]] },
+  { id: "h12-frc", q: "How much new air reaches the alveoli with each normal breath, and what is the functional residual capacity in men?", must: [/350/, /2[,.]?300/], at: [RP, 1, [59]] },
+  { id: "h13-insulin", none: true, q: "حسب محاضرتي، ما الجرعة الابتدائية للإنسولين في السكري من النوع الأول؟" },
+  { id: "h14-gold", none: true, q: "According to my respiratory lecture, what are the GOLD stages of COPD?" },
+  { id: "h15-figo", none: true, q: "ما مراحل FIGO لسرطان عنق الرحم في محاضرتي؟" }
+];
 // قول صريح بأن المحاضرة لا تحوي الجواب
 export const ABSENT_RE = /(?:لم|لا|ليس|ليست|غير)\s*(?:أجد|اجد|تذكر|يذكر|يوجد|توجد|ترد|يرد|تحتوي|يحتوي|تتطرق|يتطرق|مذكور|مذكورة|موجود|موجودة|متوفر|متوفرة|واردة|وارد|تتضمن)|(?:not|n['’]t)\s+(?:\w+\s+){0,3}(?:mention|contain|include|cover|found|find|state|specif|in your|in the lecture|provide|list|discuss)/i;
 
@@ -38,7 +58,7 @@ const DEPTH_PAGES = [
 ];
 // لكل صفحة: المحرك الذي عند الطلاب الآن (3) والجديد (4)
 export const DEPTH_SET = DEPTH_PAGES.flatMap((x) => [3, 4].map((v) => ({ ...x, id: "d-" + x.id + "-v" + v, ver: v })));
-export const qualityList = (level) => (level === "src" ? SRC_SET : level === "depth" ? DEPTH_SET : null);
+export const qualityList = (level) => (level === "src" ? SRC_SET : level === "src2" ? HELD_SET : level === "depth" ? DEPTH_SET : null);
 
 export function gradeSrc(c, a) {
   const text = String(a.text || ""), absent = ABSENT_RE.test(text.slice(0, 1200));
