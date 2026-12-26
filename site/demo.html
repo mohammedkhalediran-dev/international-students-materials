@@ -1,0 +1,33 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>demo</title><meta name="robots" content="noindex">
+<style>body{margin:0;background:#888;display:flex;gap:10px;direction:ltr}iframe{border:0;background:#fff}</style></head><body>
+<script>
+// صفحة تجربة مؤقتة: طالبان وهميان وخادم وهمي في الذاكرة. لا تتصل بأي بيانات حقيقية.
+var q = new URLSearchParams(location.search), W = +q.get("w") || 390, H = +q.get("h") || 760;
+var S = window.S = { msgs: [], v: 1, call: null, log: [] };
+S.msgs.push({ id: 1, sender_id: 2, body: "هل عندك ملخص الفسلجة؟", created_at: Date.now() - 90000 });
+var PEOPLE = { 1: { id: 1, name: "Sara Ali", role: "student" }, 2: { id: 2, name: "Omar Hassan", role: "student" } };
+window.server = function (me, path, qs, method, body) {
+  var other = me === 1 ? 2 : 1;
+  S.log.push(me + " " + method + " " + path);
+  if (path === "auth/me") return [200, { ok: true, user: { id: me, name: PEOPLE[me].name, email: "demo@x.test", role: "student" } }];
+  if (path === "dm/threads") return [200, { ok: true, me: { id: me }, items: [{ peer: PEOPLE[other], last: { id: S.msgs.length, body: S.msgs[S.msgs.length - 1].body, at: Date.now(), mine: false }, unread: 0 }] }];
+  if (path === "dm/messages") return [200, { ok: true, items: S.msgs.filter(function (m) { return m.id > (+qs.get("after") || 0); }), peer: PEOPLE[other], blocked: false, me: me, peerRead: 0, myRead: 0, rx: {}, gone: [], edited: [], now: Date.now() }];
+  if (path === "dm/send") {
+    var head = "";
+    if (body.media && S.media[body.media]) head = S.media[body.media] + "\n";
+    var m = { id: S.msgs.length + 1, sender_id: me, body: head + (body.body || ""), created_at: Date.now() }; S.msgs.push(m); S.v++; return [201, { ok: true, item: m }];
+  }
+  if (path === "msg/wait") return [200, { ok: true, v: S.v, inbox: S.v, typers: [], typing: [] }, 1000];
+  if (path === "call/start") { S.call = { id: "c".repeat(32), caller: me, video: body.video, offer: body.offer, state: "ringing" }; S.v++; return [201, { ok: true, id: S.call.id }]; }
+  if (path === "call/incoming") return [200, { ok: true, call: S.call && S.call.state === "ringing" && S.call.caller !== me ? { id: S.call.id, peer: S.call.caller, name: PEOPLE[S.call.caller].name, video: S.call.video, offer: S.call.offer } : null }];
+  if (path === "call/state") return [200, { ok: true, state: S.call ? S.call.state : "ended", answer: S.call && S.call.answer }];
+  if (path === "call/answer") { S.call.answer = body.answer; S.call.state = "active"; return [200, { ok: true }]; }
+  if (path === "call/end") { if (S.call) S.call.state = "ended"; return [200, { ok: true }]; }
+  return [200, { ok: true, items: [] }];
+};
+S.media = {};
+[1, 2].forEach(function (n) {
+  if (q.get("one") && n === 2) return;
+  var f = document.createElement("iframe"); f.title = "student" + n; f.width = W; f.height = H; f.allow = "camera; microphone; autoplay"; f.src = "demo-dm.html?u=" + (n === 1 ? 2 : 1) + "&me=" + n; document.body.appendChild(f);
+});
+</script></body></html>
