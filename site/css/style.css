@@ -1698,3 +1698,4 @@ html[dir="rtl"] .q-row-t strong { text-align: right; }
   .site-wordmark { font-size: var(--text-lg); }
   .lang-sel { width: 48px; background-image: none; padding-inline: var(--space-1); }
 }
+.ann-list[hidden] { display: none; }
