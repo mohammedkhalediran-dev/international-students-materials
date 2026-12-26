@@ -35,6 +35,7 @@
         if (o.onPresence && j.lastSeen !== undefined) o.onPresence(j);
         if (ch || first) o.onChange(first);
         if (ib && o.onInbox) o.onInbox();
+        if ((ib || first) && window.Calls) Calls.check(); // رنين وارد
         next(40);
       }).catch(function (e) {
         if (my !== seq || (e && e.name === "AbortError")) return;

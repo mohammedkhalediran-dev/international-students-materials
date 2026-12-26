@@ -59,6 +59,7 @@ var SHELL = [
   "js/auth.js?v=qb1",
   "js/bank-core.js?v=qb2",
   "js/bank.js?v=qb7",
+  "js/call.js?v=cv251",
   "js/chat.js?v=cv251",
   "js/convert.js?v=go195",
   "js/dafter.js?v=of235",

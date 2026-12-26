@@ -168,6 +168,7 @@
     $("dmTitle").textContent = p.name; paintSub();
     if (!$("dmAv").dataset.pid || $("dmAv").dataset.pid !== String(p.id)) { var av = avatar(p, "dm-head-av"); av.id = "dmAv"; av.dataset.pid = String(p.id); $("dmAv").replaceWith(av); }
     $("dmBlock").textContent = b ? "رفع الحظر" : "حظر";
+    $("callBtn").hidden = $("videoCallBtn").hidden = b;
     $("form").hidden = b; $("dmBlocked").hidden = !b;
   }
 
@@ -426,6 +427,9 @@
       }, function (e) { if (pid === peerId && cap) setMsg(cap); note(e.message); });
     }, note);
   }
+  function call(video) { if (peerId && peer && !blocked && window.Calls) Calls.start(peerId, peer.name || "", video, note); }
+  $("callBtn").addEventListener("click", function () { call(false); });
+  $("videoCallBtn").addEventListener("click", function () { call(true); });
   $("dmPhoto").addEventListener("click", function () { MsgX.pickFiles(MsgX.ANY, true, attach); });
   function pump() {
     if (sending || !queue.length) return;
