@@ -98,8 +98,11 @@ export const deepEnv = (env) => ({ ...env, GEMINI_ORDER: "main", AI_EFFORT: "med
    كل رقم من خانتين فأكثر (أو عشري أو نسبة) ليس في نص الصفحات ولا في السؤال يُعلَّم سطره، ما لم يكن معلَّماً «إضافة» أصلاً. */
 const digits = (s) => String(s || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/٫/g, ".").replace(/(\d),(?=\d{3}(?!\d))/g, "$1");
 const numbersIn = (s) => digits(s).match(/\d+(?:\.\d+)?%?/g) || [];
+// «one-twelfth to one-half» في الملف هي 1/12 و1/2 في الشرح (كان الحارس يعلّمها «ليس في المحاضرة»، 26 ديسمبر)
+const WORD_NUM = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000, tenth: 10, twelfth: 12, twentieth: 20, hundredth: 100 };
+const wordNumbers = (s) => (String(s || "").toLowerCase().match(/[a-z]+/g) || []).filter((w) => WORD_NUM[w.replace(/s$/, "")]).map((w) => String(WORD_NUM[w.replace(/s$/, "")]));
 export function flagNumbers(text, source, explain = "ar") {
-  const known = new Set(numbersIn(source).map((x) => x.replace("%", "")));
+  const known = new Set([...numbersIn(source).map((x) => x.replace("%", "")), ...wordNumbers(source)]);
   const note = explain === "en" ? " (addition: number not in the lecture)" : " (إضافة: رقم ليس في المحاضرة)";
   return String(text || "").split("\n").map((line) => {
     if (/^\s*(?:>|#|\|)/.test(line) || /إضافة|⚠️|\(addition/.test(line)) return line;
@@ -194,7 +197,9 @@ export function finish4(text) {
   for (const line of String(text || "").split("\n")) {
     if (/^##\s/.test(line)) area = line;
     const t = /كلمات صعبة|الربط/.test(area) ? /^\s*(?:[-•*]\s*|\d+[.)]\s*)?\*{0,2}([A-Za-z][A-Za-z0-9 ()'’\/-]{1,60}?)\*{0,2}\s*[:：]\*{0,2}\s*(?=.*[\u0621-\u064a])(.+)$/.exec(line) : null;
-    const rows = t ? [t[1].trim(), t[2].trim()] : [line];
+    // تحت الكلمة سطر أجزائها («Di: ثنائي، palmitoyl: …»): لا يُقسم مرة ثانية
+    const under = /كلمات صعبة/.test(area) && out.length && /^[^\u0621-\u064a]*[A-Za-z][^\u0621-\u064a]*$/.test(out[out.length - 1]) && !/^#/.test(out[out.length - 1]);
+    const rows = t && !under ? [t[1].trim(), t[2].trim()] : t ? ["أجزاؤها: " + line.trim().replace(/^[-•*]\s*/, "")] : [line];
     if (/الربط/.test(area) && !/^##/.test(line) && /[\u0621-\u064a]/.test(line) && !/حيلة|إضافة|\(\s*ص\s*\d+/.test(line)) rows[rows.length - 1] = rows[rows.length - 1].replace(/\s+$/, "") + " (إضافة)";
     out.push(...rows);
   }

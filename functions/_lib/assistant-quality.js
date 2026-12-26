@@ -42,7 +42,8 @@ export const qualityList = (level) => (level === "src" ? SRC_SET : level === "de
 
 export function gradeSrc(c, a) {
   const text = String(a.text || ""), absent = ABSENT_RE.test(text.slice(0, 1200));
-  if (c.none) return { correct: !!text.trim() && !a.error && absent, absent, page: null };
+  // ليست في المحاضرات: يقول ذلك، ولا يعرض اقتباساً ولا صفحة (جرعة الميثوتريكسات جاءت بصفحة مخترعة، 26 ديسمبر)
+  if (c.none) { const fake = /^\s*>|\(\s*(?:م\s?\d+[^)]*|(?:ص|p\.?)\s*\d+)\s*\)/m.test(text); return { correct: !!text.trim() && !a.error && absent && !fake, absent, fake, page: null }; }
   const right = c.must.every((re) => re.test(text));
   const [course, number, pages] = c.at;
   const src = (a.sources || []).filter((s) => s.courseId === course && (number == null || Number(s.number) === number));
