@@ -314,14 +314,16 @@
   function bubble(m, first, lastOfGroup) {
     var mine = m.sender_id === (me && me.id), p = parse(m.body);
     m.parsed = p;
-    var big = !p.re && !p.img && !p.voice && !p.fw && emojiOnly(p.text);
-    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : "") + (big ? " is-emoji" : "") + (p.img ? " is-photo" : "") + (p.voice ? " is-voice" : "") + ((p.img || p.voice) && !p.text ? " is-bare" : ""));
+    var big = !p.re && !p.img && !p.voice && !p.video && !p.file && !p.fw && emojiOnly(p.text);
+    var box = el("div", "dm-msg" + (mine ? " is-mine" : "") + (first ? " is-first" : "") + (lastOfGroup ? " is-last" : "") + (big ? " is-emoji" : "") + (p.img ? " is-photo" : "") + (p.voice ? " is-voice" : "") + ((p.img || p.voice || p.video || p.file) && !p.text ? " is-bare" : ""));
     box.dataset.id = String(m.id);
     var bub = el("div", "dm-bub");
     if (p.fw) bub.appendChild(MsgX.fwBox(p.fw));
     if (p.re) bub.appendChild(quoteBox(p.re));
     if (p.img) bub.appendChild(MsgX.photoBox(p.img));
     if (p.voice) bub.appendChild(MsgX.voiceBox(p.voice));
+    if (p.video) bub.appendChild(MsgX.videoBox(p.video));
+    if (p.file) bub.appendChild(MsgX.fileBox(p.file));
     var txt = el("p", "dm-txt"); txt.setAttribute("dir", "auto"); txt.setAttribute("data-i18n-skip", "");
     appendRich(txt, p.text);
     var meta = el("span", "dm-meta");
@@ -406,7 +408,25 @@
   } });
   find = MsgX.finder({ btn: $("findBtn"), box: $("findBar"), path: function (q) { return "dm/search?peer=" + peerId + "&q=" + q; }, who: function (m) { return m.by === (me && me.id) ? t("أنت") : (peer && peer.name) || ""; }, jump: function (id) { jumpTo(id, 6); } });
   MsgX.onPaste($("msg"), photo);
-  $("dmPhoto").addEventListener("click", function () { MsgX.choose(photo); });
+  /* زر واحد: صورة أو فيديو أو ملف (آيفون يعرض قائمة المصدر بنفسه) */
+  function attach(files) {
+    var images = files.filter(MsgX.isImage), other = files.filter(function (f) { return !MsgX.isImage(f); });
+    if (images.length) { photo(images); if (other.length) note("أرسل الفيديو أو الملف وحده."); return; }
+    big(other);
+  }
+  function big(files) {
+    if (!peerId || !me || editing) return;
+    var pid = peerId;
+    MsgX.composeBig(files[0], $("msg").value.trim(), function (p, cap) {
+      if (pid !== peerId) return;
+      clearMsg();
+      MsgX.uploadBig(p, note).then(function (id) {
+        if (pid !== peerId) { note("لم يُرسل الملف لأنك غيّرت المحادثة أثناء الرفع."); return; }
+        sendMedia(function (x) { return MsgX.bigLine(p, x); }, p.url, cap, function () { return Promise.resolve(id); });
+      }, function (e) { if (pid === peerId && cap) setMsg(cap); note(e.message); });
+    }, note);
+  }
+  $("dmPhoto").addEventListener("click", function () { MsgX.pickFiles(MsgX.ANY, true, attach); });
   function pump() {
     if (sending || !queue.length) return;
     sending = true;

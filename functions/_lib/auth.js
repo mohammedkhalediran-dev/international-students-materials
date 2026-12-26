@@ -8,6 +8,7 @@
 // الأدوار: student (الأصل) | uploader (رفع الملفات) | rep (ممثل الدفعة: رفع + تبليغات) | admin (من ADMIN_EMAILS).
 
 import { wipeMine } from "./mine.js";
+import { dropKvWhere } from "./msgcore.js";
 import { notify, announcementMessage, audience } from "./push.js";
 import { handleAdmin } from "./admin.js";
 import { scopeOf, repScope, canManage, SEMESTERS } from "./scope.js";
@@ -300,6 +301,7 @@ async function deleteAccount(req, user, env, now) {
   const run = async (sql, ...args) => { try { await env.DB.prepare(sql).bind(...args).run(); } catch { /* الجدول غير موجود في قاعدة قديمة */ } };
   for (const t of ["sessions", "user_data", "password_credentials", "profiles", "user_avatars", "usernames", "pdf_notes", "pdf_assets", "user_activity", "ai_quota",
     "chat_mutes", "chat_reads", "anatomy_progress", "rep_scopes", "push_subs", "grade_attempts", "dm_reads", "ai_messages", "ai_conversations", "ai_mistakes", "msg_typing", "msg_reactions", "chat_poll_votes", "msg_quiet", "dm_prefs"]) await run("DELETE FROM " + t + " WHERE user_id = ?", id);
+  await dropKvWhere(env, "owner_id=?", id);
   await run("DELETE FROM msg_media_chunks WHERE owner_id = ?", id);
   await run("DELETE FROM msg_media WHERE owner_id = ?", id);
   await run("DELETE FROM msg_pins WHERE pinned_by = ?", id);
