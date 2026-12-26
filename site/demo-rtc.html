@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>rtc</title><pre id="o">…</pre><script>
+// فحص مستقل: اتصال WebRTC داخل الصفحة نفسها بلا أي كود من الموقع
+var o = document.getElementById("o"), L = []; function log(s) { L.push(s); o.textContent = L.join("\n"); }
+var ice = [{ urls: "stun:stun.cloudflare.com:3478" }], a = new RTCPeerConnection({ iceServers: ice }), b = new RTCPeerConnection({ iceServers: ice });
+a.createDataChannel("m");
+function gathered(pc) { return new Promise(function (ok) { var t = setTimeout(ok, 4000); pc.onicegatheringstatechange = function () { if (pc.iceGatheringState === "complete") { clearTimeout(t); ok(); } }; }); }
+function cands(s) { return (s.match(/^a=candidate.*$/gm) || []).map(function (l) { var p = l.split(" "); return p[2] + " " + p[7] + " " + (/\.local$/.test(p[4]) ? "mdns" : "ip"); }).join(" | ") || "none"; }
+a.onconnectionstatechange = function () { log("state: " + a.connectionState); };
+a.createOffer().then(function (of) { return a.setLocalDescription(of); }).then(function () { return gathered(a); }).then(function () { log("offer candidates: " + cands(a.localDescription.sdp)); return b.setRemoteDescription(a.localDescription); }).then(function () { return b.createAnswer(); }).then(function (an) { return b.setLocalDescription(an); }).then(function () { return gathered(b); }).then(function () { log("answer candidates: " + cands(b.localDescription.sdp)); return a.setRemoteDescription(b.localDescription); }).catch(function (e) { log("error: " + e); });
+</script>
