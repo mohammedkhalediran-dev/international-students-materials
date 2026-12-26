@@ -183,7 +183,9 @@
     if (it.at) tags.appendChild(el("span", "subtle num", fmt(it.at)));
     top.appendChild(who); top.appendChild(tags); li.appendChild(top);
     var body = el("div", "rpa-body"); body.dir = "auto"; body.appendChild(el("span", null, it.text || "—"));
-    if (it.media) {
+    if (it.media && (it.video || it.file)) {
+      var a = el("a", "rpa-media", it.video ? "فتح الفيديو المُبلَّغ عنه" : "فتح الملف المُبلَّغ عنه"); a.href = "api/msgx/photo/" + it.media; a.target = "_blank"; a.rel = "noopener"; body.appendChild(a);
+    } else if (it.media) {
       var m = el(it.voice ? "audio" : "img", "rpa-media"); if (it.voice) { m.controls = true; m.preload = "none"; } else { m.alt = "الصورة المُبلَّغ عنها"; m.loading = "lazy"; }
       m.addEventListener("error", function () { m.remove(); }); m.src = "api/msgx/photo/" + it.media; body.appendChild(m);
     }

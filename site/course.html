@@ -114,7 +114,7 @@
 
   <script src="data/courses.js?v=ts248"></script><script src="api/subjects.js"></script>
   <script src="api/uploads.js"></script>
-  <script src="js/i18n.js?v=kb251"></script>
+  <script src="js/i18n.js?v=cv254"></script>
   <script src="js/app.js?v=dk168"></script><script src="js/study-summary.js?v=step58"></script><script src="js/auth.js?v=qb1"></script>
   <script src="js/nav.js?v=tour173"></script><script src="js/quick.js?v=pl170"></script><script src="js/report-problem.js?v=rep23"></script><script src="js/motion.js?v=vt186"></script><script src="js/offline-auto.js?v=of235"></script><script src="js/my-course.js?v=tour173"></script><script src="js/pdf-viewer.js?v=net104"></script><script src="js/studio-questions.js?v=q2"></script><script src="js/ai-chat.js?v=ts248"></script>
   <script>
@@ -363,7 +363,7 @@
       function loadShare(cb) {
         if (window.MsgX) return cb();
         var css = document.createElement("link"), js = document.createElement("script");
-        css.rel = "stylesheet"; css.href = "css/msgx.css?v=up161"; js.src = "js/msgx.js?v=kb249";
+        css.rel = "stylesheet"; css.href = "css/msgx.css?v=cv254"; js.src = "js/msgx.js?v=cv254";
         js.onload = cb; js.onerror = function () { js.remove(); MS.toast(I18N.t("تعذر الاتصال، تحقق من الإنترنت.")); };
         document.head.appendChild(css); document.head.appendChild(js);
       }

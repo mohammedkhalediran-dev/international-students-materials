@@ -6,6 +6,6 @@
     "@netlify/blobs": "^11.1.4"
   },
   "scripts": {
-    "test": "node scripts/check-study.cjs"
+    "test": "node scripts/check-study.cjs && node --no-warnings tests/chat_files_check.mjs && node --no-warnings tests/call_api_check.mjs"
   }
 }

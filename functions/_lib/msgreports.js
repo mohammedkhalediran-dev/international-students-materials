@@ -48,7 +48,7 @@ export async function listReports(env, wantDone, now) {
     counts: { open: open.length, done: closed.length },
     items: items.map((x) => {
       const p = split(x.body), u = people.get(x.sender_id) || {}, d = done.get(x.kind + x.id);
-      return { kind: x.kind, id: x.id, room: x.room, at: x.at, deleted: x.deleted, text: plain(x.body), media: mediaIdOf(x.body), voice: !!p.voice, done: d ? d.action : null,
+      return { kind: x.kind, id: x.id, room: x.room, at: x.at, deleted: x.deleted, text: plain(x.body), media: mediaIdOf(x.body), voice: !!p.voice, video: !!p.video, file: !!p.file, done: d ? d.action : null,
         sender: { id: x.sender_id, name: nameOf(x.sender_id), role: u.role || null, muted: u.until_at > now ? u.until_at : 0 },
         reports: x.reports.map((r) => ({ name: nameOf(r.by), reason: r.reason, at: r.at })) };
     })
