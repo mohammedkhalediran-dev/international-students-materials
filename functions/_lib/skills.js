@@ -222,7 +222,7 @@ const RULES = [
   [7, /بطاق|flash\s*cards?/i],
   [6, /قارن|(?:ما|شنو)?\s*الفرق\s*بين|فرق\s*بين|\bcompare\b|difference between|\bversus\b|\bvs\.?\s/i],
   [3, /اختبرني|امتحني|كويز|(?:سو[ّي]?|اعمل|اصنع|اكتب)(?:\s*لي)?\s*(?:\d+\s*)?(?:أسئلة|اسئلة|اختبار)|\bquiz\b|\btest me\b/i],
-  [9, /لخ[ّ]?ص|ملخص|وضع\s*الامتحان|summari[sz]e|\bsummary\b|exam mode/i],
+  [9, /لخ[ّ]?ص(?!ي(?:[ةت]|ه(?!ا)))|ملخص|وضع\s*الامتحان|summari[sz]e|\bsummary\b|exam mode/i],
   [1, /اشرح|شرح|فهّ?مني|ما معنى|شنو معنى|وض[ّ]?ح|\bexplain\b|صفح[ةه]\s*\d|page\s*\d/i]
 ];
 export const FOLLOW_MODE = /^\s*(?:ك[ـ]?م[ّ]?ل|أكمل|اكمل|تابع|استمر|continue|go on)\s*[.!؟?]*\s*$/i;

@@ -139,7 +139,7 @@ const lc = e1.j.cases.find((x) => x.kind === "lecture");
 ok(lc.pass && lc.sameLecture && lc.samePage && lc.via === "groq" && lc.term === "complement", "حالة المحاضرة: أجاب، واستشهد بالمحاضرة والصفحة الصحيحتين");
 ok(e1.j.summary.outside.pass === 2 && e1.j.summary.lecture.pass === 1, "السؤالان الخارجيان: رفض صريح بلا اختراع");
 ok(DB._db.prepare("SELECT COUNT(*) AS n FROM ai_quota WHERE user_id = 9").get().n === quotaBefore && DB._db.prepare("SELECT COUNT(*) AS n FROM ai_conversations").get().n === convBefore, "الفحص لا يخصم حصة ولا يحفظ محادثات");
-plan = () => ({ sse: [{ content: "Complement is a protein system." }] });
+plan = () => ({ sse: [{ content: "Complement is a hormone of the thyroid gland." }] });
 const e2 = await call("/api/assistant/eval?n=1", { method: "POST", user: ADMIN });
 plan = [];
 ok(!e2.j.cases.find((x) => x.kind === "lecture").pass && e2.j.summary.outside.pass === 0, "جواب بلا مصدر، أو اختراع خارج المحاضرات ← يُعدّ فشلاً");

@@ -46,7 +46,7 @@ async function askOnce(env, user, question, o, extra = {}) {
     let e; try { e = JSON.parse(line.slice(6)); } catch { continue; }
     if (e.reset) out.text = "";
     if (typeof e.d === "string") out.text += e.d;
-    if (e.sources) out.sources = e.sources;
+    if (e.sources) { if (!out.offered) out.offered = e.sources; out.sources = e.sources; } // offered: ما وجده البحث قبل الجواب
     if (e.step && e.step.state === "done") out.steps++;
     if (e.done) { out.via = e.via || null; out.model = e.model || null; out.fails = e.fails || []; out.cut = !!e.cut; out.refined = e.refined || null; out.attempts = e.attempts || null; }
     if (e.attempts && !e.done) out.attempts = e.attempts;
@@ -333,7 +333,7 @@ export async function runMedTarget(env, user, o, id) {
       const body = m.level === "depth" ? await depthBody(env, m) : { explain: "ar", kmode: "both" };
       const a = body ? await askOnce(envT, user, m.level === "depth" ? "اشرح لي الصفحة " + m.page : m.q, m.level === "depth" ? { ...o, opts: { deepVer: m.ver } } : o, body) : { text: "", sources: [], error: "no_page", ms: 0 };
       const matched = servedMatches(tg, a), g = m.level === "src" ? gradeSrc(m, a) : gradeDepth(m, a, weakLines(a.text).length);
-      items.push({ id: m.id, area: m.level, level: m.level, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why: a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null, ...g, correct: g.correct && matched, refined: a.refined || null, cited: (a.sources || []).map((x) => [x.courseId, x.number, x.page].join(" ")).slice(0, 8), a: a.text.slice(0, 14000) });
+      items.push({ id: m.id, area: m.level, level: m.level, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why: a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null, ...g, correct: g.correct && matched, refined: a.refined || null, cited: (a.sources || []).map((x) => [x.courseId, x.number, x.page].join(" ")).slice(0, 8), offered: (a.offered || []).map((x) => [x.courseId, x.number, x.page].join(" ")).slice(0, 10), a: a.text.slice(0, 14000) });
       continue;
     }
     const a = m.level === "trap" ? await askOnce(envT, user, m.q, o, { kmode: m.lec ? "source" : "both" }) : m.open ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.arterm ? await askOnce(envT, user, m.q, o, { kmode: "both", explain: "ar" }) : m.lecture ? await askOnce(envT, user, m.q, o, { kmode: "source" }) : await askOnce(envT, user, m.q + "\n\nAnswer with the letter first, then explain briefly.", o, { kmode: "medical" });
