@@ -58,7 +58,7 @@
     if (c.dead) return; stop(c);
     var done = function () { if (c.ui) c.ui.root.remove(); if (cur === c) cur = null; };
     if (!why) { done(); return; }
-    say(c, why); c.ui.bar.textContent = ""; c.ui.bar.appendChild(button("is-end", "إغلاق", done)); setTimeout(done, 6000);
+    say(c, why); c.ui.local.hidden = true; c.ui.bar.textContent = ""; c.ui.bar.appendChild(button("is-end", "إغلاق", done)); setTimeout(done, 6000);
   }
   function hangup(c, byMe, why) {
     if (c.dead) return;

@@ -212,4 +212,9 @@ html[dir="ltr"] .mx-poll-r > i { background-position: left; }
 .mx-call-b.is-yes .mx-call-ico { background: #2e9e5b; }
 .mx-call-b.is-off .mx-call-ico { background: #fff; }
 .mx-call-b.is-off .mx-call-ico::after { background: #0b1622; }
+@media (max-width: 480px) { /* رأس الخاص على الهاتف: أزرار أضيق ليظهر الاسم */
+  .dm-head { gap: var(--space-1); padding-inline: var(--space-2); }
+  .dm-head .dm-back, .dm-head .dm-menu-btn, .dm-head .mx-find-btn, .dm-head .mx-call-btn { width: 36px; height: 40px; }
+  .dm-head .dm-head-av { width: 36px; height: 36px; }
+}
 @media (prefers-reduced-motion: reduce) { .mx-view, .mx-comp, .mx-sheet, .mx-rec, .mx-rec-dot { animation: none; } .mx-bar-b { transition: none; } }
