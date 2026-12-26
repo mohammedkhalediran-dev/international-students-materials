@@ -612,35 +612,3 @@
     }
   };
 })();
-
-/* إشعار الكتم للطالب: يظهر في أي صفحة تحمّل app.js حتى يضغط «فهمت»، ولو انتهت مدة الكتم */
-(function () {
-  var main = document.querySelector("main");
-  if (!main) return;
-  var L = function (ar, en, fa) { return MS.lang === "en" ? en : MS.lang === "fa" ? fa : ar; };
-  var when = function (t) { try { return new Date(t).toLocaleString(MS.lang === "en" ? "en-GB" : "ar-IQ", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } };
-  fetch("api/chat/notices", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-    if (!j || !j.items || !j.items.length) return;
-    var box = MS.el("section", "sanction-box");
-    box.setAttribute("role", "alert");
-    box.appendChild(MS.el("strong", "", L("إشعار الكتم من الرسائل", "Messaging mute notice", "اعلان محدودیت پیام‌ها")));
-    j.items.forEach(function (n) {
-      var text;
-      if (n.lifted) text = L("رُفع الكتم عنك.", "Your mute has been lifted.", "محدودیت شما برداشته شد.");
-      else if (n.perm) text = L("كُتمتَ من الرسائل دائماً. يمكنك القراءة فقط.", "You are permanently muted from messaging. You can only read.", "به‌طور دائم از پیام‌ها محدود شده‌اید. فقط می‌توانید بخوانید.");
-      else if (n.until > Date.now()) text = L("أنت مكتوم من الرسائل حتى ", "You are muted from messaging until ", "تا ") + when(n.until) + L("", "", " محدود هستید.");
-      else text = L("انتهت مدة كتمك (كانت حتى ", "Your mute has ended (it was until ", "مدت محدودیت شما پایان یافت (تا ") + when(n.until) + ")";
-      box.appendChild(MS.el("p", "", text));
-    });
-    var ok = MS.el("button", "btn", L("فهمت", "Got it", "متوجه شدم"));
-    ok.type = "button";
-    ok.addEventListener("click", function () {
-      ok.disabled = true;
-      Promise.all(j.items.map(function (n) {
-        return fetch("api/chat/notice-seen", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: n.id }) });
-      })).then(function () { box.remove(); }, function () { ok.disabled = false; });
-    });
-    box.appendChild(ok);
-    main.insertBefore(box, main.firstChild);
-  }).catch(function () { /* بلا اتصال أو غير مسجّل: لا إشعار */ });
-})();

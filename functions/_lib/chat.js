@@ -18,7 +18,6 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 });
 const fail = (error, status) => json({ ok: false, error }, status);
 const MOD = ["rep", "admin"];
-const PERM_UNTIL = 253402300799000; // 31 كانون الأول 9999: الكتم الدائم (يبقى مكتوماً حتى يُرفع)
 const RANK = { student: 0, uploader: 1, rep: 2, admin: 3 };
 const rankOf = (role) => RANK[role] ?? 0;
 const roleOf = async (env, id) => { const r = await env.DB.prepare("SELECT role FROM users WHERE id=?").bind(id).first(); return r ? r.role : null; };
@@ -72,7 +71,7 @@ const shortName = (n) => String(n || "طالب").trim().split(/\s+/).slice(0, 2)
 
 export async function handleChat(req, env, opts = {}) {
   const url = new URL(req.url);
-  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute|read|seenby|edit|search|vote|closepoll|members|notices|notice-seen|sanctions)$/.exec(url.pathname.replace(/\/+$/, ""));
+  const m = /^\/api\/chat\/(rooms|messages|send|report|delete|mute|read|seenby|edit|search|vote|closepoll|members)$/.exec(url.pathname.replace(/\/+$/, ""));
   if (!m) return null;
   if (env.CHAT_ENABLED === "0") return fail("not_found", 404);
   if (!env.DB) return fail("not_configured", 503);
@@ -82,19 +81,6 @@ export async function handleChat(req, env, opts = {}) {
   if (!user) return fail("unauthorized", 401);
   const isMod = MOD.includes(user.role);
 
-  if (op === "notices" && req.method === "GET") {
-    // إشعارات الكتم التي لم يشاهدها الطالب بعد: تبقى حتى بعد انتهاء المدة
-    const rows = (await env.DB.prepare("SELECT id, until_at, lifted_at, created_at FROM msg_sanctions WHERE user_id=? AND seen_at IS NULL ORDER BY id LIMIT 20").bind(user.id).all()).results || [];
-    return json({ ok: true, items: rows.map((r) => ({ id: r.id, until: r.until_at, perm: r.until_at >= PERM_UNTIL, lifted: !!r.lifted_at, at: r.created_at })) });
-  }
-  if (op === "sanctions" && req.method === "GET") {
-    // أرشيف كتم طالب (للمشرف وحده)
-    if (!isMod) return fail("forbidden", 403);
-    const target = idOf(url.searchParams.get("user_id"));
-    if (!target) return fail("bad_request", 400);
-    const rows = (await env.DB.prepare("SELECT s.id, s.until_at, s.lifted_at, s.seen_at, s.created_at, (SELECT name FROM users WHERE id=s.set_by) AS by_name FROM msg_sanctions s WHERE s.user_id=? ORDER BY s.id DESC LIMIT 30").bind(target).all()).results || [];
-    return json({ ok: true, items: rows.map((r) => ({ id: r.id, until: r.until_at, perm: r.until_at >= PERM_UNTIL, lifted: !!r.lifted_at, seen: !!r.seen_at, at: r.created_at, by: r.by_name || "" })) });
-  }
   if (op === "rooms" && req.method === "GET") {
     const slugs = await allowedSlugs(env, user);
     const rows = slugs.length ? (await env.DB.prepare("SELECT id, slug, name FROM chat_rooms WHERE slug IN (" + slugs.map(() => "?").join(",") + ") ORDER BY sort, id").bind(...slugs).all()).results || [] : [];
@@ -333,29 +319,17 @@ export async function handleChat(req, env, opts = {}) {
       await removeRoomMessage(env, id, msg, now);
       return json({ ok: true });
     }
-    if (op === "notice-seen") {
-      const id = idOf(b.id);
-      if (!id) return fail("bad_request", 400);
-      await env.DB.prepare("UPDATE msg_sanctions SET seen_at=? WHERE id=? AND user_id=? AND seen_at IS NULL").bind(now, id, user.id).run();
-      return json({ ok: true });
-    }
     if (op === "mute") {
       if (!isMod) return fail("forbidden", 403);
-      const target = idOf(b.user_id), perm = b.permanent === true, mins = perm ? 0 : Math.min(Math.max(Number(b.minutes) || 0, 0), 60 * 24 * 365);
+      const target = idOf(b.user_id), mins = Math.min(Math.max(Number(b.minutes) || 0, 0), 60 * 24 * 30);
       if (!target || target === user.id) return fail("bad_request", 400);
       if (rankOf(await roleOf(env, target)) >= rankOf(user.role)) return fail("forbidden", 403); // الممثل لا يكتم ممثلاً ولا مشرفاً
       if (user.role !== "admin") { // الممثل يكتم طلاب كورسه فقط
         const ts = await semesterOf(env, target);
         if (ts === null || "s" + ts !== (await allowedSlugs(env, user))[0]) return fail("forbidden", 403);
       }
-      // أي كتم أو رفع يُغلق الكتم السابق في الأرشيف (يبقى مسجّلاً مع توقيته)
-      await env.DB.prepare("UPDATE msg_sanctions SET lifted_at=? WHERE user_id=? AND lifted_at IS NULL AND until_at>?").bind(now, target, now).run();
-      if (!mins && !perm) await env.DB.prepare("DELETE FROM chat_mutes WHERE user_id=?").bind(target).run();
-      else {
-        const until = perm ? PERM_UNTIL : now + mins * 60000;
-        await env.DB.prepare("INSERT OR REPLACE INTO chat_mutes(user_id,until_at,set_by) VALUES(?,?,?)").bind(target, until, user.id).run();
-        await env.DB.prepare("INSERT INTO msg_sanctions(user_id,kind,until_at,set_by,created_at) VALUES(?,?,?,?,?)").bind(target, "mute", until, user.id, now).run();
-      }
+      if (!mins) await env.DB.prepare("DELETE FROM chat_mutes WHERE user_id=?").bind(target).run();
+      else await env.DB.prepare("INSERT OR REPLACE INTO chat_mutes(user_id,until_at,set_by) VALUES(?,?,?)").bind(target, now + mins * 60000, user.id).run();
       return json({ ok: true });
     }
   } catch (e) {

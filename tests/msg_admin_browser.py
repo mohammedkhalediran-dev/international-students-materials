@@ -53,7 +53,7 @@ try:
         a.goto(B + "reports-admin.html#messages"); a.wait_for_selector("#mList .rpa-item"); t0 = a.inner_text("#mList")
         ok("رسالة مسيئة جداً" in t0 and "كلام غير لائق" in t0 and "Lina" in t0 and "@x.com" not in t0, "يصل للمشرف مع السبب"); ok(a.is_hidden("#probPanel"), "تبويب الرسائل مفتوح")
         if OUT: a.screenshot(path=OUT / "ra_admin.png"); a.set_viewport_size({"width": 390, "height": 780}); time.sleep(.3); a.screenshot(path=OUT / "ra_admin_m.png"); ok(a.evaluate("document.documentElement.scrollWidth") <= 390, "بلا تمرير أفقي"); a.set_viewport_size({"width": 1100, "height": 760})
-        a.select_option(".rpa-mute-sel", "1440"); a.click("#mList .btn:has-text('كتم المرسل')"); ok(until(lambda: "مكتوم حتى" in a.inner_text("#mList")) is not None, "الكتم"); ok(api(c, "dm/send", {"peer": idb, "body": "أ"})["s"] == 403, "المكتوم لا يرسل")
+        a.click("text=كتم المرسل يوماً"); ok(until(lambda: "مكتوم حتى" in a.inner_text("#mList")) is not None, "الكتم"); ok(api(c, "dm/send", {"peer": idb, "body": "أ"})["s"] == 403, "المكتوم لا يرسل")
         a.click("text=رفع الكتم"); until(lambda: "مكتوم حتى" not in a.inner_text("#mList"))
         a.click("#mList .btn.danger"); ok(until(lambda: a.locator("#mList .rpa-item").count() == 0) is not None, "حُذفت وأُغلق البلاغ")
         ok(until(lambda: b.locator(".dm-msg").count() == 0) is not None, "واختفت من محادثة الطالب"); a.click("[data-mdone='1']"); ok(until(lambda: "حُذفت الرسالة" in a.inner_text("#mList") or "محذوفة" in a.inner_text("#mList")) is not None, "محفوظة في المعالجة")
@@ -101,14 +101,6 @@ try:
         ok(until(lambda: a.locator(".dm-report:has-text('للبلاغ الثاني')").count() == 0) is not None, "تمت المراجعة تُخفيه فوراً")
         a.reload(); a.wait_for_selector("#dmList"); time.sleep(1.5)
         ok(a.locator(".dm-report:has-text('للبلاغ الثاني')").count() == 0, "ولا يعود بعد التحديث")
-        # كتم دائم من الواجهة يُحفظ في الأرشيف، ويظهر للطالب إشعار يبقى حتى يشاهده
-        ok(api(a, "chat/mute", {"user_id": idc, "permanent": True}).get("s") == 200, "الكتم الدائم")
-        c.goto(B + "dm.html"); c.wait_for_selector("#dmList")
-        ok(until(lambda: c.locator(".sanction-box").count() == 1, 8) is not None, "الطالب يرى إشعار الكتم")
-        c.reload(); c.wait_for_selector("#dmList"); time.sleep(1)
-        ok(c.locator(".sanction-box").count() == 1, "ويبقى بعد التحديث حتى يشاهده")
-        c.click(".sanction-box .btn"); ok(until(lambda: c.locator(".sanction-box").count() == 0) is not None, "يختفي بعد «فهمت»")
-        c.reload(); c.wait_for_selector("#dmList"); time.sleep(1); ok(c.locator(".sanction-box").count() == 0, "ولا يعود")
         br.close()
 finally:
     srv.terminate()

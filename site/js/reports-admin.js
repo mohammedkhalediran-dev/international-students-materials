@@ -15,8 +15,6 @@
     var u = document.createElementNS("http://www.w3.org/2000/svg", "use"); u.setAttribute("href", "#i-" + id); s.appendChild(u);
     return s;
   }
-  var PERM_UNTIL = 253402300799000; // الكتم الدائم (انظر functions/_lib/chat.js)
-  var MUTE_OPTS = [["60", "ساعة"], ["360", "6 ساعات"], ["1440", "يوم"], ["4320", "3 أيام"], ["10080", "أسبوع"], ["43200", "30 يوماً"], ["perm", "دائم"]];
   function btn(cls, icon, text) { var b = el("button", "btn " + (cls || "")); b.type = "button"; if (icon) b.appendChild(svg(icon)); b.appendChild(document.createTextNode(text)); return b; }
   function fmt(t) {
     try { return new Date(t).toLocaleString("ar-IQ", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); }
@@ -179,7 +177,7 @@
   function msgCard(it) {
     var li = el("li", "rpa-item" + (it.done ? " is-done" : "")), top = el("div", "rpa-top"), who = el("div", "rpa-who"), tags = el("div", "rpa-tags"), s = it.sender;
     who.appendChild(el("strong", "rpa-name", s.name));
-    if (s.muted) who.appendChild(el("span", "pill amber", s.muted >= PERM_UNTIL ? "مكتوم دائماً" : "مكتوم حتى " + fmt(s.muted)));
+    if (s.muted) who.appendChild(el("span", "pill amber", "مكتوم حتى " + fmt(s.muted)));
     tags.appendChild(el("span", "pill " + (it.kind === "dm" ? "purple" : "blue"), it.kind === "dm" ? "رسالة خاصة" : ROOM[it.room] || "دردشة"));
     if (it.deleted) tags.appendChild(el("span", "pill red", "محذوفة")); else if (it.done) tags.appendChild(el("span", "pill green", DONE[it.done] || "تمت المعالجة"));
     if (it.at) tags.appendChild(el("span", "subtle num", fmt(it.at)));
@@ -200,36 +198,9 @@
       var k = btn("", "check", it.deleted ? "تمت المعالجة" : "لا مخالفة"); k.addEventListener("click", function () { act(k, "done", "أُغلق البلاغ."); }); acts.appendChild(k);
     } else { var o = btn("", null, "إعادة فتح"); o.addEventListener("click", function () { act(o, "open", "أُعيد فتح البلاغ."); }); acts.appendChild(o); }
     if (s.role && s.role !== "admin") {
-      if (s.muted) {
-        var mu = btn("", null, "رفع الكتم");
-        mu.addEventListener("click", function () { busy(mu, true); api("POST", "chat/mute", { user_id: s.id, minutes: 0 }).then(function (r) { busy(mu, false); if (r.status === 200) { toast("رُفع الكتم."); loadMsgs(); } else toast(errText(r), true); }); });
-        acts.appendChild(mu);
-      } else {
-        // مدة الكتم: ساعات أو أيام أو دائم، ويُحفظ في الأرشيف (سجل الكتم)
-        var sel = el("select", "rpa-mute-sel"); sel.setAttribute("aria-label", "مدة الكتم");
-        MUTE_OPTS.forEach(function (o) { var op = el("option", "", o[1]); op.value = o[0]; sel.appendChild(op); });
-        var mu2 = btn("danger", null, "كتم المرسل");
-        mu2.addEventListener("click", function () {
-          var v = sel.value, body = v === "perm" ? { user_id: s.id, permanent: true } : { user_id: s.id, minutes: Number(v) };
-          busy(mu2, true); api("POST", "chat/mute", body).then(function (r) { busy(mu2, false); if (r.status === 200) { toast("كُتم المرسل."); loadMsgs(); } else toast(errText(r), true); });
-        });
-        acts.appendChild(sel); acts.appendChild(mu2);
-      }
-      var hist = btn("", null, "سجل الكتم"), histBox = el("div", "rpa-hist"); histBox.hidden = true;
-      hist.addEventListener("click", function () {
-        if (!histBox.hidden) { histBox.hidden = true; return; }
-        api("GET", "chat/sanctions?user_id=" + s.id).then(function (r) {
-          histBox.textContent = "";
-          if (r.status !== 200) { histBox.appendChild(el("span", "subtle", errText(r))); }
-          else if (!r.j.items.length) { histBox.appendChild(el("span", "subtle", "لا كتم سابق.")); }
-          else r.j.items.forEach(function (h) {
-            var state = h.lifted ? "رُفع" : h.perm ? "دائم" : h.until <= Date.now() ? "انتهى" : "ساري حتى " + fmt(h.until);
-            histBox.appendChild(el("span", "rpa-hist-row num", fmt(h.at) + " · " + (h.perm ? "دائم" : "") + " · " + state + (h.by ? " · بواسطة " + h.by : "") + (h.seen ? " · شاهده الطالب" : "")));
-          });
-          histBox.hidden = false;
-        });
-      });
-      acts.appendChild(hist); li.appendChild(histBox);
+      var mu = btn("", null, s.muted ? "رفع الكتم" : "كتم المرسل يوماً");
+      mu.addEventListener("click", function () { busy(mu, true); api("POST", "chat/mute", { user_id: s.id, minutes: s.muted ? 0 : 1440 }).then(function (r) { busy(mu, false); if (r.status === 200) { toast(s.muted ? "رُفع الكتم." : "كُتم المرسل يوماً."); loadMsgs(); } else toast(errText(r), true); }); });
+      acts.appendChild(mu);
     }
     li.appendChild(acts); return li;
   }
