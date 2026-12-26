@@ -17,7 +17,7 @@ import { runAgent, makeRegistry, formatResults, MAX_STEPS } from "./agent.js";
 import { handleStudy, listMistakes } from "./assistant-study.js";
 import { runDeep, DEEP_UNITS, DEEP_DAILY } from "./assistant-deep.js";
 import { platformAnswer, PRIV_STUB } from "./assistant-platform.js";
-import { sourceOn, asksLecture, stripRef, englishQuestion, neighbours, sourceRules, fixPrompt, finishSource } from "./source-answer.js";
+import { sourceOn, asksLecture, stripRef, latinShare, englishQuestion, neighbours, ownTerms, withExact, dropEcho, gemmaNext, sourceRules, fixPrompt, finishSource } from "./source-answer.js";
 import { glossaryBlock, enTermsFromArabic, fixArabic } from "./glossary-ar.js";
 import { notifyUser } from "./push.js";
 import { audit } from "./admin.js";
@@ -705,7 +705,7 @@ export async function englishTerms(env, question) {
       messages: [
         { role: "system", content: "Convert the medical student's question into 3 to 8 English search keywords (medical terms as used in English lecture slides). Output only the keywords separated by spaces." },
         { role: "user", content: question }
-      ], max_tokens: 48
+      ], max_tokens: 48, temperature: 0
     }), 2500);
     return keywords(aiText(out)).filter((w) => /^[a-z]/.test(w)).slice(0, 8);
   } catch { return []; }
@@ -733,15 +733,20 @@ export async function findSources(env, question, history, sem, isAdmin) {
 export async function findSources5(env, question, history, sem, isAdmin) {
   if (!(await hasIndexed(env))) return [];
   const prev = (history || []).filter((m) => m.role === "user").slice(-1).map((m) => m.content).join(" ");
-  const q = stripRef(question), en = await englishQuestion(env, q, aiText);
-  let words = [...new Set([...keywords(en), ...enTermsFromArabic(q).flatMap((t) => keywords(t)), ...keywords(q)])];
+  const q = stripRef(question);
+  // الجملة المترجمة والكلمات معاً: ترجمة واحدة تفوتها كلمة الشريحة أحياناً (lobules)
+  const [en, extra] = latinShare(q) >= 0.8 ? ["", []] : await Promise.all([englishQuestion(env, q, aiText), englishTerms(env, q)]);
+  let words = [...new Set([...keywords(en), ...extra, ...enTermsFromArabic(q).flatMap((t) => keywords(t)), ...keywords(q)])];
   if (words.length < 2 && prev) words = [...words, ...keywords(prev)];
   if (latinCount(words) < 2) words = [...(await englishTerms(env, q + (prev ? " (" + prev + ")" : ""))), ...words];
   const r = await retrieve(env, { query: en || q, words, courses: sem && !isAdmin ? courseIdsOf(sem) : null, expand: englishTerms });
   let out = r.items;
   if (asksLecture(question)) out = out.filter((x) => x.courseId !== SITE_COURSE); // دليل الموقع ليس محاضرة
-  if (r.weak) out = out.slice(0, 4); else out = [...out, ...(await neighbours(env, out))];
-  out.soft = r.weak; out.corrected = r.corrected; out.reranked = r.reranked; out.words = words;
+  const scope = sem && !isAdmin ? courseIdsOf(sem) : null;
+  const ex = await withExact(out, ownTerms(q), (terms) => searchKb(env, terms, { courses: scope, limit: 12 }));
+  out = ex.items; const weak = r.weak && !ex.exact;
+  if (weak) out = out.slice(0, 4); else out = [...out, ...(await neighbours(env, out))];
+  out.soft = weak; out.corrected = r.corrected; out.reranked = r.reranked; out.words = words;
   return out;
 }
 
@@ -857,7 +862,7 @@ const GEN_HEAD = /^\s*\**\s*(?:من المعرفة الطبية العامة|Gen
 const ANY_HEAD = /^\s*\*\*[^*\n]{2,60}\*\*\s*[:：]?\s*$/;
 const GREET = /^\s*(?:هلو|هلا|مرحب[اً]?|أهلاً|اهلاً|اهلا|أهلا|السلام عليكم|hello|hi|hey)(?![\u0621-\u064a])/i;
 export function tidyAnswer(text, { question = "", mcq = false, noSources = false, smallTalk = false } = {}) {
-  let t = String(text || ""), lines = t.split("\n");
+  let t = dropEcho(text), lines = t.split("\n");
   // نقاط فارغة
   lines = lines.filter((l) => !/^\s*[-*•]\s*$/.test(l));
   // قسم محاضرات بلا مصادر: يُحذف بعنوانه حتى العنوان التالي، ويُحذف عنوان «المعرفة العامة» الذي يبقى وحده
@@ -1361,7 +1366,8 @@ export async function handleAssistant(req, env, opts = {}) {
   let agentOn = !deepPress && b.stream === true && mode === "ask" && !image && !follow && !pages.length && !context.trim() && (v12 ? TOOL_INTENT_V12 : TOOL_INTENT).test(question) && String(env.AGENT || "1") !== "0";
   const PLAT = v12 ? PLATFORM_RE_V12 : PLATFORM_RE;
   // «درجات Gleason» و«درجات الحروق» ليست درجات الطالب (كان الجواب «راجع صفحة درجاتي»)
-  const platQ = v4 && asksLecture(question) ? question.replace(/(?<![\u0621-\u064a])(?:ال)?درجات(?![\u0621-\u064a])/g, " ") : question;
+  // و«vaccination schedule» ليس جدول الطالب
+  const platQ = !v4 ? question : (asksLecture(question) ? question.replace(/(?<![\u0621-\u064a])(?:ال)?درجات(?![\u0621-\u064a])/g, " ") : question).replace(/\b(?:vaccin\w*|immuni[sz]ation|dos(?:e|age|ing)|deworming|treatment|feeding)\s+schedules?\b/gi, " ");
   // بيانات المنصة كاملة (الجدول، الامتحانات، التبليغات، التقدّم) لسؤال عنها فقط؛ غيرها سطر واحد لا يزاحم الشرح
   const needPlatform = mode === "ask" && (agentOn || skill === 11 || skill === 12 || skill === 16 || PLAT.test(platQ) || (follow && lastUser && PLAT.test(lastUser.content)));
   // v12: تحية أو كلام قصير بلا كلمة بحث («هلو»، «عربي»، «شكراً»): لا بحث في المحاضرات ولا نموذج إضافي يترجم الكلمات
@@ -1495,7 +1501,7 @@ export async function handleAssistant(req, env, opts = {}) {
         const checker = useSkills && !smallTalk && prep.sources && (prep.sources.pages.length || prep.sources.excerpts) ? makeQuoteChecker({ ...prep.sources, explain, strict: skill === 1 }) : null;
         const out = (d) => { const x = checker ? checker.push(d) : d; if (x) send({ d: x }); };
         if (!r) {
-          r = await streamChain(deepEx ? (v4 ? deepEnv4(env) : deepEnv(env)) : teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
+          r = await streamChain(deepEx ? (v4 ? gemmaNext(deepEnv4(env)) : deepEnv(env)) : src5 ? gemmaNext(env) : teach ? { ...env, AI_EFFORT: "medium" } : env, messages, maxOut, fetchImpl, out, () => { if (checker) checker.reset(); send({ reset: 1 }); }, { vision: !!image, v12, fast: smallTalk, v14, caps: !!mine });
           if (checker) { const rest = checker.flush(); if (rest) send({ d: rest }); r.text = checker.text(r.text); }
           // مراجعة ثانية: الأسطر العامة وحدها تُكتب من جديد بآلية محددة. تعثّرت؟ يبقى الجواب الأول
           if (deepEx && v4 && explain === "ar" && r.text && !r.cut) {

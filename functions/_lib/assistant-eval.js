@@ -3,7 +3,7 @@
 // (البحث، الوكيل، البث)، ثم يتحقق: هل أجاب؟ هل ذكر مصدراً؟ هل المصدر هو المحاضرة والصفحة التي جاء منها المصطلح؟
 // ويضيف سؤالين خارج المحاضرات: المطلوب أن يقول «لم أجد هذا في محاضراتك المرفوعة» لا أن يخترع مصدراً.
 // لا يُحفظ شيء في محادثات المشرف ولا يُخصم من حصته. الأسئلة من نص المحاضرات لا من بيانات الطلاب.
-import { qualityList, SRC_SET, DEPTH_SET, gradeSrc, gradeDepth, depthBody } from "./assistant-quality.js";
+import { qualityList, SRC_SET, HELD_SET, DEPTH_SET, gradeSrc, gradeDepth, depthBody } from "./assistant-quality.js";
 import { weakLines } from "./deep-explain.js";
 import { handleAssistant, providerChain, bodyFor, streamModel, aiText, aiRun, findSources, englishTerms } from "./assistant.js";
 import { keywords, SITE_COURSE } from "./kb.js";
@@ -322,17 +322,17 @@ export async function runMedTarget(env, user, o, id) {
   if (tg.provider === "groq" && !env.GROQ_API_KEY) return { ok: true, id, skipped: "no GROQ_API_KEY", items: [] };
   if (tg.provider === "gemini" && !env.GEMINI_API_KEY) return { ok: true, id, skipped: "no GEMINI_API_KEY", items: [] };
   if (tg.provider === "workers" && !env.AI) return { ok: true, id, skipped: "no Workers AI binding", items: [] };
-  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" })), ...TRAP_SET.map((x) => ({ ...x, level: "trap" })), ...SRC_SET.map((x) => ({ ...x, level: "src" })), ...DEPTH_SET.map((x) => ({ ...x, level: "depth" }))];
+  const all = [...(await medQuestions(env)), ...AR_TERM_SET.map((x) => ({ ...x, level: "arterms" })), ...DIR_SET.map((x) => ({ ...x, level: "dir" })), ...TRAP_SET.map((x) => ({ ...x, level: "trap" })), ...SRC_SET.map((x) => ({ ...x, level: "src" })), ...HELD_SET.map((x) => ({ ...x, level: "src2" })), ...DEPTH_SET.map((x) => ({ ...x, level: "depth" }))];
   const qi = o.q == null || o.q === "" ? null : Number(o.q);
   const byId = o.qid ? all.find((x) => x.id === o.qid) : null;
   if (o.qid && !byId) return { ok: false, error: "bad_question" };
   const list = byId ? [byId] : qi != null && Number.isInteger(qi) && qi >= 0 && qi < all.length ? [all[qi]] : all.slice(0, Math.max(1, Math.min(MED_SET.length, Number(o.n) || MED_SET.length)));
   const items = [];
   for (const m of list) {
-    if (m.level === "src" || m.level === "depth") {
+    if (m.level === "src" || m.level === "src2" || m.level === "depth") {
       const body = m.level === "depth" ? await depthBody(env, m) : { explain: "ar", kmode: "both" };
       const a = body ? await askOnce(envT, user, m.level === "depth" ? "اشرح لي الصفحة " + m.page : m.q, m.level === "depth" ? { ...o, opts: { deepVer: m.ver } } : o, body) : { text: "", sources: [], error: "no_page", ms: 0 };
-      const matched = servedMatches(tg, a), g = m.level === "src" ? gradeSrc(m, a) : gradeDepth(m, a, weakLines(a.text).length);
+      const matched = servedMatches(tg, a), g = m.level !== "depth" ? gradeSrc(m, a) : gradeDepth(m, a, weakLines(a.text).length);
       items.push({ id: m.id, area: m.level, level: m.level, ms: a.ms, model: a.model || null, via: a.via, matched, error: a.error || null, why: a.error && Array.isArray(a.attempts) && a.attempts.length ? String(a.attempts[a.attempts.length - 1].why || "").slice(0, 160) : null, ...g, correct: g.correct && matched, refined: a.refined || null, cited: (a.sources || []).map((x) => [x.courseId, x.number, x.page].join(" ")).slice(0, 8), offered: (a.offered || []).map((x) => [x.courseId, x.number, x.page].join(" ")).slice(0, 10), a: a.text.slice(0, 14000) });
       continue;
     }

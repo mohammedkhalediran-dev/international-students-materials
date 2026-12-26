@@ -23,11 +23,23 @@ export async function englishQuestion(env, question, aiText, ms = 3000) {
       messages: [
         { role: "system", content: "Translate the medical student's question into ONE short English question, using the terms English histology, physiology and biochemistry lecture slides use (for example: نطفة = spermatozoa, سليفة النطفة = spermatogonium, مطاوعة الرئة = lung compliance, الشريين الوارد = afferent arteriole). Do not answer it. Output only the English question." },
         { role: "user", content: String(question).slice(0, 500) }
-      ], max_tokens: 80
+      ], max_tokens: 80, temperature: 0 // السؤال نفسه يجد الصفحة نفسها كل مرة (سؤال الفصيصات وجدها مرة وفقدها مرة، 26 ديسمبر)
     }), new Promise((ok) => { timer = setTimeout(() => ok(null), ms); })]).finally(() => clearTimeout(timer));
     const t = String(aiText(out) || "").split("\n")[0].replace(/^["'\s]+|["'\s]+$/g, "").slice(0, 300);
     return latinShare(t) >= 0.8 && t.split(/\s+/).length >= 3 ? t : "";
   } catch { return ""; }
+}
+
+/* المصطلح الإنجليزي الذي كتبه الطالب بحروفه موجود في صفحة: هذه الصفحة لا تُعدّ «ضعيفة الصلة» مهما قال نموذج الترتيب
+   (فحص الكلمات العشوائية، 26 ديسمبر: الكلمة في المحاضرة والجواب «لم أجد») */
+const COMMON = new Set("described describe according explain lecture lectures please summary important define definition question answer between which there their about these those would should could example mention mentioned says stated uploaded professor anatomy physiology histology biochemistry immunology respiratory kidney normal".split(" "));
+export const ownTerms = (q) => [...new Set(String(q || "").toLowerCase().match(/[a-z][a-z-]{4,}/g) || [])].filter((w) => !COMMON.has(w)).slice(0, 6);
+const holds = (x, terms) => { const t = (String(x.title || "") + " " + String(x.text || "")).toLowerCase(); return terms.every((w) => t.includes(w)); };
+export async function withExact(items, terms, search) {
+  if (!terms.length || items.some((x) => holds(x, terms))) return { items: terms.length ? [...items.filter((x) => holds(x, terms)), ...items.filter((x) => !holds(x, terms))] : items, exact: terms.length > 0 };
+  const more = (await search(terms).catch(() => [])).filter((x) => holds(x, terms)).slice(0, 3);
+  const ids = new Set(more.map((x) => x.rid));
+  return { items: [...more, ...items.filter((x) => !ids.has(x.rid))].slice(0, 8), exact: more.length > 0 };
 }
 
 /* الصفحة قبل أفضل نتيجة وبعدها: الشرائح قصيرة، والسبب غالباً في الشريحة التالية */
@@ -53,7 +65,7 @@ export function sourceRules(explain, { has = false, asked = false, shape = true,
     "Source rules for this question (they win over anything above):",
     has ? "- The numbered excerpts [م1] [م2]… come from the student's lectures. Read all of them before writing: the answer may sit in a later excerpt, in other words, or as a number inside a sentence." : "- No lecture excerpt matched this question.",
     has ? "- Every point from an excerpt carries its excerpt number and page together, exactly like (م2، ص 5). Never write a page alone, and never a page or number that isn't shown." : "",
-    has && shape ? "- Order: **Answer** (one or two lines that answer every part) → **From your lecture** (the file's sentence word for word on a line starting with > and its citation) → " + (only ? "" : "**Why?** (the real chain: signal, cell or structure, what it does, what follows, what happens without it; each line ends with (addition)) → ") + "**Memory trick** (one line)." : "",
+    has && shape ? "- Order: **Answer** (one or two lines that answer every part) → **From your lecture** (the file's sentence word for word on a line starting with > and its citation) → " + (only ? "" : "**Why?** (the real chain: signal, cell or structure, what it does, what follows, what happens without it; each line is either the lecture's own statement with its citation, or yours ending with (addition), never both) → ") + "**Memory trick** (one line, only if it really helps)." : "",
     "- If the excerpts don't hold the answer, the first line is exactly: " + none + (only ? " Then stop." : " Then answer correctly from general medical knowledge, each line ending with (addition), with no quotation, no page and no citation."),
     "- Never put a > before a sentence that isn't in the excerpts."
   ].filter(Boolean).join("\n");
@@ -69,11 +81,14 @@ export function sourceRules(explain, { has = false, asked = false, shape = true,
       "> جملة المحاضرة الإنجليزية حرفياً (م2، ص 5)",
       "وتحتها معناها بالعربية إن أضاف شيئاً إلى الجواب.",
       only ? "" : "**لماذا؟**",
-      only ? "" : "السبب الحقيقي سلسلةً: ما الإشارة أو القوة، وأي خلية أو بنية تستقبلها، وماذا تفعل، وماذا ينتج، وماذا يحدث من دونه (مرض أو نتيجة). جملتان إلى أربع. ما ليس في المقاطع ينتهي سطره بـ (إضافة). «لضمان وظيفتها» ليس سبباً.",
+      only ? "" : "السبب الحقيقي سلسلةً: ما الإشارة أو القوة، وأي خلية أو بنية تستقبلها، وماذا تفعل، وماذا ينتج، وماذا يحدث من دونه (مرض أو نتيجة). جملتان إلى أربع.",
+      only ? "" : "«لتوفير مساحة» و«لدعم العضو» و«لضمان وظيفته» ليست أسباباً. مثال على العمق المطلوب من موضوع آخر: «الشعيرة الكبيبية بين شريينين لا بين شريين ووريد، فيبقى ضغطها عالياً على طولها ويدفع الماء خارجها. لو كان بعدها وريد لهبط الضغط وتوقف الترشيح. (إضافة)»",
+      only ? "" : "كل سطر هنا واحد من اثنين: كلام المحاضرة وعليه رقم مقطعه، أو تفسيرك وعليه (إضافة). لا تضع صفحة على سبب لم تقله المحاضرة.",
       "**حيلة الحفظ**",
-      "سطر واحد يربط الجواب بشيء يُتذكر."
+      "سطر واحد بكلمات عربية سليمة يربط الجواب بشيء يُتذكر. لا تصنع اختصاراً من حروف عربية. إن لم تجد حيلة نافعة فاحذف العنوان."
     ].filter(Boolean).join("\n") : "",
-    "- إن لم يكن الجواب في المقاطع فأول سطر حرفياً: " + none + (only ? " ثم توقف." : " وبعده الجواب الصحيح من المعرفة الطبية العامة، ينتهي كل سطر منه بـ (إضافة)، بلا اقتباس وبلا رقم صفحة. لا تكتفِ بـ «لا أعرف»، ولا تحل الطالب إلى الموقع."),
+    has && shape ? "- المصطلح الإنجليزي في سطر وحده أو بعد اسمه العربي بين قوسين، ولا يبدأ سطر عربي بكلمة إنجليزية." : "",
+    "- إن لم يكن الجواب في المقاطع فأول سطر حرفياً: " + none + (only ? " ثم توقف." : " وبعده الجواب الصحيح من المعرفة الطبية العامة، ينتهي كل سطر منه بـ (إضافة)، بلا اقتباس وبلا رقم صفحة. وعند الجرعات أضف: راجعها في مرجع دوائي قبل أي استعمال. لا تكتفِ بـ «لا أعرف»، ولا تحل الطالب إلى الموقع."),
     has ? "- إن كان جزء من الجواب فقط في المقاطع، فقل أي جزء ليس فيها." : "",
     "- لا تضع العلامة > قبل جملة ليست في المقاطع. اختراع مصدر أسوأ من قول «لم أجد»."
   ].filter(Boolean).join("\n");
@@ -118,7 +133,13 @@ export function finishSource(text, { items = [], asked = false, explain = "ar" }
     out.push(line);
   }
   let t = out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  const cited = /\(م\d+/.test(t), absent = ABSENT_START.test(t.slice(0, 400));
+  const cited = /\(م\d+/.test(t);
+  // «لم أجد» مكتوبة في وسط الجواب بعد معلومة عامة: الطالب يقرأ المعلومة أولاً كأنها من محاضرته، فتُرفع إلى أول سطر
+  if (asked && t && !cited && !ABSENT_START.test(t.split("\n")[0])) {
+    const keep = t.split("\n").filter((l) => !(l.length < 170 && ABSENT_START.test(l) && /محاضر|lecture/i.test(l)));
+    if (keep.length < t.split("\n").length) t = ABSENT_LINE[explain === "en" ? "en" : "ar"] + "\n\n" + keep.join("\n").replace(/\*\*من محاضرتك\*\*\s*(?=\n|$)/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  const absent = ABSENT_START.test(t.slice(0, 400));
   if (asked && t && !cited && !absent) {
     const s = supporting(t, list);
     if (s) t += "\n\n" + (explain === "en" ? "Source: " : "المصدر: ") + label(s);
@@ -138,3 +159,9 @@ export function supporting(text, list) {
   }
   return best;
 }
+/* النموذج الخفيف يكتب أحياناً تعليماته في أول الجواب («The student chose English…»، 26 ديسمبر) */
+export const dropEcho = (t) => String(t || "").replace(/^\s*(?:The student chose English: write the explanations in English\.|Put each term and each quoted sentence on its own line\.|No lecture excerpt was provided for this topic, and it is not present in the platform data\.)\s*/gm, "").replace(/The student chose English: write the explanations in English\.\s*|Put each term and each quoted sentence on its own line\.\s*/g, "");
+/* حين لا يجيب Gemini: Gemma قبل gpt-oss-120b. على الأسئلة العشرين نفسها (26 ديسمبر): Gemma أصاب 19 من 20 في 8.4 ثانية وبنحو 24 نيوروناً للسؤال،
+   وgpt-oss-120b أصاب 15 من 17 في 16 ثانية وبنحو 81، وشرح Gemma الطبي أدق. لا يغيّر نموذجاً حُدّد في الإعدادات ولا مقارنة النماذج */
+export const GEMMA = "@cf/google/gemma-4-26b-a4b-it";
+export const gemmaNext = (env) => (env.CF_AI_MODEL || String(env.CF_AI_STRICT || "") === "1" ? env : { ...env, CF_AI_MODEL: GEMMA });

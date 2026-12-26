@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createMockD1 } from "./mock_d1.mjs";
-import { asksLecture, stripRef, finishSource, sourceRules, fixPrompt, englishQuestion, sourceOn } from "../functions/_lib/source-answer.js";
+import { asksLecture, stripRef, finishSource, sourceRules, fixPrompt, englishQuestion, sourceOn, ownTerms, withExact, dropEcho, gemmaNext, GEMMA } from "../functions/_lib/source-answer.js";
 import { handleAssistant, TOOL_INTENT, TOOL_INTENT_V12 } from "../functions/_lib/assistant.js";
 import { flagNumbers4, finish4 } from "../functions/_lib/deep-explain.js";
 import { pickSkill } from "../functions/_lib/skills.js";
-import { SRC_SET, gradeSrc } from "../functions/_lib/assistant-quality.js";
+import { SRC_SET, HELD_SET, gradeSrc } from "../functions/_lib/assistant-quality.js";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
 const P6 = "Dense irregular connective tissue capsule: tunica albuginea with fibrous incomplete septa divide testis into about 250 lobules Each lobule has 1-4 seminiferous tubules with surrounding loose connective tissue";
@@ -44,6 +44,19 @@ ok(!/\*\*لماذا؟\*\*/.test(sourceRules("ar", { has: true, only: true })) &&
 ok(/مثل \(م2، ص 5\)/.test(fixPrompt("ضع رقم الصفحة بعد المعلومة المأخوذة منه، مثل (ص 3).")), "the contradicting instruction is replaced");
 ok(sourceOn({}) && !sourceOn({ ASSISTANT_SOURCE: "0" }), "off switch");
 ok((await englishQuestion({ AI: { run: async () => ({ response: "How many days does a spermatogonium need?\nnote" }) } }, "كم يوماً تحتاج سليفة النطفة؟", (o) => o.response)) === "How many days does a spermatogonium need?" && (await englishQuestion({ AI: { run: async () => { throw new Error("x"); } } }, "كم يوماً؟", (o) => o)) === "", "one English sentence, and silence on failure");
+
+const mid = finishSource("**الجواب**\nالعدد 15 مليون. (إضافة)\n\n**من محاضرتك**\nلم أجد هذا في محاضراتك المرفوعة.\n\n**لماذا؟**\nسبب. (إضافة)", { items, asked: true, explain: "ar" });
+ok(/^لم أجد هذا في محاضراتك المرفوعة\./.test(mid) && mid.match(/لم أجد/g).length === 1 && !/من محاضرتك/.test(mid) && /15 مليون/.test(mid), "«not in your lecture» comes before the general fact, once: " + mid);
+
+// ما كشفه الفحص العشوائي
+const pool = [{ rid: 1, title: "a", text: "renal" }, { rid: 2, title: "b", text: "The adrenal medulla secretes epinephrine" }];
+const ex = await withExact([pool[0]], ownTerms("Explain adrenal medulla as described in my lecture."), async () => pool);
+ok(ownTerms("Explain adrenal medulla as described in my lecture.").join() === "adrenal,medulla" && ex.exact && ex.items[0].rid === 2, "the page that holds the student's own word comes first");
+ok(!(await withExact(pool, ["gleason"], async () => pool)).exact && !(await withExact(pool, ["x-ray-y"], async () => { throw new Error("db"); })).exact, "no page holds it: still a weak match");
+ok(dropEcho("The student chose English: write the explanations in English. Put each term and each quoted sentence on its own line. The adrenal gland") === "The adrenal gland", "instructions never show in the answer");
+ok(HELD_SET.length === 15 && HELD_SET.filter((x) => x.none).length === 3 && !HELD_SET.some((x) => SRC_SET.some((y) => y.q === x.q)), "15 new questions the engine was not tuned on");
+
+ok(gemmaNext({}).CF_AI_MODEL === GEMMA && gemmaNext({ CF_AI_MODEL: "x" }).CF_AI_MODEL === "x" && !gemmaNext({ CF_AI_STRICT: "1" }).CF_AI_MODEL, "the better free model answers next, unless a model was chosen");
 
 // المحرك الرابع: ما كشفه قياس العمق
 ok(!/رقم ليس في المحاضرة/.test(flagNumbers4("بين 1/12 و1/2 من الماء النقي", "from one-twelfth to one-half the surface tension", "ar")), "a number the file writes in words is not flagged");
