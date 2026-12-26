@@ -363,7 +363,7 @@
       function loadShare(cb) {
         if (window.MsgX) return cb();
         var css = document.createElement("link"), js = document.createElement("script");
-        css.rel = "stylesheet"; css.href = "css/msgx.css?v=cv251"; js.src = "js/msgx.js?v=cv251";
+        css.rel = "stylesheet"; css.href = "css/msgx.css?v=cv252"; js.src = "js/msgx.js?v=cv252";
         js.onload = cb; js.onerror = function () { js.remove(); MS.toast(I18N.t("تعذر الاتصال، تحقق من الإنترنت.")); };
         document.head.appendChild(css); document.head.appendChild(js);
       }
