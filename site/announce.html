@@ -8,7 +8,7 @@
   <link rel="preload" href="fonts/ibm-plex-sans-arabic-400-arabic.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="css/fonts.css?v=fnt102">
   <link rel="icon" type="image/png" href="assets/icon-192.png">
   <meta name="theme-color" content="#13294B">
-  <link rel="stylesheet" href="css/style.css?v=ts248">
+  <link rel="stylesheet" href="css/style.css?v=ts249">
   <link rel="stylesheet" href="css/motion.css?v=side66c">
   <link rel="stylesheet" href="css/upload.css?v=step58">
   <script>
@@ -43,6 +43,11 @@
           <select class="field" id="target"><option value="">كل الطلاب</option><option value="1">طلاب الكورس الأول</option><option value="2">طلاب الكورس الثاني</option><option value="3">طلاب الكورس الثالث</option></select>
           <p class="up-hint" id="targetHint" hidden></p>
         </div>
+        <div>
+          <label class="up-label" for="duration">مدة التبليغ</label>
+          <select class="field" id="duration"><option value="perm">دائم</option><option value="1h">ساعة</option><option value="6h">6 ساعات</option><option value="24h">24 ساعة</option><option value="3d">3 أيام</option><option value="7d">أسبوع</option><option value="30d">30 يوماً</option></select>
+          <p class="up-hint">بعد انتهاء المدة ينتقل التبليغ إلى الأرشيف، ويبقى ظاهراً لكل طالب لم يشاهده بعد.</p>
+        </div>
         <div class="up-actions"><button class="btn btn-primary" type="submit" id="send">نشر التبليغ</button></div>
       </form>
     </section>
@@ -53,6 +58,6 @@
     </section>
   </main>
   <script src="js/auth.js?v=qb1"></script>
-  <script src="js/announce.js?v=rep1"></script>
+  <script src="js/announce.js?v=rep2"></script>
 </body>
 </html>

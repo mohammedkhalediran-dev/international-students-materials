@@ -38,7 +38,7 @@ try:
     g.goto(B + 'dafter.html'); g.wait_for_timeout(900)
     g.set_input_files('#dfPick', bad); g.wait_for_selector('.daf-up.is-err'); chk('ليس PDF' in g.inner_text('.daf-up'), 'non-PDF is refused with a reason'); shot(g, 'err'); g.click('.daf-up button')
     g.set_input_files('#dfPick', pdf); g.wait_for_selector('.is-file'); g.wait_for_timeout(2500); chk(files(g) == ['ملخص الكيمياء'], 'file listed: %s' % files(g)); shot(g, 'files')
-    chk(g.locator('.is-file img').count() == 1, 'first page preview'); chk(g.evaluate('document.documentElement.scrollWidth-innerWidth') == 0, 'no overflow')
+    chk(g.locator('.is-file img').count() == 1, 'first page preview'); chk(g.locator('.is-file .daf-pgs').count() == 1 and any(w in g.inner_text('.is-file .daf-pgs') for w in ('صفحة', 'صفحتان', 'صفحات')), 'page count under the file: %s' % g.locator('.is-file .daf-pgs').all_inner_texts()); chk(g.evaluate('document.documentElement.scrollWidth-innerWidth') == 0, 'no overflow')
     chk(g.locator('.daf-tabs button').first.inner_text().startswith('المواد'), 'university subjects come first')
     g.click('.is-file .daf-hit'); g.wait_for_url('**/pdf-notes.html*'); g.wait_for_selector('.page canvas', state='attached'); g.wait_for_timeout(2500)
     chk('ملخص الكيمياء' in g.evaluate("document.title + JSON.stringify(JSON.parse(localStorage.getItem('medixa.studio.tabs.v1')).open)"), 'reader tab shows the file name')

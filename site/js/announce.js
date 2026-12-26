@@ -16,6 +16,7 @@
       main.appendChild(el("div", "up-item-name", a.title));
       if (a.body) main.appendChild(el("div", "up-item-sub", a.body));
       main.appendChild(el("div", "up-item-sub", a.by + " · " + new Date(a.at).toLocaleDateString("ar-u-nu-latn") + " · " + (a.semester ? "لطلاب " + SEMN[a.semester] : "لكل الطلاب")));
+      main.appendChild(el("div", "up-item-sub", a.expires ? (a.expired ? "انتهى في " : "ينتهي في ") + new Date(a.expires).toLocaleString("ar-u-nu-latn") : "دائم"));
       row.appendChild(main);
       var acts = el("div", "up-actions");
       var del = el("button", "btn btn-secondary btn-sm", "حذف");
@@ -44,7 +45,7 @@
     if (!title) { msg("اكتب عنواناً للتبليغ."); return; }
     $("send").disabled = true;
     var target = $("target").value;
-    MSAuth.api("POST", "announcements", { title: title, body: $("body").value.trim(), semester: target ? Number(target) : null }).then(function (r) {
+    MSAuth.api("POST", "announcements", { title: title, body: $("body").value.trim(), semester: target ? Number(target) : null, duration: $("duration").value }).then(function (r) {
       $("send").disabled = false;
       if (r.status === 200) {
         $("title").value = ""; $("body").value = "";

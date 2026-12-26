@@ -1,4 +1,5 @@
 // node --no-warnings tests/auth_api_check.mjs — دخول Google والجلسات والمزامنة والمشرف على قاعدة D1 وهمية.
+import { readFileSync } from "node:fs";
 import { handleAuth } from "../functions/_lib/auth.js";
 import { createMockD1 } from "./mock_d1.mjs";
 import { mint, otherKey, fakeFetch, CLIENT_ID } from "./google_token.mjs";
@@ -273,6 +274,39 @@ ok((await pw("/api/auth/login", { login: "chooseme", password: "Chosen-Pass-9" }
 r = await call("POST", "/api/auth/password", { current: "x", next: "My-New-Pass-1" }, adm.cookie); ok(r.status === 400 && r.body.error === "not_password_account", "google account has no password");
 for (let i = 0; i < 9; i++) r = await call("POST", "/api/auth/password", { current: "guess" + i, next: "My-New-Pass-2" }, s1.cookie);
 ok(r.status === 429, "guessing is limited"); ok((await call("POST", "/api/auth/password", { current: "a", next: "My-New-Pass-2" })).status === 401, "needs login");
+
+// ===== مدة التبليغ: ينتهي ثم يذهب للأرشيف، ويبقى للطالب حتى يشاهده =====
+env.DB._db.exec(readFileSync(new URL("../migrations/0045_announcement_expiry.sql", import.meta.url), "utf8"));
+r = await call("POST", "/api/announcements", { title: "مدة ساعة", body: "مؤقت", duration: "1h" }, stuCookie);
+ok(r.status === 200, "المدة المؤقتة تُقبل");
+const tempId = r.body.id;
+r = await call("POST", "/api/announcements", { title: "مدة خاطئة", duration: "5m" }, stuCookie);
+ok(r.status === 400 && r.body.error === "bad_duration", "مدة غير معروفة تُرفض");
+r = await call("POST", "/api/announcements", { title: "دائم", body: "بلا مدة" }, stuCookie);
+ok(r.status === 200, "بلا مدة = دائم");
+const permId = r.body.id;
+r = await call("GET", "/api/announcements?sem=3");
+ok(r.body.items.length === 2 && r.body.items.every((x) => x.expired === false), "قبل الانتهاء: كلاهما يظهر");
+ok(r.body.items.find((x) => x.id === tempId).expires > Date.now(), "المؤقت له وقت انتهاء");
+ok(r.body.items.find((x) => x.id === permId).expires === null, "الدائم بلا وقت انتهاء");
+// نُنهي المؤقت الآن
+env.DB._db.prepare("UPDATE announcement_expiry SET expires_at = ? WHERE announcement_id = ?").run(Date.now() - 1000, tempId);
+r = await call("GET", "/api/announcements?sem=3");
+ok(!r.body.items.some((x) => x.id === tempId), "بعد الانتهاء: لا يظهر للزائر");
+r = await call("GET", "/api/announcements?sem=3", null, stuCookie);
+ok(r.body.items.some((x) => x.id === tempId && x.expired === true), "لكن يبقى للطالب الذي لم يشاهده");
+r = await call("POST", "/api/announcements/seen", { ids: [tempId] });
+ok(r.status === 401, "المشاهدة تحتاج تسجيل الدخول");
+r = await call("POST", "/api/announcements/seen", { ids: [tempId] }, stuCookie);
+ok(r.status === 200, "الطالب يشاهد التبليغ");
+r = await call("GET", "/api/announcements?sem=3", null, stuCookie);
+ok(!r.body.items.some((x) => x.id === tempId) && r.body.items.some((x) => x.id === permId), "بعد المشاهدة يختفي من الرئيسية والدائم يبقى");
+r = await call("GET", "/api/announcements?archive=1&sem=3");
+ok(r.body.items.length === 1 && r.body.items[0].id === tempId, "المنتهي في الأرشيف للجميع");
+ok((await call("GET", "/api/announcements?archive=1&sem=2")).body.items.length === 0, "الأرشيف يحترم الكورس");
+r = await call("POST", "/api/announcements/delete", { id: tempId }, stuCookie);
+ok(r.status === 200, "الممثل يحذف تبليغ كورسه من الأرشيف");
+await call("POST", "/api/announcements/delete", { id: permId }, stuCookie);
 
 console.log(fails ? fails + " failures" : "AUTH API OK");
 process.exit(fails ? 1 : 0);

@@ -435,18 +435,43 @@ async function viewerSemesters(req, env, now) {
   }
   return { all: false, sems: [...out], user };
 }
+// مدة التبليغ بالمفتاح من القائمة (انظر site/announce.html): ساعات أو أيام، والدائم بلا مدة
+const ANN_DURATION = { "1h": 3600000, "6h": 6 * 3600000, "24h": 86400000, "3d": 3 * 86400000, "7d": 7 * 86400000, "30d": 30 * 86400000 };
+
 async function announcementsList(req, env, now) {
   if (!env.DB) return json({ ok: true, items: [] });
   const v = await viewerSemesters(req, env, now);
+  const user = await currentUser(req, env, now).catch(() => null);
+  const archive = new URL(req.url).searchParams.get("archive") === "1"; // الأرشيف: كل التبليغات المنتهية
   let rows;
   try {
-    rows = (await env.DB.prepare("SELECT a.id, a.title, a.body, a.author_name, a.created_at, s.semester FROM announcements a LEFT JOIN announcement_scope s ON s.announcement_id = a.id ORDER BY a.created_at DESC, a.id DESC LIMIT 60").all()).results || [];
+    rows = (await env.DB.prepare("SELECT a.id, a.title, a.body, a.author_name, a.created_at, s.semester, e.expires_at FROM announcements a LEFT JOIN announcement_scope s ON s.announcement_id = a.id LEFT JOIN announcement_expiry e ON e.announcement_id = a.id ORDER BY a.created_at DESC, a.id DESC LIMIT 200").all()).results || [];
   } catch {
-    rows = (await env.DB.prepare("SELECT id, title, body, author_name, created_at, NULL AS semester FROM announcements ORDER BY created_at DESC, id DESC LIMIT 30").all()).results || [];
+    rows = (await env.DB.prepare("SELECT a.id, a.title, a.body, a.author_name, a.created_at, s.semester, NULL AS expires_at FROM announcements a LEFT JOIN announcement_scope s ON s.announcement_id = a.id ORDER BY a.created_at DESC, a.id DESC LIMIT 60").all().catch(() => ({ results: [] }))).results || [];
   }
-  const items = rows.filter((r) => r.semester == null || v.all || v.sems.includes(r.semester)).slice(0, 30)
-    .map((r) => ({ id: r.id, title: r.title, body: r.body, by: r.author_name, at: r.created_at, semester: r.semester == null ? null : r.semester }));
+  // ما شاهده هذا الطالب من التبليغات المنتهية: لا يظهر له بعد ذلك إلا في الأرشيف
+  let seen = new Set();
+  if (user) {
+    try { seen = new Set(((await env.DB.prepare("SELECT announcement_id FROM announcement_seen WHERE user_id = ?").bind(user.id).all()).results || []).map((x) => x.announcement_id)); }
+    catch { /* الجدول غير مطبَّق بعد */ }
+  }
+  const expired = (r) => r.expires_at != null && r.expires_at <= now;
+  const items = rows.filter((r) => r.semester == null || v.all || v.sems.includes(r.semester))
+    .filter((r) => (archive ? expired(r) : !expired(r) || (user && !seen.has(r.id))))
+    .slice(0, 30)
+    .map((r) => ({ id: r.id, title: r.title, body: r.body, by: r.author_name, at: r.created_at, semester: r.semester == null ? null : r.semester, expires: r.expires_at ?? null, expired: expired(r) }));
   return json({ ok: true, items });
+}
+
+/* الطالب شاهد تبليغات منتهية: لا تعود لصفحته الرئيسية */
+async function announcementsSeen(req, user, env, now) {
+  const b = await readJson(req);
+  const ids = Array.isArray(b && b.ids) ? b.ids.filter((x) => Number.isSafeInteger(x) && x > 0).slice(0, 50) : [];
+  for (const id of ids) {
+    try { await env.DB.prepare("INSERT OR IGNORE INTO announcement_seen (announcement_id, user_id, seen_at) VALUES (?, ?, ?)").bind(id, user.id, now).run(); }
+    catch { return fail("not_migrated", 503); }
+  }
+  return json({ ok: true });
 }
 
 async function announcementAdd(req, user, env, now, opts = {}) {
@@ -463,9 +488,16 @@ async function announcementAdd(req, user, env, now, opts = {}) {
     semester = Number(b.semester);
   }
   if (user.role === "rep" && semester === null) return fail("no_scope", 403);
+  // المدة: بلا مدة = دائم. المدة المؤقتة تحتاج الجدول الجديد، وإلا يُرفض التبليغ بدل أن يصبح دائماً خطأً
+  const dur = b.duration === undefined || b.duration === null || b.duration === "" || b.duration === "perm" ? null : b.duration;
+  if (dur !== null && !ANN_DURATION[dur]) return fail("bad_duration", 400);
   const r = await env.DB.prepare("INSERT INTO announcements (title, body, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?)")
     .bind(title, body, user.id, user.name, now).run();
   const id = r.meta && r.meta.last_row_id;
+  if (dur !== null) {
+    try { await env.DB.prepare("INSERT INTO announcement_expiry (announcement_id, expires_at) VALUES (?, ?)").bind(id, now + ANN_DURATION[dur]).run(); }
+    catch { await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(id).run(); return fail("not_migrated", 503); }
+  }
   if (semester !== null) {
     try { await env.DB.prepare("INSERT INTO announcement_scope (announcement_id, semester) VALUES (?, ?)").bind(id, semester).run(); }
     catch { await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(id).run(); return fail("not_migrated", 503); } // لا يُنشر لكل الطلاب خطأً
@@ -511,7 +543,7 @@ export function uploadAccount(env) {
 export async function handleAuth(req, env, opts = {}) {
   const url = new URL(req.url);
   const p = url.pathname.replace(/\/+$/, "");
-  const isAnn = p === "/api/announcements" || p === "/api/announcements/delete";
+  const isAnn = p === "/api/announcements" || p === "/api/announcements/delete" || p === "/api/announcements/seen";
   if (!p.startsWith("/api/auth/") && p !== "/api/sync" && !isAnn) return null;
   const now = (opts.now || Date.now)();
   if (p === "/api/announcements" && req.method === "GET") return announcementsList(req, env, now);
@@ -540,6 +572,7 @@ export async function handleAuth(req, env, opts = {}) {
   if (p === "/api/sync" && req.method === "GET") return syncGet(user, env);
   if (p === "/api/sync" && req.method === "PUT") return syncPut(req, user, env);
 
+  if (p === "/api/announcements/seen" && req.method === "POST") return announcementsSeen(req, user, env, now);
   if (isAnn && req.method === "POST") {
     if (!ANNOUNCE_ROLES.includes(user.role)) return fail("forbidden", 403);
     return p === "/api/announcements" ? announcementAdd(req, user, env, now, opts) : announcementDelete(req, user, env);
