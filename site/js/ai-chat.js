@@ -143,7 +143,11 @@
         var pdfs = (l.files || []).filter(function (x) { return !x.draft && isPdf(x); });
         // محاضرة لها شرح مخزّن: ملفها المشروح أولاً، لأن أرقام الصفحات في الشرح أرقام صفحاته
         var f = (l.deepFile && pdfs.filter(function (x) { return x.path === l.deepFile || String(x.url || "").indexOf("api/file/" + l.deepFile) >= 0; })[0]) || pdfs[0];
-        if (f) out.push({ course: c.name, courseId: c.id, number: l.number, title: String(l.title || "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim(), url: fileHref(f) }); // علامات اتجاه مخفية في بعض العناوين
+        if (!f) return;
+        // محاضرة بعدة ملفات (مبيض، وخصية، وبول في محاضرة واحدة): كل ملف سطر، وإلا لا يصل الطالب إلى غير الأول
+        [f].concat(pdfs.filter(function (x) { return x !== f; })).forEach(function (x) {
+          out.push({ course: c.name, courseId: c.id, number: l.number, title: String(l.title || "").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim(), part: pdfs.length > 1 ? String(x.label || "").trim() : "", url: fileHref(x) }); // علامات اتجاه مخفية في بعض العناوين
+        });
       });
     });
     return out;
@@ -246,10 +250,11 @@
   var STORED_LINES = [["why", "لماذا يحدث هذا"], ["steps", "خطوة خطوة"], ["clinical", "سريرياً"], ["confuse", "لا تخلط"], ["exam", "في الامتحان"]];
   function enLine(cls, text) { var p = el("p", cls, text); p.dir = "ltr"; p.lang = "en"; return p; }
   function arLine(tag, cls, text) { var p = el(tag, cls, text); p.dir = "rtl"; return p; }
-  function renderStored(box, tops, n, lec) {
+  function renderStored(box, tops, n, lec, data) {
     box.classList.add("ai-stored");
     box.appendChild(arLine("p", "ai-st-head", "شرح الصفحة " + n + " من ملف المحاضرة"));
-    box.appendChild(arLine("p", "ai-st-note", "مكتوب ومراجع مسبقاً من ملف الدكتور وكتاب جايتون، فيظهر فوراً ولا يُحتسب من حدّك اليومي."));
+    var mark = !!(data && data.markAdd);
+    box.appendChild(arLine("p", "ai-st-note", mark ? "شرح مكتوب مسبقاً لهذا الملف، فيظهر فوراً ولا يُحتسب من حدّك اليومي. الجملة الإنجليزية ومعناها من الملف، وما عليه «إضافة» تفسير من خارجه." : "مكتوب ومراجع مسبقاً من ملف الدكتور وكتاب جايتون، فيظهر فوراً ولا يُحتسب من حدّك اليومي."));
     tops.forEach(function (x) {
       var sec = el("section", "ai-st-topic");
       sec.appendChild(enLine("ai-st-term", x.t.term));
@@ -268,7 +273,9 @@
           var v = f[k[0]];
           if (!v) return;
           var d = el("div", "ai-st-line ai-st-" + k[0]);
-          d.appendChild(arLine("span", "ai-st-label", k[1]));
+          var lb = arLine("span", "ai-st-label", k[1]);
+          if (mark && (f.own || []).indexOf(k[0]) < 0) lb.appendChild(el("span", "ai-st-add", "إضافة")); // ليس من ملف المحاضرة
+          d.appendChild(lb);
           if (Array.isArray(v)) { var ol = arLine("ol", "ai-st-steps", null); v.forEach(function (s) { ol.appendChild(arLine("li", "", s)); }); d.appendChild(ol); }
           else d.appendChild(arLine("p", "", v));
           card.appendChild(d);
@@ -349,11 +356,10 @@
           var k = x.t.id + "|" + (f.en || "").slice(0, 40);
           if (seen[k]) return; seen[k] = 1;
           var lines = ["[ص " + (f.page || n) + "] " + x.t.term + " — " + (f.en || ""), "الشرح: " + (f.ar || "")];
-          if (f.why) lines.push("لماذا: " + f.why);
-          if (f.steps) lines.push("خطوة خطوة: " + (Array.isArray(f.steps) ? f.steps.join(" ← ") : f.steps));
-          if (f.clinical) lines.push("سريرياً: " + f.clinical);
-          if (f.confuse) lines.push("لا تخلط: " + f.confuse);
-          if (f.exam) lines.push("في الامتحان: " + f.exam);
+          [["why", "لماذا: "], ["steps", "خطوة خطوة: "], ["clinical", "سريرياً: "], ["confuse", "لا تخلط: "], ["exam", "في الامتحان: "]].forEach(function (k) {
+            var v = f[k[0]];
+            if (v) lines.push(k[1] + (Array.isArray(v) ? v.join(" ← ") : v) + (data.markAdd && (f.own || []).indexOf(k[0]) < 0 ? " (إضافة)" : ""));
+          });
           if (f.trick) lines.push("حيلة الحفظ: " + f.trick);
           out.push(lines.join("\n"));
         });
@@ -1398,7 +1404,7 @@
           none.addEventListener("click", function () { setLecture(null); pickClose(); }); box.appendChild(none);
         }
         files.forEach(function (it) {
-          var label = it.number + (it.title ? " — " + it.title : "");
+          var label = it.number + (it.title ? " — " + it.title : "") + (it.part ? " · " + it.part : "");
           if (q && (it.course + " " + label).toLowerCase().indexOf(q) === -1) return;
           if (it.course !== last) { box.appendChild(el("div", "ai-pick-h", it.course)); last = it.course; }
           var b = el("button", "ai-pick-it" + (current && current.url === it.url ? " is-on" : "")); b.type = "button"; b.dir = "auto";
@@ -1419,7 +1425,7 @@
       if (it) {
         pdfText(it.url).catch(function () {}); // نبدأ القراءة مبكراً
         lecChip.appendChild(ico("book"));
-        var t = el("span", "ai-lec-t"); t.dir = "auto"; plain(t, [it.course, it.number].filter(function (x) { return x || x === 0; }).join(" · ") + (it.title ? (it.course || it.number ? " — " : "") + it.title : "")); lecChip.appendChild(t);
+        var t = el("span", "ai-lec-t"); t.dir = "auto"; plain(t, [it.course, it.number].filter(function (x) { return x || x === 0; }).join(" · ") + (it.title ? (it.course || it.number ? " — " : "") + it.title : "") + (it.part ? " · " + it.part : "")); lecChip.appendChild(t);
         if (opts.picker) { var rm = iconBtn("close", "بلا محاضرة", "ai-lec-x"); rm.addEventListener("click", function () { setLecture(null); }); lecChip.appendChild(rm); }
       }
       buildSugg();
@@ -1854,7 +1860,7 @@
           [].forEach.call(log.querySelectorAll(".ai-edit, .ai-regen"), function (b) { b.remove(); });
           var sub = add("ai-user"); sub.dir = "auto"; sub.appendChild(document.createTextNode(q));
           var sb = add("ai-bot");
-          renderStored(sb, tops, stN, stLec);
+          renderStored(sb, tops, stN, stLec, data);
           toEnd(true);
           history.push({ role: "user", content: q }, { role: "assistant", content: storedSummary(tops, stN) });
           history = history.slice(-6);

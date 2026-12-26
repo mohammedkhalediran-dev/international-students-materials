@@ -738,20 +738,47 @@
   $("sheetX").addEventListener("click", closeSheet);
   $("sheet").addEventListener("click", function (e) { if (e.target === $("sheet")) closeSheet(); });
 
-  /* ---------- بلاغات الرسائل الخاصة (للمشرف فقط) ---------- */
-  function adminReports() {
-    api("GET", "reports").then(function (r) {
-      if (r.status !== 200 || !r.j.items.length) return;
-      var box = el("div", "dm-reports"); box.appendChild(el("h2", "dm-sheet-h", "بلاغات الرسائل الخاصة"));
-      r.j.items.forEach(function (x) {
-        var c = el("div", "dm-report");
-        c.appendChild(el("strong", "", x.sender_name));
-        var b = el("p", "dm-report-body"); b.setAttribute("dir", "auto"); var px = parse(x.body); b.textContent = px.text; if (px.img) c.appendChild(MsgX.photoBox(px.img)); if (px.voice) c.appendChild(MsgX.voiceBox(px.voice)); c.appendChild(b);
-        var why = el("small", "", x.reporter_name + ": " + x.reason); why.setAttribute("dir", "auto"); c.appendChild(why);
-        box.appendChild(c);
+  /* ---------- بلاغات الرسائل الخاصة (للمشرف فقط) ----------
+     تعرض البلاغات المفتوحة فقط (msg/reports?done=0) وتُنهيها من هنا: «تمت المراجعة» أو «حذف الرسالة».
+     الإنهاء يُحفظ في الخادم، فتختفي البطاقة ولا تعود بعد التحديث. */
+  function modApi(method, path, body) {
+    var o = { method: method, credentials: "same-origin", headers: {} };
+    if (body !== undefined) { o.body = JSON.stringify(body); o.headers["content-type"] = "application/json"; }
+    return fetch("api/msg/" + path, o).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); }, function () { return { status: 0, j: {} }; });
+  }
+  function reportCard(x, box) {
+    var c = el("div", "dm-report");
+    c.appendChild(el("strong", "", x.sender && x.sender.name || ""));
+    if (x.media) { var m = el("img", "dm-report-img"); m.alt = ""; m.src = "api/msgx/photo/" + x.media; c.appendChild(m); }
+    var b = el("p", "dm-report-body", x.deleted ? t("(الرسالة محذوفة)") : (x.text || "")); b.setAttribute("dir", "auto"); c.appendChild(b);
+    (x.reports || []).forEach(function (r) {
+      var why = el("small", "", r.name + ": " + (r.reason || "")); why.setAttribute("dir", "auto"); c.appendChild(why);
+    });
+    var acts = el("div", "dm-report-acts");
+    function act(name, label, cls) {
+      var btn = el("button", "dm-report-btn " + cls, t(label)); btn.type = "button";
+      btn.addEventListener("click", function () {
+        [].forEach.call(acts.querySelectorAll("button"), function (q) { q.disabled = true; });
+        modApi("POST", "reports", { kind: x.kind, id: x.id, act: name }).then(function (r) {
+          if (r.status === 200) { c.remove(); if (!box.querySelector(".dm-report")) box.remove(); }
+          else { [].forEach.call(acts.querySelectorAll("button"), function (q) { q.disabled = false; }); note("حدث خطأ، حاول مرة أخرى."); }
+        });
       });
+      acts.appendChild(btn);
+    }
+    if (!x.deleted) act("delete", "حذف الرسالة", "is-danger");
+    act("done", "تمت المراجعة", "is-ok");
+    c.appendChild(acts);
+    return c;
+  }
+  function adminReports() {
+    modApi("GET", "reports?done=0").then(function (r) {
+      if (r.status !== 200 || !r.j.items || !r.j.items.length) return;
+      var items = r.j.items.filter(function (x) { return x.kind === "dm"; });
+      if (!items.length) return;
+      var box = el("div", "dm-reports"); box.appendChild(el("h2", "dm-sheet-h", t("بلاغات الرسائل الخاصة")));
+      items.forEach(function (x) { box.appendChild(reportCard(x, box)); });
       $("dmList").after(box);
-      i18n(box);
     });
   }
 
